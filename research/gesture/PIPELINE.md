@@ -18,8 +18,9 @@ every 2nd row), built by `build_tap_f1_dataset.py`. Every saved model is then re
 the firmware tap logic, clean and with band changes (`backtest_tap_f1.py`), which picks the model and its thresholds
 (best U = taps - 2 x false taps per minute, fist and finger twice; within one standard error: XGBoost, then the
 smallest model, and the highest FIRE);
-`export_tap_bundle.py` writes `core_typedef.h`, `tap_gestures.h`, `tap_gestures.c`, compiles them and replays them in
-C against the back test. The trainer is unchanged but for its paths and one line that drops `state < 0` rows.
+`export_tap_bundle.py` writes the firmware's own files (`firmware_templates/`: `core_type_def.h`, `tap_gestures.h`
+with the back test's thresholds, `model_execution.c`) and the chosen `<tag>_model.h` as the trainer exported it,
+compiles them and replays them in C, click by click, against the back test. The trainer is unchanged but for its paths and one line that drops `state < 0` rows.
 Measured against the old pipeline on today's data (2026-11-27 setup): fist false taps -43 %, finger -18 %, all
 movement -17 %, taps +0.2 points (2nd of a double +5.2). EMG inputs and augmentation (EMG_PSD_ROBUST_FEATURES.md):
 within-channel EMG diffs + Lean-lite trained with the augmentation kept fist rejection and held under simulated band

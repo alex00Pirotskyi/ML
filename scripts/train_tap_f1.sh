@@ -9,12 +9,12 @@
 #      its thresholds                          backtest_tap_f1.py           -> TAP_MODELS_F1_FILEFOLDS/backtest.md
 #   5. firmware bundle of the chosen model, compiled and replayed against the back test
 #                                               export_tap_bundle.py         -> TAP_MODELS_F1_FILEFOLDS/firmware/
-#                                               (core_typedef.h, tap_gestures.h, tap_gestures.c, BUNDLE.md)
+#                                               (core_type_def.h, tap_gestures.h, <tag>_model.h, model_execution.c)
 # Settings (environment): TAP_F1_LABELS (legacy | v10rescue | v10 | hybrid), TAP_F1_FEATURES (rfe | newacc | leg | new |
 # lite), TAP_F1_TAP_ROW_SHARE (0.5: TAP / SWIPE recordings train on every 2nd row), TAP_F1_WL (0: no absolute-WL input),
 # TAP_F1_LITE (1: Lean-lite candidates), TAP_F1_EMG (within | robust | all), TAP_F1_AUG (1: training augmentation),
 # TAP_F1_RFE_ROWS (400000), LEGACY_N_TRIALS (trials per family, 100), BACKTEST_LAMBDA (2), BACKTEST_SE (1),
-# BACKTEST_PREFER (XGBoost), BACKTEST_STRESS_TOP (all),
+# BACKTEST_PREFER (XGBoost), BACKTEST_STRESS_TOP (all), BACKTEST_MODE (hid),
 # TAP_F1_PARITY_FILES (held-out recordings replayed in C; 0 = all), PYTHON.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -40,7 +40,7 @@ if ls "$OUT"/*_model.pkl >/dev/null 2>&1; then
   echo "[$(stamp)] TAP_F1 4/5 back test: held-out fold through the firmware tap logic, clean and with band changes"
   $PY -u backtest_tap_f1.py "$OUT" || brc=$?
   if [ "$brc" = 0 ]; then
-    echo "[$(stamp)] TAP_F1 5/5 firmware bundle: core_typedef.h, tap_gestures.h, tap_gestures.c (compiled, replayed in C)"
+    echo "[$(stamp)] TAP_F1 5/5 firmware files: core_type_def.h, tap_gestures.h, <tag>_model.h, model_execution.c (compiled, replayed in C)"
     $PY -u export_tap_bundle.py "$OUT" || brc=$?
   fi
 fi

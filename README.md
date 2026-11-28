@@ -88,15 +88,19 @@ make smoke      # the whole chain on 2 recordings per folder and fold, 8 trials 
    and finger counted twice, then averaged over clean and the band changes. The model with the best U wins; models
    within one standard error of it are as good, and among those XGBoost goes first, then the smallest. Its FIRE is
    the highest within one standard error of its best U, so a thin held-out fold leans to fewer false taps.
-7. **Firmware bundle** (`export_tap_bundle.py` -> `TAP_MODELS_F1_FILEFOLDS/firmware/`): `core_typedef.h`,
-   `tap_gestures.h`, `tap_gestures.c` and `BUNDLE.md`; compiled with strict warnings (and for Cortex-M4F when clang is
-   there), replayed in C over the held-out recordings and compared event by event with the back test. While no tap is
-   pending the C only asks "score >= FIRE?" and stops after the trees that settle it.
+7. **Firmware files** (`export_tap_bundle.py` -> `TAP_MODELS_F1_FILEFOLDS/firmware/`), in the firmware's own layout
+   (`firmware_templates/`): `core_type_def.h` (unchanged), `tap_gestures.h` (unchanged but the back test's
+   `TG_FIRE_Q20` / `TG_SECOND_Q20`), the chosen `<tag>_model.h` exactly as the trainer exported it, and
+   `model_execution.c` (`tap_probability_q20(&m_feat_core)` -> `tg_update()` -> HID clicks), plus `BUNDLE.md`.
+   The four are compiled as the firmware compiles them (-Wall -Wextra -Werror; Cortex-M4F size with clang), and the
+   held-out recordings are replayed through `model_execution()` / `test_air_touch_models()` and compared click by
+   click with the back test (which scores what this code does: nearest-0.05 Q20, 1.1 s warm-up, HID clicks;
+   `BACKTEST_MODE=deferred` for TAP / DOUBLE_TAP exclusive).
 
 Settings: `LABELS=legacy|v10rescue|v10`, `FEATURES=rfe|newacc|leg|new|lite`, `EMG=within|robust|all`, `AUG=1|0`,
 `LITE=1`, `RFE_ROWS=400000`, `TAPROWS=0.5`, `WL=0`, `TRIALS=100`; back test `BACKTEST_LAMBDA=2` (points of taps per
 false tap per minute), `BACKTEST_SE=1` (0: the best U as is), `BACKTEST_PREFER=XGBoost` (empty: no type first),
-`BACKTEST_STRESS_TOP=all`. The 2026-11-27 setup: `make train EMG=all
+`BACKTEST_STRESS_TOP=all`, `BACKTEST_MODE=hid` (`deferred`: TAP / DOUBLE_TAP exclusive). The 2026-11-27 setup: `make train EMG=all
 AUG=0`. Evidence: [research/gesture/TAP_F1_LEGACY.md](research/gesture/TAP_F1_LEGACY.md),
 [research/gesture/EMG_PSD_ROBUST_FEATURES.md](research/gesture/EMG_PSD_ROBUST_FEATURES.md). The previous
 pipeline is `make train-unified` ([research/gesture/PIPELINE.md](research/gesture/PIPELINE.md)).

@@ -2,16 +2,25 @@
 """Back test of the TAP F1 models: the held-out recordings replayed through what the device runs.
 
 Every saved model of TRAIN_FOLDER (train_tap_f1.py: <tag>_model.pkl / _info.json / _model.h) scores every row of every
-recording of the held-out fold (DATA/DATA_TAP_F1, fold 0, never trained on, never augmented). The scores then go
-through the firmware's tap logic, exactly as tap_gestures.c runs it (host twin: research/gesture/tap_gestures.py,
-deferred mode): a tap starts on a rising edge of score >= FIRE, 150 ms refractory; a 2nd tap inside 150..400 ms after
-a dip below 0.20 and a score >= SECOND (= FIRE - 0.15) makes it a DOUBLE_TAP, else it is reported as a TAP.
+recording of the held-out fold (DATA/DATA_TAP_F1, fold 0, never trained on, never augmented), and the scores go
+through exactly what the firmware runs (firmware_templates/model_execution.c + tap_gestures.h; host twin of the rule:
+research/gesture/tap_gestures.py):
+  - q = <prefix>_probability_q20(): the nearest 0.05 (q >= k exactly when p >= (k - 0.5) / 20);
+  - the tap rule starts 1.1 s after the stream starts (GESTURE_WARMUP_MS); a tap starts on a rising edge of
+    q >= FIRE, 150 ms refractory; a 2nd tap 150..400 ms later, after a dip below 0.20, with q >= SECOND
+    (= FIRE - 0.15) is a DOUBLE_TAP;
+  - BACKTEST_MODE=hid (default, model_execution.c's TG_REPORT_TAP_IMMEDIATELY 1 / TG_CHAIN_TAPS 1): one click at
+    once per tap, every next tap of a double or a fast series one more click, no lockout. BACKTEST_MODE=deferred:
+    TAP when the 400 ms window closes, DOUBLE_TAP at the 2nd tap, 300 ms lockout (the export sets
+    TG_REPORT_TAP_IMMEDIATELY 0 to match).
 
 Measured without any label (the pointer is the reference):
-  taps      share of pointer presses of the TAP recordings matched by a tap onset -100..+250 ms (per kind: normal,
-            soft, 240 bpm, slow pinch, 1st / 2nd tap of a double; swipes reported apart)
-  doubles   double-tap pairs reported as DOUBLE_TAP; single taps wrongly reported as DOUBLE_TAP
-  false     TAP / DOUBLE_TAP events per minute of the no-tap recordings, per kind (finger, fist, wrist, arm, band)
+  taps      share of pointer presses of the TAP recordings matched by a click / tap onset -100..+250 ms (per kind:
+            normal, soft, 240 bpm, slow pinch, 1st / 2nd tap of a double; swipes reported apart)
+  doubles   double-tap pairs with both taps clicked (hid; deferred: reported as DOUBLE_TAP); single taps with an extra
+            click within 400 ms (hid; deferred: reported as DOUBLE_TAP)
+  false     clicks (hid; deferred: TAP / DOUBLE_TAP events) per minute of the no-tap recordings, per kind (finger,
+            fist, wrist, arm, band, nothing)
 
 Choice (written to backtest_choice.json, read by export_tap_bundle.py):
   1. per model, FIRE in 0.60..0.95 (0.05 steps) maximizing  U = taps (%) - LAMBDA x false events per minute, the
@@ -61,16 +70,37 @@ STRESS_TOP = os.environ.get("BACKTEST_STRESS_TOP", "all")    # models replayed u
 SE_RULE = float(os.environ.get("BACKTEST_SE", "1.0"))         # FIRE and model: within this many SE of the best U
 PREFER = os.environ.get("BACKTEST_PREFER", "XGBoost")          # model type first among the models as good as the best
 TAP_KINDS = ("normal", "soft", "fast240", "slowpinch", "double_1st", "double_2nd")
+MODE = os.environ.get("BACKTEST_MODE", "hid")   # hid: model_execution.c as it is; deferred: TAP / DOUBLE_TAP exclusive
+WARMUP_MS = 1100.0                     # GESTURE_WARMUP_MS: the tap rule runs from 1.1 s after the stream (re)start
+if MODE not in ("hid", "deferred"):
+    raise SystemExit(f"BACKTEST_MODE={MODE!r}: hid or deferred")
+DBL_COL = "Doubles clicked twice" if MODE == "hid" else "Doubles as DOUBLE_TAP"
+SGL_COL = "Singles with an extra click" if MODE == "hid" else "Singles as DOUBLE_TAP"
 
 
-def config(fire):
-    return TG.Config(fire=fire, second=max(fire - SECOND_BELOW_FIRE, DIP + 1), dip=DIP, min_gap_ms=MIN_GAP_MS,
-                     window_ms=WINDOW_MS, lockout_ms=LOCKOUT_MS, immediate=False, chain=False)
+def config(fire, second=None, mode=None):
+    hid = (mode or MODE) == "hid"
+    return TG.Config(fire=fire, second=max(fire - SECOND_BELOW_FIRE, DIP + 1) if second is None else second, dip=DIP,
+                     min_gap_ms=MIN_GAP_MS, window_ms=WINDOW_MS, lockout_ms=LOCKOUT_MS, immediate=hid, chain=hid)
 
 
 def levels(p):
-    """Q20 level of a probability: level >= k exactly when p >= k / 20 (what the C asks the trees)"""
-    return np.clip(np.floor(np.asarray(p, np.float64) * 20.0 + 1e-9), 0, 20).astype(np.int16)
+    """the Q20 score the firmware gets from <prefix>_probability_q20(): the nearest 0.05, so q >= k exactly when
+    p >= (k - 0.5) / 20"""
+    return np.clip(np.floor(np.asarray(p, np.float64) * 20.0 + 0.5 + 1e-9), 0, 20).astype(np.int16)
+
+
+def clicks(q, t, cfg):
+    """click times (ms) of model_execution.c + test_air_touch_models() for one recording's score stream: the rule
+    from WARMUP_MS after the first row; one click per TG_TAP / TG_DOUBLE_TAP (hid), deferred: 1 per TAP, 2 per
+    DOUBLE_TAP"""
+    t = np.asarray(t, np.float64)
+    run = (t - t[0]) >= WARMUP_MS if len(t) else np.zeros(0, bool)
+    tq = t[run]
+    out = []
+    for i, e in TG.step_all(np.asarray(q)[run], tq, cfg):
+        out += [float(tq[i])] * (1 if (cfg.immediate or e == TG.TAP) else 2)
+    return out
 
 
 # ================================================================================================ one recording
@@ -78,17 +108,35 @@ def replay(folder, rel, t, ptr, q, fires=FIRES):
     """counts of one recording for every FIRE: dict fire -> {name: number}"""
     t = np.asarray(t, np.float64); t = t - t[0]
     kind = EV.rec_kind(folder, rel)
-    minutes = float(t[-1]) / 6e4 if len(t) > 1 else 0.0
+    run = t >= WARMUP_MS                       # model_execution.c: no tap rule in the first 1.1 s of the stream
+    tq, qq = t[run], np.asarray(q)[run]
+    minutes = max(float(t[-1]) - WARMUP_MS, 0.0) / 6e4 if len(t) > 1 else 0.0
     out = {}
     if folder in ("TAP", "SWIPE"):
         pr = EV.presses(t, ptr)
-        pr = pr[(pr >= EV.HIT_BEFORE_MS) & (pr <= t[-1] - EV.HIT_AFTER_MS)]
+        pr = pr[(pr >= WARMUP_MS + EV.HIT_BEFORE_MS) & (pr <= t[-1] - EV.HIT_AFTER_MS)]
         gap = np.diff(np.r_[-1e18, pr])
         kinds = np.array([(("double_2nd" if g < EV.PAIR_MS else "double_1st") if kind == "double" else kind) for g in gap])
     for f in fires:
-        gestures, _ = TG.simulate(q, t, config(f))
+        cfg = config(f)
+        gestures, _ = TG.simulate(qq, tq, cfg)
         c = {}
-        if folder in ("TAP", "SWIPE"):
+        if folder in ("TAP", "SWIPE") and cfg.immediate:          # hid: every gesture is one click
+            ot = np.array([g[1] for g in gestures], np.float64)
+            dbl_click = np.array([g[0] == TG.DOUBLE_TAP for g in gestures], bool)
+            hit, used = EV.match(ot, pr)
+            for k in set(kinds):
+                c[f"n|{k}"] = int((kinds == k).sum()); c[f"hit|{k}"] = int(hit[kinds == k].sum())
+            c["min|taprec"] = minutes; c["extra|taprec"] = int((~used).sum())
+            if kind == "double":                       # pairs: both taps clicked (the host forms the double click)
+                i1 = [i for i in np.flatnonzero(kinds == "double_1st") if i + 1 < len(pr) and kinds[i + 1] == "double_2nd"]
+                c["n|pair"] = len(i1); c["hit|pair"] = int(sum(hit[i] and hit[i + 1] for i in i1))
+            elif kind in ("normal", "soft", "slowpinch"):          # single taps with an extra click
+                extra = ot[~used & dbl_click]
+                c["n|single"] = int(len(pr))
+                c["dbl|single"] = int(sum(bool(np.any((extra > a) & (extra <= a + WINDOW_MS + EV.HIT_AFTER_MS)))
+                                          for a in pr))
+        elif folder in ("TAP", "SWIPE"):
             onsets = np.sort(np.array([g[1] for g in gestures] + [g[2] for g in gestures if g[0] == TG.DOUBLE_TAP]))
             hit, used = EV.match(onsets, pr)
             for k in set(kinds):
@@ -314,6 +362,7 @@ def backtest(train_folder, data=ROOT / "DATA" / "DATA_TAP_F1", fold=0, roadmap=R
     choice = dict(model=win["tag"], header=win["header"], fire_q20=int(win["fire"]), second_q20=int(win["second"]),
                   dip_q20=DIP, min_gap_ms=MIN_GAP_MS, window_ms=WINDOW_MS, lockout_ms=LOCKOUT_MS, lambda_=LAMBDA,
                   se_rule=SE_RULE, prefer=PREFER, fire_best_u_q20=int(win["fire_best_u"]), U_best=win["U_best"],
+                  mode=MODE, warmup_ms=WARMUP_MS, q20="nearest",
                   nominal=win["nominal"], stress=win["stress"], U_final=win["U_final"], fold=int(fold),
                   recordings=len(files))
     (train_folder / "backtest_choice.json").write_text(json.dumps(choice, indent=1, default=float))
@@ -331,10 +380,15 @@ def report(res, win, n_files, fold):
     f2 = lambda v: f"{v:.2f}"
     n0 = win["nominal"]
     md = [f"# TAP back test: held-out fold {fold}, {n_files} recordings", "",
-          f"Every row scored, then the firmware tap logic (tap_gestures.c, deferred mode): FIRE rising edge, 150 ms "
-          f"refractory, DOUBLE_TAP = 2nd tap 150..400 ms after the 1st with a dip below 0.20 and a score >= SECOND "
-          f"(FIRE - 0.15). taps = pointer presses matched by a tap onset -100..+250 ms; false = TAP / DOUBLE_TAP "
-          f"events per minute of the no-tap recordings. U = taps (%) - {LAMBDA:g} x the mean false rate over the "
+          "Every row scored, then what the firmware runs (model_execution.c + tap_gestures.h): q = the model's "
+          "nearest-0.05 Q20 (FIRE 0.70 fires from p >= 0.675), the tap rule from 1.1 s after the stream start, "
+          "FIRE rising edge, 150 ms refractory, the next tap 150..400 ms later after a dip below 0.20 with "
+          "q >= SECOND (FIRE - 0.15); "
+          + ("HID clicks (TG_REPORT_TAP_IMMEDIATELY 1, TG_CHAIN_TAPS 1): one click per tap at once. "
+             if MODE == "hid" else "deferred (TAP when the window closes, DOUBLE_TAP at the 2nd tap, 300 ms lockout). ")
+          + f"taps = pointer presses matched by a {'click' if MODE == 'hid' else 'tap onset'} -100..+250 ms; false = "
+          f"{'clicks' if MODE == 'hid' else 'TAP / DOUBLE_TAP events'} per minute of the no-tap recordings. "
+          f"U = taps (%) - {LAMBDA:g} x the mean false rate over the "
           f"movement kinds (fist and finger count twice); U with band changes = the mean of U over clean, placement, "
           f"hum (mean of the zones) and rotation. FIRE per model: the highest whose U with band changes is within "
           f"{SE_RULE:g} standard error(s) of its best (thin evidence leans to fewer false taps). Model: the best U with "
@@ -347,7 +401,7 @@ def report(res, win, n_files, fold):
           f"single taps, {n0['minutes_no_tap']:.1f} minutes of no-tap recordings (fist {n0['minutes_fist']:.1f}, finger "
           f"{n0['minutes_finger']:.1f}); one false event in the fist recordings is "
           f"{1 / max(n0['minutes_fist'], 1e-9):.2f} per minute.", "",
-          "| Model | Type | Bytes | FIRE | U | Taps | Soft | 240 bpm | Doubles as DOUBLE_TAP | Singles as DOUBLE_TAP | "
+          f"| Model | Type | Bytes | FIRE | U | Taps | Soft | 240 bpm | {DBL_COL} | {SGL_COL} | "
           "False/min | Fist/min | Finger/min | Wrist/min | Arm/min | Band/min | U with band changes | Best of it (FIRE) |",
           "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     ranked = sorted(res, key=lambda r: (-r["U_best"], r["bytes"] or 1e12))
@@ -362,8 +416,9 @@ def report(res, win, n_files, fold):
                   f"{r['U_best']:.1f} ({r['fire_best_u'] / 20:.2f}) |")
     rb = win["robust"]
     md += ["", "Chosen model, every FIRE (SECOND = FIRE - 0.15; +- one standard error):", "",
-           "| FIRE | U | Taps | Doubles as DOUBLE_TAP | Singles as DOUBLE_TAP | False/min | Fist/min | Finger/min | "
-           "False DOUBLE_TAP/min | U with band changes |", "|---|---|---|---|---|---|---|---|---|---|"]
+           f"| FIRE | U | Taps | {DBL_COL} | {SGL_COL} | False/min | Fist/min | Finger/min | "
+           f"{'Next-tap clicks' if MODE == 'hid' else 'False DOUBLE_TAP'}/min | U with band changes |",
+           "|---|---|---|---|---|---|---|---|---|---|"]
     for f in FIRES:
         n = win["curve"][f]
         mark = " (chosen)" if f == win["fire"] else " (best)" if f == win["fire_best_u"] else ""

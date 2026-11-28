@@ -14,6 +14,7 @@ on:
       - 'tap_f1_augment.py'
       - 'backtest_tap_f1.py'
       - 'export_tap_bundle.py'
+      - 'firmware_templates/**'
       - 'export_plus.py'
       - 'scripts/train_tap_f1.sh'
       - 'claude_labeling/tap_signal.py'
@@ -58,6 +59,7 @@ jobs:
             tap_f1_augment.py
             backtest_tap_f1.py
             export_tap_bundle.py
+            firmware_templates/
             export_plus.py
             Makefile
           sparse-checkout-cone-mode: false

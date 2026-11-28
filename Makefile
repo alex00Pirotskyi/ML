@@ -9,8 +9,9 @@
 #                      unknown rows (train_tap_f1.py: Optuna LightGBM + XGBoost, F1 at 0.85 + size, max 96 KB)
 #                   4. back test: the held-out fold through the firmware tap logic, clean and with band changes;
 #                      picks the model and its thresholds (backtest_tap_f1.py -> TAP_MODELS_F1_FILEFOLDS/backtest.md)
-#                   5. firmware bundle: core_typedef.h, tap_gestures.h, tap_gestures.c, compiled and replayed in C
-#                      against the back test (export_tap_bundle.py -> TAP_MODELS_F1_FILEFOLDS/firmware/BUNDLE.md)
+#                   5. firmware files in the firmware's layout (firmware_templates/): core_type_def.h, tap_gestures.h
+#                      (the back test's thresholds), the chosen <tag>_model.h, model_execution.c; compiled and replayed
+#                      in C against the back test (export_tap_bundle.py -> TAP_MODELS_F1_FILEFOLDS/firmware/BUNDLE.md)
 #                   A previous TAP_MODELS_F1_FILEFOLDS is renamed .done_<time>; nothing is overwritten.
 #   make status     is it running, which step, how many trials, last lines
 #   make stop       stop every running training (also ones started by hand)
@@ -29,7 +30,7 @@
 #                      9 fields) or their 9 ratios (default; WL-led models did worse on the device); the bundle
 #                      refuses a model that reads one. Lean-lite (relative, log scale) stays: LITE=0 drops it too.
 #                      WL=1 allows the 9 WL fields and WL ratios
-#   LITE=1             Lean-lite among the candidates (default; needs firmware/lean_lite.h); LITE=0 without
+#   LITE=1             Lean-lite among the candidates (default; core_type_def.h computes it); LITE=0 without
 #   EMG=within         EMG PSD only as diffs inside one channel: over time and zone vs zone (default, 3237
 #                      candidates); no absolute EMG code, no channel-vs-channel pair, which move with band placement,
 #                      contact and power-grid hum (research/gesture/EMG_PSD_ROBUST_FEATURES.md). EMG=robust: only

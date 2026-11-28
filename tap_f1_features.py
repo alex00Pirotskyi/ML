@@ -12,7 +12,9 @@ Candidates (`candidates`, the input of the feature elimination, select_tap_f1_fe
                                                      (54 fields, 1431 pairs, any axis / zone): 2862
     EMG PSD inside one channel: diff only            over time (now / oldest / mean of one zone): 45, and zone vs
                                                      zone (one slot): 90 = 135
-    ACC rate with ACC rate: diff only                acc_rate can be negative, so no ratio (153)
+    ACC rate with ACC rate: diff only                acc_rate can be negative, so no ratio (153); the firmware's
+                                                     diff() takes uint16, so a negative acc_rate counts as
+                                                     value + 65536, here as on the device
     Lean-lite                                        15 (p_core->cload_lite.*)
     = 3237. emg="all" (the 2026-11-27 pool, 5127): the 45 absolute EMG codes and every EMG-EMG diff and ratio
     (990 pairs). emg="robust" (3192): EMG only over time, diff and ratio. Why: absolute EMG codes and
@@ -205,8 +207,10 @@ class FeatureMaker:
         X = np.empty((len(B), len(self.names)), np.float32)
         if self.direct:
             j, c = map(np.array, zip(*self.direct)); X[:, j] = B[:, c]
-        if self.diff:
-            j, a, b = map(np.array, zip(*self.diff)); X[:, j] = np.clip(B[:, a] - B[:, b], -32768, 32767)
+        if self.diff:     # the firmware helper is int16_t diff(const uint16_t, const uint16_t), saturated: a negative
+            j, a, b = map(np.array, zip(*self.diff))       # argument (acc_rate is int8_t) arrives as value + 65536
+            u = lambda v: np.where(v < 0, v + np.float32(65536), v)
+            X[:, j] = np.clip(u(B[:, a]) - u(B[:, b]), -32768, 32767)
         if self.ratio:
             j, a, b = map(np.array, zip(*self.ratio)); X[:, j] = (B[:, a] + np.float32(1)) / (B[:, b] + np.float32(1))
         return X
