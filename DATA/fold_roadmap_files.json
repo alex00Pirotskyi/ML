@@ -13,44 +13,44 @@
   "path": "DATA/fold_roadmap.json",
   "sha256": "be9372403a21ce81ff993ccdc81d728ce6ca4b334cfee6841ce829b658d8dd40"
  },
- "data_fingerprint_sha256": "eccf965ccfbd2841637e2a7c3bdbf60cf796aaf5d90ddf6bd1e56570f26c471b",
+ "data_fingerprint_sha256": "646ba740505ca10fa23dbc871ee45a5356ec43e41b36f0cf08721e2d3fe52e70",
  "person_grouping_mode": "none: folds are recording files (people are never a split unit)",
  "reuse_existing_roadmap": false,
  "summary": {
   "organized_source_files": 3209,
   "total_input_rows": 6886220,
-  "unique_usable_files": 3176,
-  "unique_usable_rows": 6783062,
+  "unique_usable_files": 3193,
+  "unique_usable_rows": 6811345,
   "duplicated_source_files": 137,
   "independent_group_count": 57,
   "unmatched_source_files": 13,
   "failed_source_files": 0,
-  "files_in_roadmap": 3313,
-  "files_added_from_disk": 104,
+  "files_in_roadmap": 3330,
+  "files_added_from_disk": 121,
   "listed_but_missing_on_disk": 0
  },
  "folds": [
   {
    "fold_id": 0,
-   "unique_source_files": 640,
-   "unique_sample_rows": 1356770,
+   "unique_source_files": 644,
+   "unique_sample_rows": 1363421,
    "excluded_duplicate_or_empty_files": 29,
    "datasets": {
     "DATA_TAP": {
-     "file_count": 586,
-     "sample_rows": 1143141,
+     "file_count": 590,
+     "sample_rows": 1149792,
      "by_class": {
       "4": {
-       "files": 36,
-       "rows": 90498
+       "files": 39,
+       "rows": 95487
       },
       "1": {
        "files": 430,
        "rows": 778756
       },
       "3": {
-       "files": 88,
-       "rows": 180989
+       "files": 89,
+       "rows": 182651
       },
       "6": {
        "files": 8,
@@ -194,9 +194,17 @@
        "files": 1,
        "rows": 1660
       },
+      "FINGER/taponpinky": {
+       "files": 1,
+       "rows": 1662
+      },
       "TAP/tapwiththepalmbentup": {
        "files": 1,
        "rows": 4773
+      },
+      "WRIST/tapontaponhand": {
+       "files": 3,
+       "rows": 4989
       },
       "SWIPE/roll": {
        "files": 1,
@@ -352,13 +360,13 @@
   },
   {
    "fold_id": 1,
-   "unique_source_files": 633,
-   "unique_sample_rows": 1355775,
+   "unique_source_files": 636,
+   "unique_sample_rows": 1360773,
    "excluded_duplicate_or_empty_files": 31,
    "datasets": {
     "DATA_TAP": {
-     "file_count": 580,
-     "sample_rows": 1139247,
+     "file_count": 583,
+     "sample_rows": 1144245,
      "by_class": {
       "1": {
        "files": 428,
@@ -369,12 +377,12 @@
        "rows": 62252
       },
       "3": {
-       "files": 88,
-       "rows": 182140
+       "files": 89,
+       "rows": 183805
       },
       "4": {
-       "files": 33,
-       "rows": 91517
+       "files": 35,
+       "rows": 94850
       },
       "6": {
        "files": 8,
@@ -518,6 +526,14 @@
        "files": 1,
        "rows": 4281
       },
+      "FINGER/taponpinky": {
+       "files": 1,
+       "rows": 1665
+      },
+      "WRIST/tapontaponhand": {
+       "files": 2,
+       "rows": 3333
+      },
       "FINGER/chargerringfinger": {
        "files": 1,
        "rows": 1663
@@ -652,25 +668,25 @@
   },
   {
    "fold_id": 2,
-   "unique_source_files": 633,
-   "unique_sample_rows": 1356459,
+   "unique_source_files": 637,
+   "unique_sample_rows": 1363111,
    "excluded_duplicate_or_empty_files": 23,
    "datasets": {
     "DATA_TAP": {
-     "file_count": 581,
-     "sample_rows": 1137405,
+     "file_count": 585,
+     "sample_rows": 1144057,
      "by_class": {
       "1": {
        "files": 429,
        "rows": 779126
       },
       "3": {
-       "files": 85,
-       "rows": 178986
+       "files": 86,
+       "rows": 180649
       },
       "4": {
-       "files": 34,
-       "rows": 89245
+       "files": 37,
+       "rows": 94234
       },
       "5": {
        "files": 23,
@@ -782,6 +798,10 @@
        "files": 8,
        "rows": 16358
       },
+      "WRIST/tapontaponhand": {
+       "files": 3,
+       "rows": 4989
+      },
       "BAND/tapontheband": {
        "files": 9,
        "rows": 24634
@@ -805,6 +825,10 @@
       "FINGER/withpowercordthumb": {
        "files": 1,
        "rows": 1665
+      },
+      "FINGER/taponpinky": {
+       "files": 1,
+       "rows": 1663
       },
       "FINGER/fist&stretch": {
        "files": 2,
@@ -952,13 +976,13 @@
   },
   {
    "fold_id": 3,
-   "unique_source_files": 634,
-   "unique_sample_rows": 1357175,
+   "unique_source_files": 636,
+   "unique_sample_rows": 1360508,
    "excluded_duplicate_or_empty_files": 28,
    "datasets": {
     "DATA_TAP": {
-     "file_count": 582,
-     "sample_rows": 1139942,
+     "file_count": 584,
+     "sample_rows": 1143275,
      "by_class": {
       "1": {
        "files": 429,
@@ -973,8 +997,8 @@
        "rows": 61230
       },
       "4": {
-       "files": 34,
-       "rows": 92991
+       "files": 36,
+       "rows": 96324
       },
       "6": {
        "files": 8,
@@ -1085,6 +1109,10 @@
       "BAND/tapontheband": {
        "files": 8,
        "rows": 24167
+      },
+      "WRIST/tapontaponhand": {
+       "files": 2,
+       "rows": 3333
       },
       "FINGER/chargerfist&stretch": {
        "files": 1,
@@ -1264,17 +1292,17 @@
   },
   {
    "fold_id": 4,
-   "unique_source_files": 636,
-   "unique_sample_rows": 1356883,
+   "unique_source_files": 640,
+   "unique_sample_rows": 1363532,
    "excluded_duplicate_or_empty_files": 26,
    "datasets": {
     "DATA_TAP": {
-     "file_count": 583,
-     "sample_rows": 1138764,
+     "file_count": 587,
+     "sample_rows": 1145413,
      "by_class": {
       "3": {
-       "files": 90,
-       "rows": 183634
+       "files": 91,
+       "rows": 185294
       },
       "1": {
        "files": 426,
@@ -1285,8 +1313,8 @@
        "rows": 59853
       },
       "4": {
-       "files": 34,
-       "rows": 89751
+       "files": 37,
+       "rows": 94740
       },
       "6": {
        "files": 9,
@@ -1406,6 +1434,10 @@
        "files": 8,
        "rows": 28318
       },
+      "FINGER/taponpinky": {
+       "files": 1,
+       "rows": 1660
+      },
       "FINGER/thumb": {
        "files": 15,
        "rows": 30753
@@ -1425,6 +1457,10 @@
       "WRIST/twist": {
        "files": 3,
        "rows": 7072
+      },
+      "WRIST/tapontaponhand": {
+       "files": 3,
+       "rows": 4989
       },
       "SWIPE/swipepushpull": {
        "files": 2,
@@ -1639,6 +1675,12 @@
   },
   {
    "stratum": "DATA_TAP/FINGER/chargerthumb/0",
+   "files": 4,
+   "folds_represented": 4,
+   "reason": "fewer files than folds"
+  },
+  {
+   "stratum": "DATA_TAP/FINGER/taponpinky/0",
    "files": 4,
    "folds_represented": 4,
    "reason": "fewer files than folds"
@@ -28088,6 +28130,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_364a316d13daa4a0906c8344",
+   "source_relative_path": "s_tap_on_LeftHand_Pinky_Reverse_Default_60bpm_2026-11-29_11-34-36-059.csv",
+   "filename": "s_tap_on_LeftHand_Pinky_Reverse_Default_60bpm_2026-11-29_11-34-36-059.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "taponpinky",
+   "gesture_raw": "taponpinky",
+   "orientation": "REVERSE",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1660,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_tap_on_LeftHand_Pinky_Reverse_Default_60bpm_2026-11-29_11-34-36-059.csv"
+    }
+   ],
+   "content_sha256": "a1065165d4e02ad9e34a91fe8c924533978232cfdeedf51f8029ba317e6d7865",
+   "organized_content_sha256": "a1065165d4e02ad9e34a91fe8c924533978232cfdeedf51f8029ba317e6d7865",
+   "recording_id": "rec_a1065165d4e02ad9e34a91fe",
+   "fold_id": 4,
+   "canonical_file_id": "file_364a316d13daa4a0906c8344",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_3669162825be77bd8a70894a",
    "source_relative_path": "perry_SwipeStrong_Vertical_Left_right__Left_right_60bpm_2026-01-04_10-11-58.csv",
    "filename": "perry_SwipeStrong_Vertical_Left_right__Left_right_60bpm_2026-01-04_10-11-58.csv",
@@ -28400,6 +28477,41 @@
    "canonical_file_id": "file_373495f8a6d5fe5bbe271145",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_373f45c7caddd59b3980e102",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Reverse_Default_60bpm_2026-11-29_11-32-30-168.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Reverse_Default_60bpm_2026-11-29_11-32-30-168.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "REVERSE",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1662,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Reverse_Default_60bpm_2026-11-29_11-32-30-168.csv"
+    }
+   ],
+   "content_sha256": "91cc72bcf6ee18894f7c35b67cb20b4d16526ae68d877f2663a40e69284c3620",
+   "organized_content_sha256": "91cc72bcf6ee18894f7c35b67cb20b4d16526ae68d877f2663a40e69284c3620",
+   "recording_id": "rec_91cc72bcf6ee18894f7c35b6",
+   "fold_id": 3,
+   "canonical_file_id": "file_373f45c7caddd59b3980e102",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_3750faeea23152872e8f48a3",
@@ -30304,6 +30416,41 @@
    "canonical_file_id": "file_3b302a5a21b53da68d5d21b0",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_3b43ec13ac48ad0857006cea",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Vertical_Default_60bpm_2026-11-29_11-30-31-208.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Vertical_Default_60bpm_2026-11-29_11-30-31-208.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "VERTICAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1664,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Vertical_Default_60bpm_2026-11-29_11-30-31-208.csv"
+    }
+   ],
+   "content_sha256": "22f6519a89fc99b40044d0ce6da2dc2504e760ca2aaaac3b69dce8d2cef8e021",
+   "organized_content_sha256": "22f6519a89fc99b40044d0ce6da2dc2504e760ca2aaaac3b69dce8d2cef8e021",
+   "recording_id": "rec_22f6519a89fc99b40044d0ce",
+   "fold_id": 2,
+   "canonical_file_id": "file_3b43ec13ac48ad0857006cea",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_3b5207e07321641437a2e63c",
@@ -41312,6 +41459,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_509d34e867e0875a14efe198",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Reverse_Default_60bpm_2026-11-29_11-33-40-114.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Reverse_Default_60bpm_2026-11-29_11-33-40-114.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "REVERSE",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1658,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Reverse_Default_60bpm_2026-11-29_11-33-40-114.csv"
+    }
+   ],
+   "content_sha256": "dfdaef1634a57f45f097d53aaa0d59be7abe76c7776c4b72b7f89dc82257f192",
+   "organized_content_sha256": "dfdaef1634a57f45f097d53aaa0d59be7abe76c7776c4b72b7f89dc82257f192",
+   "recording_id": "rec_dfdaef1634a57f45f097d53a",
+   "fold_id": 2,
+   "canonical_file_id": "file_509d34e867e0875a14efe198",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_50a187bc9e58851327a999b5",
    "source_relative_path": "vahen_SwipeStrong_Reverse_Left_right_120bpm_2026-01-29_14-37-56.csv",
    "filename": "vahen_SwipeStrong_Reverse_Left_right_120bpm_2026-01-29_14-37-56.csv",
@@ -41554,6 +41736,41 @@
    "canonical_file_id": "file_51179653768064277e185df4",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_5117b70d0e1711858dc16395",
+   "source_relative_path": "s_tap_on_LeftHand_Pinky_Vertical_Default_60bpm_2026-11-29_11-34-19-655.csv",
+   "filename": "s_tap_on_LeftHand_Pinky_Vertical_Default_60bpm_2026-11-29_11-34-19-655.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "taponpinky",
+   "gesture_raw": "taponpinky",
+   "orientation": "VERTICAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1662,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_tap_on_LeftHand_Pinky_Vertical_Default_60bpm_2026-11-29_11-34-19-655.csv"
+    }
+   ],
+   "content_sha256": "aa47df585d49dfcb1ade64f9fb07a9fcc0afdc2494afa48bc4e9af57adf07182",
+   "organized_content_sha256": "aa47df585d49dfcb1ade64f9fb07a9fcc0afdc2494afa48bc4e9af57adf07182",
+   "recording_id": "rec_aa47df585d49dfcb1ade64f9",
+   "fold_id": 0,
+   "canonical_file_id": "file_5117b70d0e1711858dc16395",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_512bb7ee87f492ee2a006e77",
@@ -44453,6 +44670,41 @@
    "canonical_file_id": "file_57fb2d8510c8f8d3a99d3a5b",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_5864117057867f35311a0bdb",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Reverse_Default_60bpm_2026-11-29_11-30-46-285.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Reverse_Default_60bpm_2026-11-29_11-30-46-285.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "REVERSE",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1664,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Reverse_Default_60bpm_2026-11-29_11-30-46-285.csv"
+    }
+   ],
+   "content_sha256": "2768f9b9fdadc7ec79734237d56012bef4b8f8d58654d73f2ea65d1551d05963",
+   "organized_content_sha256": "2768f9b9fdadc7ec79734237d56012bef4b8f8d58654d73f2ea65d1551d05963",
+   "recording_id": "rec_2768f9b9fdadc7ec79734237",
+   "fold_id": 0,
+   "canonical_file_id": "file_5864117057867f35311a0bdb",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_589aace6bfc0c13dacfa428f",
@@ -49702,6 +49954,41 @@
    "canonical_file_id": "file_63d764d12445504a39eb26d0",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_63ebac96f052a1b18160ca01",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-31-41-061.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-31-41-061.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1665,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-31-41-061.csv"
+    }
+   ],
+   "content_sha256": "0b225c3ccc83a6f023eecd54febe124fdb38e49d5f93c71c1ddcc754a9c0acb0",
+   "organized_content_sha256": "0b225c3ccc83a6f023eecd54febe124fdb38e49d5f93c71c1ddcc754a9c0acb0",
+   "recording_id": "rec_0b225c3ccc83a6f023eecd54",
+   "fold_id": 4,
+   "canonical_file_id": "file_63ebac96f052a1b18160ca01",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_63f7345b107f4bfd98160c59",
@@ -65742,6 +66029,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_83b990a666496df20f0d7048",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-31-58-661.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-31-58-661.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1659,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-31-58-661.csv"
+    }
+   ],
+   "content_sha256": "9223b4826dfc142185b2480b12eefa187e2560036a0ce02a41a469216a1a0acf",
+   "organized_content_sha256": "9223b4826dfc142185b2480b12eefa187e2560036a0ce02a41a469216a1a0acf",
+   "recording_id": "rec_9223b4826dfc142185b2480b",
+   "fold_id": 0,
+   "canonical_file_id": "file_83b990a666496df20f0d7048",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_83ce963c9ab2fbd7a971cdbe",
    "source_relative_path": "perry_taponmotion_Horizontal_NONE_60bpm_2026-01-04_09-57-17.csv",
    "filename": "perry_taponmotion_Horizontal_NONE_60bpm_2026-01-04_09-57-17.csv",
@@ -65820,6 +66142,41 @@
    "canonical_file_id": "file_83e6d16a8f04475220917abd",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_83f03c655d16d65b28f3b239",
+   "source_relative_path": "s_tap_on_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_11-34-04-390.csv",
+   "filename": "s_tap_on_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_11-34-04-390.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "taponpinky",
+   "gesture_raw": "taponpinky",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1663,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_tap_on_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_11-34-04-390.csv"
+    }
+   ],
+   "content_sha256": "426ce9210d385ff1c4e73ab2fecf6be21ad46a7990bcf4a0f6b9bd3fde616390",
+   "organized_content_sha256": "426ce9210d385ff1c4e73ab2fecf6be21ad46a7990bcf4a0f6b9bd3fde616390",
+   "recording_id": "rec_426ce9210d385ff1c4e73ab2",
+   "fold_id": 2,
+   "canonical_file_id": "file_83f03c655d16d65b28f3b239",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_841a1051a9355a9f46d52ab5",
@@ -70780,6 +71137,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_8d07ba777e255550e7ef7c3a",
+   "source_relative_path": "s_tap_on_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_11-34-53-229.csv",
+   "filename": "s_tap_on_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_11-34-53-229.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "taponpinky",
+   "gesture_raw": "taponpinky",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1665,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_tap_on_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_11-34-53-229.csv"
+    }
+   ],
+   "content_sha256": "d93dfc09973a619d65a3b5d026d38a51e986b04e18fc5f2deb6c3a05dca567ee",
+   "organized_content_sha256": "d93dfc09973a619d65a3b5d026d38a51e986b04e18fc5f2deb6c3a05dca567ee",
+   "recording_id": "rec_d93dfc09973a619d65a3b5d0",
+   "fold_id": 1,
+   "canonical_file_id": "file_8d07ba777e255550e7ef7c3a",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_8d322ebfb8f778e4bf2c1f14",
    "source_relative_path": "Tom_left_Tapontheband_Horizontal_Default_60bpm_2026-02-02_13-43-23.csv",
    "filename": "Tom_left_Tapontheband_Horizontal_Default_60bpm_2026-02-02_13-43-23.csv",
@@ -73305,6 +73697,41 @@
    "canonical_file_id": "file_91869bf68cba5504d6593b4c",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_918f48af3f0b70c7f1cbe7b3",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Vertical_Default_60bpm_2026-11-29_11-31-23-851.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Vertical_Default_60bpm_2026-11-29_11-31-23-851.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "VERTICAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1664,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Vertical_Default_60bpm_2026-11-29_11-31-23-851.csv"
+    }
+   ],
+   "content_sha256": "45b60b3765760ef0b9ae19fe706e64d77e94075fa01b57c0c49c66c8ab9439fd",
+   "organized_content_sha256": "45b60b3765760ef0b9ae19fe706e64d77e94075fa01b57c0c49c66c8ab9439fd",
+   "recording_id": "rec_45b60b3765760ef0b9ae19fe",
+   "fold_id": 1,
+   "canonical_file_id": "file_918f48af3f0b70c7f1cbe7b3",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_919c08de46fbc5be0bcffaf7",
@@ -78569,6 +78996,41 @@
    "canonical_file_id": "file_9cefd97b027369fb2356e38a",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_9cff11018f87b4b4336c74c8",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-33-06-691.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-33-06-691.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1671,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-33-06-691.csv"
+    }
+   ],
+   "content_sha256": "8ac787c72c789b42d5b04aaaebd1e052419395a0068649037f7309e5aa0da1c3",
+   "organized_content_sha256": "8ac787c72c789b42d5b04aaaebd1e052419395a0068649037f7309e5aa0da1c3",
+   "recording_id": "rec_8ac787c72c789b42d5b04aaa",
+   "fold_id": 3,
+   "canonical_file_id": "file_9cff11018f87b4b4336c74c8",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_9d00a77b7d0987947ea44a3a",
@@ -96661,6 +97123,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_c1193097431cff4e3a59aab5",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-31-06-979.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-31-06-979.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1666,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-31-06-979.csv"
+    }
+   ],
+   "content_sha256": "65aa14bedadf537fac45ec76e5216ff47c2023499892c46cc2fd48708e246227",
+   "organized_content_sha256": "65aa14bedadf537fac45ec76e5216ff47c2023499892c46cc2fd48708e246227",
+   "recording_id": "rec_65aa14bedadf537fac45ec76",
+   "fold_id": 0,
+   "canonical_file_id": "file_c1193097431cff4e3a59aab5",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_c12260455eed9e292040f510",
    "source_relative_path": "ohad-PSD9-left_SwipeSoft_Horizontal_Left_right__Left_right_60bpm_2025-12-29_11-29-45.csv",
    "filename": "ohad-PSD9-left_SwipeSoft_Horizontal_Left_right__Left_right_60bpm_2025-12-29_11-29-45.csv",
@@ -114081,6 +114578,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_e3443ffac922904b43e27c64",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Vertical_Default_60bpm_2026-11-29_11-33-23-934.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Vertical_Default_60bpm_2026-11-29_11-33-23-934.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "VERTICAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1667,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Vertical_Default_60bpm_2026-11-29_11-33-23-934.csv"
+    }
+   ],
+   "content_sha256": "25668bffc1f03e9ead1d7163f2ca0280758b3e93ad601289cc2c9774556954bb",
+   "organized_content_sha256": "25668bffc1f03e9ead1d7163f2ca0280758b3e93ad601289cc2c9774556954bb",
+   "recording_id": "rec_25668bffc1f03e9ead1d7163",
+   "fold_id": 2,
+   "canonical_file_id": "file_e3443ffac922904b43e27c64",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_e34877af4e6b222aed88ad37",
    "source_relative_path": "ofek_SlowPinch_Horizontal_Default_30bpm_2026-02-04_15-14-34.csv",
    "filename": "ofek_SlowPinch_Horizontal_Default_30bpm_2026-02-04_15-14-34.csv",
@@ -114422,6 +114954,41 @@
    "canonical_file_id": "file_e3b4395f507f79ff7e7d67dc",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_e3fe8806f9352315c5fe0d57",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-32-47-096.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-32-47-096.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1664,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-32-47-096.csv"
+    }
+   ],
+   "content_sha256": "befe304bb77a7b4e1b940397931ef73738779b411f451ed496a9c9adaa9f1000",
+   "organized_content_sha256": "befe304bb77a7b4e1b940397931ef73738779b411f451ed496a9c9adaa9f1000",
+   "recording_id": "rec_befe304bb77a7b4e1b940397",
+   "fold_id": 4,
+   "canonical_file_id": "file_e3fe8806f9352315c5fe0d57",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_e41f642d2af12bb2c1be9d64",
@@ -116786,6 +117353,41 @@
    "canonical_file_id": "file_e8cefec0339e73c90ae2787b",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_e8d41e3933e98d885a776c42",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-32-15-061.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-32-15-061.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1660,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-32-15-061.csv"
+    }
+   ],
+   "content_sha256": "b81b1a580b5d294f478e10f308fab3785b3371b7cdd184d1f09bfa26e44b6573",
+   "organized_content_sha256": "b81b1a580b5d294f478e10f308fab3785b3371b7cdd184d1f09bfa26e44b6573",
+   "recording_id": "rec_b81b1a580b5d294f478e10f3",
+   "fold_id": 4,
+   "canonical_file_id": "file_e8d41e3933e98d885a776c42",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_e8d8eac1f2d6505728680cbf",
@@ -126978,6 +127580,41 @@
    "canonical_file_id": "file_fe4b275100f69a7953a94aa0",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_fe4d82df70330775b9a934df",
+   "source_relative_path": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-30-14-516.csv",
+   "filename": "s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-30-14-516.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "tapontaponhand",
+   "gesture_raw": "tapontaponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1669,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/s_tap_on_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_2026-11-29_11-30-14-516.csv"
+    }
+   ],
+   "content_sha256": "1ad36d5c96debcbe4e191a98db6efa2ab76550b20a3f81cac7dafa0ec893efaf",
+   "organized_content_sha256": "1ad36d5c96debcbe4e191a98db6efa2ab76550b20a3f81cac7dafa0ec893efaf",
+   "recording_id": "rec_1ad36d5c96debcbe4e191a98",
+   "fold_id": 1,
+   "canonical_file_id": "file_fe4d82df70330775b9a934df",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_fe5f22ec1f71315179cc1a60",
