@@ -184,6 +184,7 @@ def summarize(c):
     m["single_as_double"] = g("dbl|single") / max(g("n|single"), 1)
     mins = sum(g(f"min|{k}") for k in EV.NEG_KINDS)
     m["false_pm"] = sum(g(f"false|{k}") for k in EV.NEG_KINDS) / max(mins, 1e-9)
+    m["extra_taprec_pm"] = g("extra|taprec") / max(g("min|taprec"), 1e-9)   # clicks no press explains, tap recordings
     m["false_double_pm"] = sum(g(f"falsedbl|{k}") for k in EV.NEG_KINDS) / max(mins, 1e-9)
     for k in EV.NEG_KINDS:
         m[f"false_{k}_pm"] = g(f"false|{k}") / max(g(f"min|{k}"), 1e-9)
@@ -469,15 +470,16 @@ def report(res, win, n_files, fold):
     rb = win["robust"]
     md += ["", "Chosen model, every FIRE (SECOND = FIRE - 0.15; +- one standard error):", "",
            f"| FIRE | U | Taps | {DBL_COL} | {SGL_COL} | False/min | Fist/min | Finger/min | "
-           f"{'Next-tap clicks' if MODE == 'hid' else 'False DOUBLE_TAP'}/min | U with band changes |"
+           f"{'Next-tap clicks' if MODE == 'hid' else 'False DOUBLE_TAP'}/min | Clicks no press explains in tap "
+           f"recordings/min | U with band changes |"
            + (" Taps / false with band changes |" if RULE == "budget" and rb else ""),
-           "|---|---|---|---|---|---|---|---|---|---|" + ("---|" if RULE == "budget" and rb else "")]
+           "|---|---|---|---|---|---|---|---|---|---|---|" + ("---|" if RULE == "budget" and rb else "")]
     for f in FIRES:
         n = win["curve"][f]
         mark = " (chosen)" if f == win["fire"] else " (best)" if f == win["fire_best_u"] else ""
         md.append(f"| {f / 20:.2f}{mark} | {n['U']:.1f} +- {n['U_se']:.1f} | {p(n['taps'])} | {p(n['double_pairs'])} | "
                   f"{p(n['single_as_double'])} | {f2(n['false_pm'])} | {f2(n['false_fist_pm'])} | "
-                  f"{f2(n['false_finger_pm'])} | {f2(n['false_double_pm'])} | "
+                  f"{f2(n['false_finger_pm'])} | {f2(n['false_double_pm'])} | {f2(n.get('extra_taprec_pm', 0.0))} | "
                   f"{robust_cell(rb, f)} |"
                   + (f" {p(rb[f]['taps'])} / {f2(rb[f]['false'])} +- {f2(rb[f]['false_se'])} |"
                      if RULE == "budget" and rb else ""))
