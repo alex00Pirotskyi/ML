@@ -25,6 +25,10 @@ stamp() { date '+%Y-%m-%d %H:%M:%S'; }
 echo "[$(stamp)] TAP_F1 1/5 fold roadmap (recording files, gesture aware; old files keep their fold)"
 $PY fold_split.py build
 LITE_ARG=""; [ "${TAP_F1_LITE:-1}" = 0 ] && LITE_ARG="--no-lite"
+if [ -z "$LITE_ARG" ]; then     # Lean-lite needs every recording's Lean-8 frame counter (DATA/DATA_TAP_LEAN8, git-ignored)
+  echo "[$(stamp)] TAP_F1 1/5 Lean-8 frame counters of new recordings -> DATA/DATA_TAP_LEAN8 (incremental)"
+  $PY -u -c "import sys; sys.path.insert(0, 'research/gesture'); import generate_lean8_features as G; G.generate_tree(G.RAW_TAP, G.OUT_TAP)"
+fi
 echo "[$(stamp)] TAP_F1 2/5 labels (${TAP_F1_LABELS:-legacy}), inputs (${TAP_F1_FEATURES:-rfe}, WL ${TAP_F1_WL:-0}, EMG ${TAP_F1_EMG:-within}, Lean-lite ${TAP_F1_LITE:-1}, augmentation ${TAP_F1_AUG:-1}), TAP/SWIPE rows ${TAP_F1_TAP_ROW_SHARE:-0.5} -> DATA/DATA_TAP_F1"
 $PY -u build_tap_f1_dataset.py --labels "${TAP_F1_LABELS:-legacy}" --features "${TAP_F1_FEATURES:-rfe}" --tap-row-share "${TAP_F1_TAP_ROW_SHARE:-0.5}" --wl "${TAP_F1_WL:-0}" --emg "${TAP_F1_EMG:-within}" --aug "${TAP_F1_AUG:-1}" --rfe-rows "${TAP_F1_RFE_ROWS:-400000}" $LITE_ARG
 if [ -d "$OUT" ]; then

@@ -104,6 +104,7 @@ smoke:
 	@rm -rf /tmp/tap_f1_smoke && mkdir -p /tmp/tap_f1_smoke/DATA
 	$(PYTHON) fold_split.py build
 	cp DATA/fold_roadmap_files.json /tmp/tap_f1_smoke/DATA/
+	$(if $(filter 0,$(LITE)),,$(PYTHON) -u -c "import sys; sys.path.insert(0, 'research/gesture'); import generate_lean8_features as G; G.generate_tree(G.RAW_TAP, G.OUT_TAP)")
 	$(PYTHON) build_tap_f1_dataset.py --out /tmp/tap_f1_smoke/DATA/DATA_TAP_F1 --limit 2 --labels $(LABELS) --features $(FEATURES) --tap-row-share $(TAPROWS) --wl $(WL) --emg $(EMG) --aug $(AUG) $(if $(filter 0,$(LITE)),--no-lite,)
 	cd /tmp/tap_f1_smoke && LEGACY_N_TRIALS=8 $(PYTHON) -u $(CURDIR)/train_tap_f1.py
 	$(PYTHON) backtest_tap_f1.py /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS --data /tmp/tap_f1_smoke/DATA/DATA_TAP_F1
