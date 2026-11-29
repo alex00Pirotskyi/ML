@@ -61,7 +61,12 @@ sys.path[:0] = [str(ROOT), str(ROOT / "research" / "gesture")]
 import evaluate_tap_f1 as EV  # noqa: E402
 import tap_gestures as TG  # noqa: E402  (host twin of the firmware tap logic)
 
-FIRES = tuple(range(12, 20))           # Q20: 0.60 .. 0.95
+RULE = os.environ.get("BACKTEST_RULE", "u")   # u: the best U; budget: the most taps under BACKTEST_BUDGET false taps
+BUDGET = float(os.environ.get("BACKTEST_BUDGET", "1.0"))  # per minute: the mean over the movement kinds, fist / finger x2
+if RULE not in ("u", "budget"):
+    raise SystemExit(f"BACKTEST_RULE={RULE!r}: u or budget")
+FIRE_MIN = float(os.environ.get("BACKTEST_FIRE_MIN", "0.25" if RULE == "budget" else "0.60"))
+FIRES = tuple(range(max(2, int(round(FIRE_MIN * 20))), 20))      # Q20: FIRE_MIN .. 0.95
 SECOND_BELOW_FIRE = 3                  # SECOND = FIRE - 0.15 (TAP_GESTURES.md: 0.90 / 0.75)
 DIP, MIN_GAP_MS, WINDOW_MS, LOCKOUT_MS = 4, 150.0, 400.0, 300.0
 LAMBDA = float(os.environ.get("BACKTEST_LAMBDA", "2.0"))
@@ -196,7 +201,23 @@ def summarize(c):
     w_all = max(sum(KIND_WEIGHT[k] for k in seen), 1e-9)               # Poisson false events, >= 1 event per kind
     var_false = sum((KIND_WEIGHT[k] / w_all) ** 2 * max(g(f"false|{k}"), 1) / g(f"min|{k}") ** 2 for k in seen)
     m["U_se"] = float(np.sqrt(var_taps + LAMBDA ** 2 * var_false))
+    m["taps_se"] = float(np.sqrt(var_taps) / 100.0)                   # of the share of presses
+    m["false_se"] = float(np.sqrt(var_false))                          # of false_weighted_pm
     return m
+
+
+def pick_fire_budget(curve, se_rule=None, budget=None):
+    """(chosen FIRE, how the budget is met): 2 = the lowest FIRE (the most taps) whose false taps + se_rule standard
+    errors stay under the budget per minute; 1 = none does, the lowest whose false taps alone do; 0 = not even that:
+    the FIRE of the best U (a model that never fires has no false taps, so 'the fewest false taps' would pick it)"""
+    se_rule = SE_RULE if se_rule is None else se_rule
+    budget = BUDGET if budget is None else budget
+    fal = lambda f: curve[f].get("false", curve[f].get("false_weighted_pm"))
+    for tier, margin in ((2, se_rule), (1, 0.0)):
+        ok = [f for f in curve if fal(f) + margin * curve[f]["false_se"] <= budget + 1e-12]
+        if ok:
+            return min(ok), tier
+    return max(curve, key=lambda f: (round(curve[f]["U"], 9), f)), 0
 
 
 def pick_fire(curve, se_rule=None):
@@ -338,10 +359,19 @@ def backtest(train_folder, data=ROOT / "DATA" / "DATA_TAP_F1", fold=0, roadmap=R
             hum = [kind for kind in AUG.STRESS_KINDS if kind.startswith("hum")]
             mean = lambda f, key: float(np.mean([r["curve"][f][key], sc["placement"][f][key],
                                                  np.mean([sc[h][f][key] for h in hum]), sc["rotation"][f][key]]))
-            r["robust"] = {f: dict(U=mean(f, "U"), U_se=mean(f, "U_se")) for f in FIRES}
+            r["robust"] = {f: dict(U=mean(f, "U"), U_se=mean(f, "U_se"), taps=mean(f, "taps"),
+                                   taps_se=mean(f, "taps_se"), false=mean(f, "false_weighted_pm"),
+                                   false_se=mean(f, "false_se")) for f in FIRES}
             r["stress_curve"] = sc
-    for r in res:                    # FIRE: the highest within SE_RULE standard errors of the best (robust) U
-        r["fire"], r["fire_best_u"] = pick_fire(r["robust"] or r["curve"])
+    for r in res:
+        c = r["robust"] or r["curve"]
+        if RULE == "budget":         # FIRE: the most taps with false taps (+ SE_RULE SE) under BUDGET, band changes in
+            r["fire"], r["meets"] = pick_fire_budget(c)
+            r["fire_best_u"] = max(c, key=lambda f: (round(c[f]["U"], 9), f))
+            r["taps_sel"] = float(c[r["fire"]]["taps"])
+            r["false_sel"] = float(c[r["fire"]].get("false", c[r["fire"]].get("false_weighted_pm")))
+        else:                        # FIRE: the highest within SE_RULE standard errors of the best (robust) U
+            r["fire"], r["fire_best_u"] = pick_fire(c)
         r["second"] = config(r["fire"]).second
         r["nominal"] = r["curve"][r["fire"]]
         if r["robust"]:
@@ -353,16 +383,27 @@ def backtest(train_folder, data=ROOT / "DATA" / "DATA_TAP_F1", fold=0, roadmap=R
     # held-out fold cannot tell them apart): XGBoost first (BACKTEST_PREFER, it did better on the device), then the
     # smallest (flash, cycles)
     cands = [r for r in res if r["robust"]] or [r for r in res if r["header"]] or res
-    lead = max(cands, key=lambda r: (r["U_best"], -(r["bytes"] or 1e12)))
-    se = (lead["robust"] or lead["curve"])[lead["fire_best_u"]]["U_se"]
-    near = [r for r in cands if r["U_best"] >= lead["U_best"] - SE_RULE * se - 1e-9]
-    win = min(near, key=lambda r: (bool(PREFER) and r["model_type"] != PREFER, r["bytes"] or 1e12, -r["U_best"]))
+    if RULE == "budget":             # model: the most taps under the budget; the ones within SE_RULE SE are as good
+        u_at = lambda r: (r["robust"] or r["curve"])[r["fire"]]["U"]
+        key = lambda r: (r["meets"], r["taps_sel"] if r["meets"] else u_at(r), -(r["bytes"] or 1e12))
+        lead = max(cands, key=key)
+        se = (lead["robust"] or lead["curve"])[lead["fire"]]["taps_se"]
+        near = ([r for r in cands if r["meets"] == lead["meets"] and r["taps_sel"] >= lead["taps_sel"] - SE_RULE * se - 1e-9]
+                if lead["meets"] else [lead])
+        win = min(near, key=lambda r: (bool(PREFER) and r["model_type"] != PREFER, r["bytes"] or 1e12, -r["taps_sel"]))
+    else:
+        lead = max(cands, key=lambda r: (r["U_best"], -(r["bytes"] or 1e12)))
+        se = (lead["robust"] or lead["curve"])[lead["fire_best_u"]]["U_se"]
+        near = [r for r in cands if r["U_best"] >= lead["U_best"] - SE_RULE * se - 1e-9]
+        win = min(near, key=lambda r: (bool(PREFER) and r["model_type"] != PREFER, r["bytes"] or 1e12,
+                                       -r["U_best"]))
     for r in res:
         r["tie"] = r in near
     choice = dict(model=win["tag"], header=win["header"], fire_q20=int(win["fire"]), second_q20=int(win["second"]),
                   dip_q20=DIP, min_gap_ms=MIN_GAP_MS, window_ms=WINDOW_MS, lockout_ms=LOCKOUT_MS, lambda_=LAMBDA,
                   se_rule=SE_RULE, prefer=PREFER, fire_best_u_q20=int(win["fire_best_u"]), U_best=win["U_best"],
-                  mode=MODE, warmup_ms=WARMUP_MS, q20="nearest",
+                  mode=MODE, warmup_ms=WARMUP_MS, q20="nearest", rule=RULE, budget=BUDGET,
+                  fire_min=FIRES[0] / 20, meets_budget=win.get("meets"),
                   nominal=win["nominal"], stress=win["stress"], U_final=win["U_final"], fold=int(fold),
                   recordings=len(files))
     (train_folder / "backtest_choice.json").write_text(json.dumps(choice, indent=1, default=float))
@@ -390,10 +431,16 @@ def report(res, win, n_files, fold):
           f"{'clicks' if MODE == 'hid' else 'TAP / DOUBLE_TAP events'} per minute of the no-tap recordings. "
           f"U = taps (%) - {LAMBDA:g} x the mean false rate over the "
           f"movement kinds (fist and finger count twice); U with band changes = the mean of U over clean, placement, "
-          f"hum (mean of the zones) and rotation. FIRE per model: the highest whose U with band changes is within "
-          f"{SE_RULE:g} standard error(s) of its best (thin evidence leans to fewer false taps). Model: the best U with "
-          f"band changes; the models within {SE_RULE:g} standard error(s) of it (*) are as good, "
-          f"{PREFER + ' first, then ' if PREFER else ''}the smallest.", "",
+          f"hum (mean of the zones) and rotation. "
+          + (f"Rule `budget`: FIRE per model ({FIRES[0] / 20:.2f}..0.95) is the lowest whose false taps with band "
+             f"changes (the mean over clean, placement, hum and rotation; per minute, the mean over the movement kinds, "
+             f"fist and finger twice) + {SE_RULE:g} standard error stay under {BUDGET:g} per minute. Model: the most "
+             f"taps with band changes there; the models within {SE_RULE:g} standard error of it (*) are as good, "
+             if RULE == "budget" else
+             f"FIRE per model: the highest whose U with band changes is within {SE_RULE:g} standard error(s) of its "
+             f"best (thin evidence leans to fewer false taps). Model: the best U with band changes; the models within "
+             f"{SE_RULE:g} standard error(s) of it (*) are as good, ")
+          + f"{PREFER + ' first, then ' if PREFER else ''}the smallest.", "",
           f"**Chosen: `{win['tag']}` ({win['model_type']}, {win['bytes']} bytes), FIRE {win['fire'] / 20:.2f}, SECOND "
           f"{win['second'] / 20:.2f}.** Taps {p(n0['taps'])}, false {f2(n0['false_pm'])}/min (fist "
           f"{f2(n0['false_fist_pm'])}, finger {f2(n0['false_finger_pm'])}).", "",
@@ -402,9 +449,11 @@ def report(res, win, n_files, fold):
           f"{n0['minutes_finger']:.1f}); one false event in the fist recordings is "
           f"{1 / max(n0['minutes_fist'], 1e-9):.2f} per minute.", "",
           f"| Model | Type | Bytes | FIRE | U | Taps | Soft | 240 bpm | {DBL_COL} | {SGL_COL} | "
-          "False/min | Fist/min | Finger/min | Wrist/min | Arm/min | Band/min | U with band changes | Best of it (FIRE) |",
-          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
-    ranked = sorted(res, key=lambda r: (-r["U_best"], r["bytes"] or 1e12))
+          "False/min | Fist/min | Finger/min | Wrist/min | Arm/min | Band/min | U with band changes | Best of it (FIRE) |"
+          + (" Taps / false with band changes |" if RULE == "budget" else ""),
+          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|" + ("---|" if RULE == "budget" else "")]
+    ranked = (sorted(res, key=lambda r: (not r.get("meets"), -(r.get("taps_sel") or 0), r["bytes"] or 1e12))
+              if RULE == "budget" else sorted(res, key=lambda r: (-r["U_best"], r["bytes"] or 1e12)))
     for r in ranked:
         n = r["nominal"]
         name = f"**{r['tag']}**" if r is win else r["tag"]
@@ -413,19 +462,25 @@ def report(res, win, n_files, fold):
                   f"{p(n['single_as_double'])} | {f2(n['false_pm'])} | {f2(n['false_fist_pm'])} | "
                   f"{f2(n['false_finger_pm'])} | {f2(n['false_wrist_pm'])} | {f2(n['false_arm_pm'])} | "
                   f"{f2(n['false_band_pm'])} | {'' if r['U_final'] is None else f'{r_final(r):.1f}'} | "
-                  f"{r['U_best']:.1f} ({r['fire_best_u'] / 20:.2f}) |")
+                  f"{r['U_best']:.1f} ({r['fire_best_u'] / 20:.2f}) |"
+                  + (f" {p(r['taps_sel'])} / {f2(r['false_sel'])}"
+                     f"{({2: '', 1: ' (no margin)'}).get(r.get('meets'), ' (over)')} |"
+                     if RULE == "budget" else ""))
     rb = win["robust"]
     md += ["", "Chosen model, every FIRE (SECOND = FIRE - 0.15; +- one standard error):", "",
            f"| FIRE | U | Taps | {DBL_COL} | {SGL_COL} | False/min | Fist/min | Finger/min | "
-           f"{'Next-tap clicks' if MODE == 'hid' else 'False DOUBLE_TAP'}/min | U with band changes |",
-           "|---|---|---|---|---|---|---|---|---|---|"]
+           f"{'Next-tap clicks' if MODE == 'hid' else 'False DOUBLE_TAP'}/min | U with band changes |"
+           + (" Taps / false with band changes |" if RULE == "budget" and rb else ""),
+           "|---|---|---|---|---|---|---|---|---|---|" + ("---|" if RULE == "budget" and rb else "")]
     for f in FIRES:
         n = win["curve"][f]
         mark = " (chosen)" if f == win["fire"] else " (best)" if f == win["fire_best_u"] else ""
         md.append(f"| {f / 20:.2f}{mark} | {n['U']:.1f} +- {n['U_se']:.1f} | {p(n['taps'])} | {p(n['double_pairs'])} | "
                   f"{p(n['single_as_double'])} | {f2(n['false_pm'])} | {f2(n['false_fist_pm'])} | "
                   f"{f2(n['false_finger_pm'])} | {f2(n['false_double_pm'])} | "
-                  f"{robust_cell(rb, f)} |")
+                  f"{robust_cell(rb, f)} |"
+                  + (f" {p(rb[f]['taps'])} / {f2(rb[f]['false'])} +- {f2(rb[f]['false_se'])} |"
+                     if RULE == "budget" and rb else ""))
     shown = [r for r in ranked if r["stress"]][:4]
     shown += [win] if win["stress"] and win not in shown else []
     if shown:

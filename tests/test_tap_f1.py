@@ -390,6 +390,30 @@ def test_backtest_fire_is_the_highest_within_one_standard_error_of_the_best():
     assert BT.pick_fire(curve, 2.0) == (15, 12)
 
 
+def test_backtest_budget_rule_takes_the_most_taps_under_the_false_tap_limit():
+    import backtest_tap_f1 as BT
+    c = {f: dict(taps=1.0 - 0.04 * (f - 5), false=6.0 / (f - 4), false_se=0.3, U=60.0 - abs(f - 12)) for f in range(5, 20)}
+    # false taps: 6.0, 3.0, 2.0, 1.5, 1.2, 1.0, 0.86, 0.75 ... per minute at FIRE 0.25, 0.30, 0.35 ...
+    assert BT.pick_fire_budget(c, 0.0, 1.0) == (10, 2)             # 1.0 <= 1.0: FIRE 0.50, the most taps that fit
+    assert BT.pick_fire_budget(c, 1.0, 1.0) == (13, 2)             # + 1 SE: 0.67 + 0.3 <= 1.0 -> FIRE 0.65
+    assert BT.pick_fire_budget(c, 1.0, 0.45) == (18, 1)            # with the margin nothing fits; 0.43 alone does
+    assert BT.pick_fire_budget(c, 1.0, 0.1) == (12, 0)             # nothing fits: the best U, not a silent model
+
+
+def test_trainer_objectives_are_skill_scores(monkeypatch):
+    import train_tap_f1 as T
+    y = np.r_[np.zeros(90), np.ones(10)]
+    for o in ("brier", "logloss"):
+        monkeypatch.setattr(T, "OBJECTIVE", o)
+        assert T.objective_score(y, y) == pytest.approx(1.0)                   # perfect
+        assert T.objective_score(y, np.full(100, 0.1)) == pytest.approx(0.0, abs=1e-9)   # the base rate: no skill
+        assert T.objective_score(y, 1 - y) < 0
+        calibrated = np.where(y > 0, 0.6, 0.05)
+        assert T.objective_score(y, calibrated) > T.objective_score(y, np.where(y > 0, 0.99, 0.3))  # no over-firing
+    monkeypatch.setattr(T, "OBJECTIVE", "f1")
+    assert T.objective_score(y, np.where(y > 0, 0.9, 0.0)) == 1.0 and T.objective_score(y, np.where(y > 0, 0.8, 0)) == 0
+
+
 FAKE_MODEL = """#ifndef TAP_MODEL_H
 #define TAP_MODEL_H
 #include <math.h>

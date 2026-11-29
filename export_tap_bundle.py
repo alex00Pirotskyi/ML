@@ -155,7 +155,12 @@ def tap_gestures_h(tpl, choice, facts, tag, model_file, stamp):
                   f"{np.mean([h['false_pm'] for h in hum]):.2f}, rotation {100 * st['rotation']['taps']:.1f}% / "
                   f"{st['rotation']['false_pm']:.2f}")
     rule = ""
-    if "se_rule" in choice and "fire_best_u_q20" in choice:
+    if choice.get("rule") == "budget":
+        rule = (f"\n *     FIRE: the most taps with false taps (+{_se(choice['se_rule'])}, band changes in) under "
+                f"{choice['budget']:g} per minute\n *     (the mean over the movement kinds, fist and finger twice)"
+                f"{({2: '', 1: ' - met without the margin only'}).get(choice.get('meets_budget'), ' - NOT MET: the best U instead')}; every FIRE "
+                "is in backtest.md.")
+    elif "se_rule" in choice and "fire_best_u_q20" in choice:
         rule = (f"\n *     FIRE: the highest within {_se(choice['se_rule'])} of the best U (best at "
                 f"{choice['fire_best_u_q20'] / 20:.2f}); every FIRE is in backtest.md.")
     head = f"""/*
@@ -552,7 +557,15 @@ def bundle_md(rep):
             md.append(f"| {k} | {p(v['taps'])} | {v['false_pm']:.2f} | {v['false_fist_pm']:.2f} | "
                       f"{v['false_finger_pm']:.2f} |")
         md.append("")
-    if "se_rule" in c:
+    if c.get("rule") == "budget":
+        md += [f"FIRE gives the most taps whose false taps with band changes, +{_se(c['se_rule'])}, stay under "
+               f"{c['budget']:g} per minute (the mean over the movement kinds, fist and finger twice)"
+               + ({2: "", 1: ": met only without the standard-error margin"}).get(
+                   c.get("meets_budget"), ": NOT MET by any model, so the FIRE and model of the best U instead")
+               + f"; the model is the one with the most taps there, {c.get('prefer') or 'no type'} first among the "
+               "ones as good, then the smallest. Every FIRE is in backtest.md; to move along it, define "
+               "TG_FIRE_Q20 / TG_SECOND_Q20 at build time.", ""]
+    elif "se_rule" in c:
         md += [f"FIRE is the highest within {_se(c['se_rule'])} of the best U with band changes (best at "
                f"{c['fire_best_u_q20'] / 20:.2f}); the model is the best of that U, {c.get('prefer') or 'no type'} first "
                "among the ones as good, then the smallest. Every FIRE is in backtest.md; to move along it, define "

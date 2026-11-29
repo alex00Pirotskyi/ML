@@ -109,6 +109,16 @@ DATA_FOLDER = "DATA/DATA_TAP_F1/"
 #DATA_FOLDER = "DATA/DATA_LONG_PRESS_LABELED/labeled"
 TO_RESUME = False
 DEFAULT_THRESHOLD = 0.85
+# Optuna's first objective (TAP_F1_OBJECTIVE). f1: F1 at DEFAULT_THRESHOLD of the validation rows (the legacy
+# objective). brier: Brier skill score 1 - Brier / (p (1 - p)), p = the validation share of tap rows. logloss: log-loss
+# skill 1 - log loss / its value for predicting p everywhere. All three are higher-is-better, so the study, its
+# Pareto front (with the model size) and the ranking work unchanged. brier / logloss judge the whole score
+# distribution, movement rows included: the models that keep the most taps at a low false-tap rate
+# (research/gesture/TAP_METRICS.md).
+OBJECTIVE = os.environ.get("TAP_F1_OBJECTIVE", "f1").strip().lower()
+if OBJECTIVE not in ("f1", "brier", "logloss"):
+    raise SystemExit(f"TAP_F1_OBJECTIVE={OBJECTIVE!r}: f1, brier or logloss")
+OBJECTIVE_LABEL = {"f1": "F1", "brier": "Brier skill", "logloss": "log-loss skill"}[OBJECTIVE]
 
 # ------------------- CANONICAL FOLD ROADMAP (NO RANDOM SPLITS) -------------------
 # The source manifest is read-only. Do not generate/rebalance folds in training.
@@ -1889,7 +1899,7 @@ def make_optuna_sampler(optuna_jobs: int, family_trials: int) -> optuna.samplers
         warnings.simplefilter("ignore", category=experimental_warning)
         startup_trials = min(int(TPE_STARTUP_TRIALS), max(4, int(family_trials) // 3))
         return optuna.samplers.TPESampler(
-            seed=42,
+            seed=int(os.environ.get("TAP_F1_OPTUNA_SEED", "42")),   # another seed: another search path (A/B runs)
             multivariate=TPE_MULTIVARIATE,
             n_startup_trials=startup_trials,
             n_ei_candidates=TPE_N_EI_CANDIDATES,
@@ -1919,6 +1929,19 @@ def train_classifier(
 # =================================================================================================
 # OPTUNA OBJECTIVE
 # =================================================================================================
+def objective_score(y_true: np.ndarray, probability: np.ndarray) -> float:
+    """the first Optuna objective of one validation fold (TAP_F1_OBJECTIVE), higher is better"""
+    if OBJECTIVE == "f1":
+        return float(f1_score(y_true, probability >= DEFAULT_THRESHOLD, zero_division=0))
+    y = np.asarray(y_true, np.float64)
+    p = np.clip(np.asarray(probability, np.float64), 1e-7, 1.0 - 1e-7)
+    base = float(np.clip(y.mean(), 1e-7, 1.0 - 1e-7))
+    if OBJECTIVE == "brier":
+        return 1.0 - float(np.mean((p - y) ** 2)) / (base * (1.0 - base))
+    loss = -float(np.mean(y * np.log(p) + (1.0 - y) * np.log(1.0 - p)))
+    return 1.0 - loss / -(base * math.log(base) + (1.0 - base) * math.log(1.0 - base))
+
+
 def objective_simple(
     trial: optuna.Trial,
     model_type: str,
@@ -2001,7 +2024,7 @@ def objective_simple(
         )
         probability = predict_positive_probability(model, X_val_processed)
         prediction = probability >= DEFAULT_THRESHOLD
-        score = float(f1_score(fold.y_val, prediction, zero_division=0))
+        score = objective_score(fold.y_val, probability)
         size_bytes = estimate_model_size_bytes(model, selected_indices)
 
         fold_scores.append(score)
@@ -2017,8 +2040,8 @@ def objective_simple(
         ):
             trial.set_user_attr("pruned_all_zero_f1_after_folds", len(fold_scores))
             raise optuna.TrialPruned(
-                f"F1 remained zero for the first {len(fold_scores)} folds at threshold "
-                f"{DEFAULT_THRESHOLD:.2f}."
+                f"{OBJECTIVE_LABEL} stayed <= 0 for the first {len(fold_scores)} folds"
+                + (f" at threshold {DEFAULT_THRESHOLD:.2f}." if OBJECTIVE == "f1" else " (no skill).")
             )
 
         # This should be rare because leaf counts are now derived from the hard
@@ -2033,6 +2056,7 @@ def objective_simple(
     mean_score = float(np.mean(fold_scores))
     mean_size = float(np.mean(fold_sizes))
     trial.set_user_attr("fold_f1", fold_scores)
+    trial.set_user_attr("objective", OBJECTIVE)
     trial.set_user_attr("fold_size_bytes", fold_sizes)
     trial.set_user_attr("mean_size_bytes", mean_size)
     trial.set_user_attr("selected_indices_by_fold", fold_selected_indices)
@@ -2353,14 +2377,16 @@ def optimize_tree_simple(
         print(f"SEQUENTIAL STUDY: {model_type} ({family_trials} trials)")
         print(f"{'=' * 96}")
         try:
+            objective_tag = "" if OBJECTIVE == "f1" else f"_{OBJECTIVE}"
             db_path = output_dir / (
-                f"{group_name}_{model_key}_testfold{TEST_FOLD_ID}_optimization_v{STUDY_SCHEMA_VERSION}.db"
+                f"{group_name}_{model_key}_testfold{TEST_FOLD_ID}_optimization_v{STUDY_SCHEMA_VERSION}"
+                f"{objective_tag}.db"
             )
             if not resume and db_path.exists():
                 db_path.unlink()
             storage = _make_storage(db_path)
             study = optuna.create_study(
-                study_name=f"{group_name}_{model_key}_fold{TEST_FOLD_ID}_{STUDY_NAME_SUFFIX}",
+                study_name=f"{group_name}_{model_key}_fold{TEST_FOLD_ID}_{STUDY_NAME_SUFFIX}{objective_tag}",
                 directions=["maximize", "minimize"],
                 sampler=make_optuna_sampler(family_optuna_jobs, family_trials),
                 pruner=optuna.pruners.NopPruner(),
@@ -2377,7 +2403,7 @@ def optimize_tree_simple(
                 effective_folds=len(prepared_folds),
             )
             print(
-                f"Running {family_trials} {model_type} multivariate-TPE trials with "
+                f"Running {family_trials} {model_type} multivariate-TPE trials ({OBJECTIVE_LABEL} + size) with "
                 f"{family_optuna_jobs} concurrent trials x {runtime_model_threads} model threads "
                 f"(startup<= {TPE_STARTUP_TRIALS}, EI candidates={TPE_N_EI_CANDIDATES})..."
             )
@@ -2416,7 +2442,7 @@ def optimize_tree_simple(
                 cv_f1 = float(best_trial.values[0])
                 cv_size = float(best_trial.user_attrs.get("mean_size_bytes", 0.0))
                 print(
-                    f"\n--- {model_type} Pareto rank {family_rank}: CV F1={cv_f1:.6f}, "
+                    f"\n--- {model_type} Pareto rank {family_rank}: CV {OBJECTIVE_LABEL}={cv_f1:.6f}, "
                     f"mean payload={cv_size:.0f} bytes, trial={best_trial.number} ---"
                 )
                 best_params = {"model_type": model_type, **dict(best_trial.params)}
@@ -2473,7 +2499,8 @@ def optimize_tree_simple(
                     "target_class_id": int(positive_class_id),
                     "positive_class_id": int(positive_class_id),
                     "target_rule": "source_state_gt_zero_and_class_equals_target",
-                    "cv_f1_score": cv_f1,
+                    "cv_f1_score": cv_f1,                  # the first objective's CV value (cv_objective)
+                    "cv_objective": OBJECTIVE,
                     "f1_score": test_f1,
                     "test_metrics_by_threshold": test_metrics,
                     "train_metrics_by_threshold": train_metrics,
