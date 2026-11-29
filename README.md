@@ -79,14 +79,20 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
    ACC fields, every ACC-ACC diff and ratio, EMG PSD only as diffs inside one channel (over time and zone vs zone,
    `EMG=within`) and Lean-lite (`tap_f1_features.py`, 3,237); every training-fold recording gets one band placement /
    skin contact / power-grid hum / rotation change (`AUG=1`, `tap_f1_augment.py`); TAP / SWIPE recordings train on
-   every 2nd row (the legacy model's data mix).
+   every 2nd row (the legacy model's data mix). Every row gets a training weight (the CSV's `weight` column): tap on
+   hand x3 (`HANDW=3`: the jolt of a tap without the muscle burst, the worst false taps) and fist x3 (`FISTW=3`: the
+   muscle burst without the jolt, the counterweight; [research/gesture/TAP_ON_HAND.md](research/gesture/TAP_ON_HAND.md)),
+   the not-a-tap rows of TAP / SWIPE from 200 ms before to 300 ms after a tap top x0.5 (`NEGW=0.5 NEGROWS=edge`;
+   `NEGROWS=all`: every not-a-tap row of TAP / SWIPE; research/gesture/TAP_NEG_WEIGHT.md), every other row x1
+   (`FINGERW=1` for the other FINGER recordings; `HANDW=1 FISTW=1 NEGW=1`: as before).
 4. **Feature elimination** (`select_tap_f1_features.py`) keeps the useful, non-redundant inputs on the training folds.
-5. **Trainer** (`train_tap_f1.py`, the legacy F1 trainer unchanged but for its paths and one line that drops unknown
-   rows): Optuna LightGBM + XGBoost, F1 at 0.85 + model size, 96 KB maximum, every Pareto model exported.
+5. **Trainer** (`train_tap_f1.py`, the legacy F1 trainer unchanged but for its paths, one line that drops unknown
+   rows and the rows' weights in every fit): Optuna LightGBM + XGBoost, F1 at 0.85 (unweighted) + model size, 96 KB
+   maximum, every Pareto model exported.
 6. **Back test** (`backtest_tap_f1.py` -> `backtest.md`): every saved model on every row of the held-out fold, through
    the firmware tap / double-tap logic, clean and with band changes (placement, power-grid hum in each zone,
-   rotation). Score U = taps (% of presses) - 2 x false taps per minute, averaged over the movement kinds with fist
-   and finger counted twice, then averaged over clean and the band changes. The model with the best U wins; models
+   rotation). Score U = taps (% of presses) - 2 x false taps per minute, averaged over the movement kinds with fist,
+   finger and tap on hand (its own kind) counted twice, then averaged over clean and the band changes. The model with the best U wins; models
    within one standard error of it are as good, and among those XGBoost goes first, then the smallest. Its FIRE is
    the highest within one standard error of its best U, so a thin held-out fold leans to fewer false taps.
 7. **Firmware files** (`export_tap_bundle.py` -> `TAP_MODELS_F1_FILEFOLDS/firmware/`), in the firmware's own layout
@@ -99,7 +105,7 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
    `BACKTEST_MODE=deferred` for TAP / DOUBLE_TAP exclusive).
 
 Settings: `LABELS=legacy|v10rescue|v10`, `FEATURES=rfe|newacc|leg|new|lite`, `EMG=within|robust|all`, `AUG=1|0`,
-`LITE=1`, `RFE_ROWS=400000`, `TAPROWS=0.5`, `WL=0`, `TRIALS=100`; back test `BACKTEST_LAMBDA=2` (points of taps per
+`LITE=1`, `RFE_ROWS=400000`, `TAPROWS=0.5`, `WL=0`, `HANDW=3`, `FISTW=3`, `FINGERW=1`, `NEGW=0.5`, `NEGROWS=edge|all`, `TRIALS=100`; back test `BACKTEST_LAMBDA=2` (points of taps per
 false tap per minute), `BACKTEST_SE=1` (0: the best U as is), `BACKTEST_PREFER=XGBoost` (empty: no type first),
 `BACKTEST_STRESS_TOP=all`, `BACKTEST_MODE=hid` (`deferred`: TAP / DOUBLE_TAP exclusive); `OBJECTIVE=f1|brier|logloss` (Optuna's first objective), `RULE=u|budget` and `BUDGET=1` (the back test: the best U, or the most taps under BUDGET false taps per minute, FIRE 0.25-0.95; research/gesture/TAP_BRIER_BUDGET.md). The 2026-11-27 setup: `make train EMG=all
 AUG=0`. Evidence: [research/gesture/TAP_F1_LEGACY.md](research/gesture/TAP_F1_LEGACY.md),

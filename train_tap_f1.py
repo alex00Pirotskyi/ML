@@ -13,6 +13,11 @@ Changes against the legacy trainer (everything else is the same code):
   * one line in _process_file_worker: rows with state < 0 ("unknown") are dropped
     before anything else, so they never train, tune or score. Without it the
     legacy rule (state > 0) would silently turn them into "not a tap".
+  * the CSV's ``weight`` column (build_tap_f1_dataset.py: tap-on-hand and fist rows
+    x3, the not-a-tap rows around TAP / SWIPE taps x0.5) is every training row's
+    sample_weight, in the Optuna folds and the final fit. Optuna's objective, the
+    reports and the exported thresholds stay unweighted. No column (or all 1):
+    the legacy fit exactly.
 Duplicates marked excluded by the roadmap never enter the data cache or model.
 
 ``TARGET_CLASS_ID`` is the only class allowed to produce binary target 1, and
@@ -99,7 +104,8 @@ N_FOLDS = int(getattr(_gesture_constants, "N_FOLDS", 5))
 N_TRIALS = int(getattr(_gesture_constants, "N_TRIALS", 100))
 
 FEATURE_PREFIXES = ("p_core->", "psd_features.")
-NON_FEATURE_COLS = (LABEL, "class_id", "gesture_label", "timestamp", "source_file")
+WEIGHT = "weight"          # per-row training weight (build_tap_f1_dataset.py); absent = 1
+NON_FEATURE_COLS = (LABEL, "class_id", "gesture_label", "timestamp", "source_file", WEIGHT)
 
 # Paths and run behavior.
 TRAIN_FOLDER = "TAP_MODELS_F1_FILEFOLDS"
@@ -271,6 +277,7 @@ class PreparedFold:
     full_val_rows: int
     X_train_cached: np.ndarray | None = None
     X_val_cached: np.ndarray | None = None
+    w_train: np.ndarray | None = None      # sample weights of the training rows (None: all 1)
 
 
 def _require_pyarrow() -> None:
@@ -721,6 +728,13 @@ def _process_file_worker(
 
         output[LABEL] = state
         output["class_id"] = class_ids
+        if WEIGHT in frame.columns:
+            weights = pd.to_numeric(frame[WEIGHT], errors="coerce").to_numpy(dtype=np.float32)
+            if not np.all(np.isfinite(weights) & (weights > 0)):
+                raise ValueError(f"{file_label}: {WEIGHT} must be a positive number on every row.")
+        else:
+            weights = np.ones(len(frame), dtype=np.float32)
+        output[WEIGHT] = weights
         output["roadmap_fold_id"] = np.int8(roadmap_fold)
         try:
             relative_source = csv_file.resolve().relative_to(data_root.resolve()).as_posix()
@@ -970,9 +984,10 @@ def build_memmaps_from_parquet(
     x_mm_path: Path,
     *,
     batch_rows: int = 200_000,
-) -> Tuple[np.memmap, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> Tuple[np.memmap, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     _require_pyarrow()
     dataset = ds.dataset(dataset_dir, format="parquet")
+    has_weight = WEIGHT in dataset.schema.names
     total_rows = int(dataset.count_rows())
     feature_count = len(feature_names)
     if total_rows <= 0:
@@ -993,6 +1008,7 @@ def build_memmaps_from_parquet(
     class_ids = np.empty(total_rows, dtype=np.int16)
     groups = np.empty(total_rows, dtype=np.int32)
     roadmap_folds = np.empty(total_rows, dtype=np.int8)
+    weights = np.ones(total_rows, dtype=np.float32)
 
     unique_sources: set[str] = set()
     for batch in dataset.scanner(columns=["source_file"], batch_size=batch_rows).to_batches():
@@ -1006,7 +1022,8 @@ def build_memmaps_from_parquet(
             "At least two distinct source files/groups are required for leakage-free train/test splitting."
         )
 
-    scan_columns = list(feature_names) + [LABEL, "class_id", "source_file", "roadmap_fold_id"]
+    scan_columns = list(feature_names) + [LABEL, "class_id", "source_file", "roadmap_fold_id"] + (
+        [WEIGHT] if has_weight else [])
     scanner = dataset.scanner(columns=scan_columns, batch_size=batch_rows)
     write_position = 0
 
@@ -1032,6 +1049,9 @@ def build_memmaps_from_parquet(
         if np.any((fold_block < 0) | (fold_block >= N_FOLDS)):
             raise ValueError("Parquet includes invalid fixed roadmap fold IDs.")
         roadmap_folds[write_position : write_position + row_count] = fold_block
+        if has_weight:
+            weights[write_position : write_position + row_count] = (
+                table[WEIGHT].to_numpy(zero_copy_only=False).astype(np.float32, copy=False))
 
         source_values = table["source_file"].to_pylist()
         groups[write_position : write_position + row_count] = np.fromiter(
@@ -1058,7 +1078,7 @@ def build_memmaps_from_parquet(
     if np.any((groups[order][1:] == groups[order][:-1]) &
               (roadmap_folds[order][1:] != roadmap_folds[order][:-1])):
         raise RuntimeError("A source file has rows in multiple roadmap folds!")
-    return X_readonly, y, class_ids, groups, roadmap_folds
+    return X_readonly, y, class_ids, groups, roadmap_folds, weights
 
 
 def load_or_build_memmaps(
@@ -1067,8 +1087,8 @@ def load_or_build_memmaps(
     memmap_dir: Path,
     group_name: str,
     dataset_fingerprint: str,
-) -> Tuple[np.memmap, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Reuse memmaps/labels when the validated dataset has not changed."""
+) -> Tuple[np.memmap, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Reuse memmaps/labels/weights when the validated dataset has not changed."""
 
     memmap_dir.mkdir(parents=True, exist_ok=True)
     x_path = memmap_dir / f"{group_name}_X_mm.dat"
@@ -1076,6 +1096,7 @@ def load_or_build_memmaps(
     class_path = memmap_dir / f"{group_name}_class_ids.npy"
     groups_path = memmap_dir / f"{group_name}_groups.npy"
     fold_path = memmap_dir / f"{group_name}_roadmap_folds.npy"
+    weight_path = memmap_dir / f"{group_name}_weights.npy"
     manifest_path = memmap_dir / f"{group_name}_memmap_cache.json"
     expected = {
         "dataset_fingerprint": dataset_fingerprint,
@@ -1087,10 +1108,11 @@ def load_or_build_memmaps(
         "target_rule": "source_state_gt_zero_and_class_equals_target",
         "roadmap_sha256": _roadmap_sha256(),
         "roadmap_dataset": FOLD_ROADMAP_DATASET,
+        "sample_weights": WEIGHT,
     }
 
     if manifest_path.exists() and all(
-        path.exists() for path in (x_path, y_path, class_path, groups_path, fold_path)
+        path.exists() for path in (x_path, y_path, class_path, groups_path, fold_path, weight_path)
     ):
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -1108,18 +1130,21 @@ def load_or_build_memmaps(
                     class_cached = np.load(class_path, mmap_mode="r")
                     groups_cached = np.load(groups_path, mmap_mode="r")
                     folds_cached = np.load(fold_path, mmap_mode="r")
-                    if len(y_cached) == len(class_cached) == len(groups_cached) == len(folds_cached) == rows:
+                    weights_cached = np.load(weight_path, mmap_mode="r")
+                    if (len(y_cached) == len(class_cached) == len(groups_cached) == len(folds_cached)
+                            == len(weights_cached) == rows):
                         print(
                             f"[MEMMAP CACHE] Reusing {rows:,} rows x "
                             f"{len(feature_names)} features from {memmap_dir}"
                         )
-                        return X_cached, y_cached, class_cached, groups_cached, folds_cached
+                        return X_cached, y_cached, class_cached, groups_cached, folds_cached, weights_cached
         except Exception as exc:
             print(f"[MEMMAP CACHE] Cache validation failed; rebuilding: {exc}")
 
-    X_mm, y, class_ids, groups, roadmap_folds = build_memmaps_from_parquet(
+    X_mm, y, class_ids, groups, roadmap_folds, weights = build_memmaps_from_parquet(
         dataset_dir, feature_names, x_path
     )
+    np.save(weight_path, np.asarray(weights))
     np.save(y_path, np.asarray(y))
     np.save(class_path, np.asarray(class_ids))
     np.save(groups_path, np.asarray(groups))
@@ -1131,7 +1156,7 @@ def load_or_build_memmaps(
         "group_dtype": np.asarray(groups).dtype.str,
     }
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    return X_mm, y, class_ids, groups, roadmap_folds
+    return X_mm, y, class_ids, groups, roadmap_folds, weights
 
 
 # =================================================================================================
@@ -1473,6 +1498,7 @@ def prepare_cv_folds(
     cv_splits: Sequence[Tuple[np.ndarray, np.ndarray]],
     *,
     cache_mode: str = FOLD_CACHE_MODE,
+    weights_full: np.ndarray | None = None,
 ) -> Tuple[List[PreparedFold], bool, int]:
     """Prepare feature rankings once and optionally cache raw fold matrices in RAM."""
 
@@ -1525,6 +1551,7 @@ def prepare_cv_folds(
         y_val = np.asarray(y_full[val_idx], dtype=np.int8)
         class_ids_train = np.asarray(class_ids_full[train_idx], dtype=np.int16)
         class_ids_val = np.asarray(class_ids_full[val_idx], dtype=np.int16)
+        w_train = active_weights(None if weights_full is None else weights_full[train_idx])
 
         if use_cache:
             X_train = np.ascontiguousarray(X_full_mm[train_idx], dtype=np.float32)
@@ -1545,6 +1572,7 @@ def prepare_cv_folds(
                     full_val_rows=len(full_val_idx),
                     X_train_cached=X_train,
                     X_val_cached=X_val,
+                    w_train=w_train,
                 )
             )
         else:
@@ -1565,6 +1593,7 @@ def prepare_cv_folds(
                     feature_order=feature_order,
                     full_train_rows=len(full_train_idx),
                     full_val_rows=len(full_val_idx),
+                    w_train=w_train,
                 )
             )
         print(
@@ -1907,21 +1936,32 @@ def make_optuna_sampler(optuna_jobs: int, family_trials: int) -> optuna.samplers
         )
 
 
+def active_weights(weights: np.ndarray | None) -> np.ndarray | None:
+    """the sample weights to fit with, or None when there are none or all are 1 (the legacy fit exactly)"""
+    if weights is None:
+        return None
+    w = np.asarray(weights, dtype=np.float32)
+    return None if not len(w) or bool(np.all(w == 1.0)) else np.ascontiguousarray(w)
+
+
 def train_classifier(
     model_type: str,
     params: Mapping[str, Any],
     X_train: np.ndarray,
     y_train: np.ndarray,
+    sample_weight: np.ndarray | None = None,
 ) -> Any:
     if np.unique(y_train).size != 2:
         raise ValueError("Training fold must contain both binary classes.")
+    if sample_weight is not None and len(sample_weight) != len(y_train):
+        raise ValueError(f"{len(sample_weight)} sample weights for {len(y_train)} training rows.")
     if model_type == "XGBoost":
         model = xgb.XGBClassifier(**dict(params))
-        model.fit(X_train, y_train)
+        model.fit(X_train, y_train, sample_weight=sample_weight)
         return model
     if model_type == "LightGBM":
         model = lgb.LGBMClassifier(**dict(params))
-        model.fit(X_train, y_train)
+        model.fit(X_train, y_train, sample_weight=sample_weight)
         return model
     raise ValueError(f"Unknown model_type: {model_type}")
 
@@ -2021,6 +2061,7 @@ def objective_simple(
             params=model_params,
             X_train=X_train_processed,
             y_train=fold.y_train,
+            sample_weight=fold.w_train,
         )
         probability = predict_positive_probability(model, X_val_processed)
         prediction = probability >= DEFAULT_THRESHOLD
@@ -2084,6 +2125,7 @@ def train_final_model(
     model_threads: int,
     calculate_permutation: bool = True,
     permutation_max_rows: int = PERMUTATION_MAX_ROWS,
+    w_train: np.ndarray | None = None,
 ) -> Tuple[
     Dict[str, Any],
     float,
@@ -2112,7 +2154,7 @@ def train_final_model(
     X_train_processed, X_test_processed, preprocessor = fit_preprocessor(
         preprocessing, X_train_selected, X_test_selected
     )
-    model = train_classifier(model_type, model_params, X_train_processed, y_train)
+    model = train_classifier(model_type, model_params, X_train_processed, y_train, sample_weight=active_weights(w_train))
 
     model_container: Dict[str, Any] = {
         "model": model,
@@ -2272,12 +2314,18 @@ def optimize_tree_simple(
     )
     memmap_dir = output_dir / "memmaps"
     memmap_dir.mkdir(parents=True, exist_ok=True)
-    X_full_mm, y, class_ids, groups, roadmap_folds = load_or_build_memmaps(
+    X_full_mm, y, class_ids, groups, roadmap_folds, weights = load_or_build_memmaps(
         dataset_dir,
         feature_names,
         memmap_dir,
         group_name,
         fingerprint,
+    )
+    weight_values, weight_rows = np.unique(np.asarray(weights), return_counts=True)
+    print(
+        "[WEIGHTS] training rows by sample weight: "
+        + ", ".join(f"x{float(v):g}: {int(n):,}" for v, n in zip(weight_values, weight_rows))
+        + ("" if active_weights(weights) is not None else " (all 1: the legacy fit)")
     )
     observed_classes = np.unique(class_ids)
     positive_class_id = resolve_target_class_id()
@@ -2338,7 +2386,7 @@ def optimize_tree_simple(
     ).hexdigest()
 
     prepared_folds, fold_cache_enabled, fold_cache_bytes = prepare_cv_folds(
-        X_full_mm, y, class_ids, cv_splits, cache_mode=fold_cache
+        X_full_mm, y, class_ids, cv_splits, cache_mode=fold_cache, weights_full=weights
     )
 
     final_matrix_bytes = (
@@ -2466,6 +2514,7 @@ def optimize_tree_simple(
                     model_threads=runtime_model_threads,
                     calculate_permutation=family_rank <= max(0, int(permutation_top_ranks)),
                     permutation_max_rows=max(1, int(permutation_max_rows)),
+                    w_train=np.asarray(weights[train_indices]),
                 )
                 final_model.update(
                     {
@@ -2501,6 +2550,7 @@ def optimize_tree_simple(
                     "target_rule": "source_state_gt_zero_and_class_equals_target",
                     "cv_f1_score": cv_f1,                  # the first objective's CV value (cv_objective)
                     "cv_objective": OBJECTIVE,
+                    "sample_weights": {f"{float(v):g}": int(n) for v, n in zip(weight_values, weight_rows)},
                     "f1_score": test_f1,
                     "test_metrics_by_threshold": test_metrics,
                     "train_metrics_by_threshold": train_metrics,

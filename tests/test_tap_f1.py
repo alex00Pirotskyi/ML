@@ -295,6 +295,7 @@ def test_builder_writes_labels_inputs_and_passthrough(tmp_path):
     raw = pd.read_csv(src)
     assert len(df) == len(raw) and set(df.state.unique()) <= {0, 1} and (df.state == 1).sum() == r["tap_rows"] > 0
     assert (df.class_id == raw.class_id).all() and (df.timestamp == raw.Timestamp).all()
+    assert set(df.weight.unique()) == {0.5, 1.0} and (df.weight[df.state == 1] == 1).all()   # edge0.5 by default
     names = F.pool("newacc", raw.columns)
     assert [c for c in df.columns if c.startswith("p_core->")] == names and not any(F.is_wl(c) for c in names)
     a, b = "p_core->acc_psd[0][Z][2]", "p_core->acc_psd_mean[Z][2]"
@@ -313,7 +314,16 @@ def test_trainer_one_line_drops_unknown_rows(tmp_path):
     out = pd.read_parquet(tmp_path / "000000.parquet")
     assert len(out) == 7 and sorted(out.state.unique()) == [0, 1] and int(out.state.sum()) == 3
     assert list(out["p_core->a"]) == [0, 1, 4, 5, 6, 8, 9]                       # the -1 rows are gone, nothing else
-    assert (out.roadmap_fold_id == 2).all()
+    assert (out.roadmap_fold_id == 2).all() and (out.weight == 1).all()           # no weight column: 1
+    df["weight"] = np.arange(10) + 1.0
+    df.to_csv(p, index=False)
+    assert T._process_file_worker((1, p, 2, 1), names, tmp_path, tmp_path, 1).success
+    assert list(pd.read_parquet(tmp_path / "000001.parquet").weight) == [1, 2, 5, 6, 7, 9, 10]   # follow their rows
+    df["weight"] = 0.0
+    df.to_csv(p, index=False)
+    assert not T._process_file_worker((2, p, 2, 1), names, tmp_path, tmp_path, 1).success     # 0 is refused
+    assert T.active_weights(np.ones(5)) is None and T.active_weights(None) is None           # the legacy fit exactly
+    assert list(T.active_weights(np.array([1, 3, 0.5]))) == [1, 3, 0.5]
     assert T.MAX_MODEL_SIZE_BYTES == 98304 and T.MIN_REALISTIC_SIZE == 5120 and T.DEFAULT_THRESHOLD == 0.85
     assert T.FOLD_ROADMAP_PATH.name == "fold_roadmap_files.json" and T.DATA_FOLDER == "DATA/DATA_TAP_F1/"
     import build_tap_f1_dataset as B
@@ -521,3 +531,38 @@ def test_labels_zip_holds_only_tap_and_swipe_recordings_with_make_trains_labels(
             pd.testing.assert_frame_equal(got.drop(columns=X.COLUMN), raw)
             y, _ = B.labels(raw, n.split("/")[0], src.name, "legacy", src)
             assert np.array_equal(got[X.COLUMN].to_numpy(), y) and (y == 1).any()
+
+
+# ------------------------------------------------------------------------------------------------ tap on hand
+def test_training_weights_tap_on_hand_and_the_rows_around_a_tap():
+    import build_tap_f1_dataset as B
+    t = np.arange(0, 2000, 10.0)
+    y = np.zeros(len(t), np.int8); y[100:104] = 1; y[150] = -1                    # tap top at 1000..1030 ms
+    w = B.row_weights(y, t, "TAP", "a_MidTap_Horizontal.csv")
+    edge = (t >= 800) & (t <= 1330) & (y == 0)
+    assert (w[edge] == 0.5).all() and (w[~edge] == 1).all()                      # 200 ms before .. 300 ms after
+    assert (B.row_weights(y, t, "SWIPE", "a.csv", 3, 0.5, "all")[y == 0] == 0.5).all()
+    assert (B.row_weights(y, t, "TAP", "a.csv", 3, 1.0, "edge") == 1).all()      # 1: as before
+    hand = B.row_weights(np.zeros(len(t)), t, "WRIST", "q_new_LeftHand_Tap_on_Hand_Horizontal_60bpm.csv")
+    assert (hand == 3).all()
+    for name in ("hadas_TaponHand_Vertical.csv", "a_WristCircle.csv"):
+        assert (B.row_weights(np.zeros(len(t)), t, "WRIST", name, 2.0) == (2.0 if "Tapon" in name else 1.0)).all()
+    zero = np.zeros(len(t))                                                       # fist: the counterweight
+    assert (B.row_weights(zero, t, "FINGER", "q_new_LeftHand_Fist_&_Stretch_H.csv") == 3).all()
+    assert (B.row_weights(zero, t, "FINGER", "a_Fist_Stretch_H.csv", fist=1.0) == 1).all()
+    assert (B.row_weights(zero, t, "FINGER", "s_tap_on_LeftHand_Pinky_H.csv") == 1).all()      # finger: 1
+    assert (B.row_weights(zero, t, "FINGER", "s_tap_on_LeftHand_Pinky_H.csv", finger=2.0) == 2).all()
+    assert (B.row_weights(zero, t, "BAND", "a_TapOnTheBand.csv") == 1).all()
+
+
+def test_tap_on_hand_is_a_movement_kind_of_its_own_counted_twice():
+    import backtest_tap_f1 as BT
+    for name, folder, kind in (("q_new_LeftHand_Tap_on_Hand_H.csv", "WRIST", "hand"), ("hadas_TaponHand_V.csv", "WRIST", "hand"),
+                               ("s_tap_on_LeftHand_Tap_on_Hand_R.csv", "WRIST", "hand"), ("a_TapOnTheBand.csv", "BAND", "band"),
+                               ("s_tap_on_LeftHand_Pinky_H.csv", "FINGER", "finger"), ("a_WristCircle.csv", "WRIST", "wrist"),
+                               ("a_Fist_&_Stretch.csv", "FINGER", "fist")):
+        assert EV.rec_kind(folder, f"DATA_TAP/{folder}/{name}") == kind, name
+    assert "hand" in EV.NEG_KINDS and BT.KIND_WEIGHT["hand"] == BT.KIND_WEIGHT["fist"] == 2.0
+    c = {"min|fist": 1.0, "false|fist": 0, "min|hand": 1.0, "false|hand": 4, "min|wrist": 1.0, "false|wrist": 0}
+    m = BT.summarize(c)
+    assert m["false_hand_pm"] == 4 and m["false_weighted_pm"] == pytest.approx(2 * 4 / (2 + 2 + 1))

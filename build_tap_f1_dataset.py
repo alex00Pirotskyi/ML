@@ -17,8 +17,19 @@ Three passes over the recordings the file-level fold roadmap lists as trainable 
               hum / rotation change (tap_f1_augment.py, seeded by its file name) before its inputs are computed, for
               the feature elimination and the CSVs alike; the held-out fold stays as recorded
               (research/gesture/EMG_PSD_ROBUST_FEATURES.md).
-  3. CSVs     per recording: the inputs, state (1 tap / 0 not a tap / -1 not trained), class_id, and timestamp /
-              PointerState (not inputs: the trainer only takes p_core-> columns; evaluate_tap_f1.py uses them).
+  3. CSVs     per recording: the inputs, state (1 tap / 0 not a tap / -1 not trained), class_id, timestamp /
+              PointerState (not inputs: the trainer only takes p_core-> columns; evaluate_tap_f1.py uses them) and
+              weight, each row's training weight (train_tap_f1.py fits with it):
+                --hand-weight 3 (default): every row of a tap-on-hand recording (WRIST, Tap_on_Hand / TaponHand: the
+                  jolt of a tap without the muscle burst, research/gesture/TAP_ON_HAND.md);
+                --fist-weight 3 (default): every row of a fist recording (FINGER, fist in the name: the muscle burst
+                  without the jolt; without it the model trades fist false taps for the tap-on-hand ones);
+                --finger-weight 1 (default): every row of the other FINGER recordings (2 halves the finger cost of
+                  the two above, and their gain);
+                --neg-weight 0.5 --neg-rows edge (default): the not-a-tap rows of TAP / SWIPE recordings from 200 ms
+                  before to 300 ms after a labelled tap top (the rise and the tail the narrow labels leave at 0;
+                  research/gesture/TAP_NEG_WEIGHT.md); --neg-rows all: every not-a-tap row of TAP / SWIPE;
+                every other row 1. All 1 trains as before.
               --tap-row-share 0.5 (default): TAP / SWIPE recordings train on every 2nd row only (the others are
               state -1, dropped by the trainer, still scored by the event check): the legacy model's mix, half the rows
               from movement recordings (research/gesture/TAP_F1_LEGACY.md, section 2).
@@ -52,6 +63,7 @@ import tap_f1_features as F  # noqa: E402
 import tap_signal as TS  # noqa: E402
 import tap_v10_rescue as RESCUE  # noqa: E402
 import unified_tap_labeler_deterministic as V10  # noqa: E402
+import evaluate_tap_f1 as EV  # noqa: E402
 from fold_split import load_roadmap  # noqa: E402
 
 DATA = ROOT / "DATA"
@@ -64,6 +76,13 @@ DEFAULT_RFE_ROWS = 400_000         # rows of the training folds the feature elim
 TEST_FOLD = 0                      # = train_tap_f1.TEST_FOLD_ID: never seen by the feature elimination
 DEFAULT_AUG = True                 # training folds get the placement / contact / hum / rotation augmentation
 POS_FOLDERS = ("TAP", "SWIPE")
+DEFAULT_HAND_WEIGHT = 3.0          # rows of tap-on-hand recordings (research/gesture/TAP_ON_HAND.md)
+DEFAULT_FIST_WEIGHT = 3.0          # rows of fist recordings (the back test's fist kind), the counterweight
+DEFAULT_FINGER_WEIGHT = 1.0        # rows of the other FINGER recordings (the back test's finger kind)
+DEFAULT_NEG_WEIGHT = 0.5           # not-a-tap rows of TAP / SWIPE recordings (research/gesture/TAP_NEG_WEIGHT.md) ...
+DEFAULT_NEG_ROWS = "edge"          # ... edge: only those around a labelled tap top (EDGE_MS); all: every one
+NEG_ROWS = ("edge", "all")
+EDGE_MS = (200.0, 300.0)           # before / after a labelled tap top
 
 
 def _ctx():
@@ -138,6 +157,35 @@ def thin_tap_rows(y, folder, share):
     y = y.copy()
     y[(np.arange(len(y)) % k != 0) & (y >= 0)] = -1
     return y
+
+
+def row_weights(y, t, folder, name, hand=DEFAULT_HAND_WEIGHT, neg=DEFAULT_NEG_WEIGHT, neg_rows=DEFAULT_NEG_ROWS,
+                fist=DEFAULT_FIST_WEIGHT, finger=DEFAULT_FINGER_WEIGHT):
+    """the training weight of every row (the CSV's weight column), from the full labels y (1 / 0 / -1) and the row
+    times t (ms): every row of a tap-on-hand recording x hand, of a fist recording x fist, of another FINGER
+    recording x finger (the back test's kinds);
+    in TAP / SWIPE recordings the not-a-tap rows from EDGE_MS[0] before to EDGE_MS[1] after a labelled tap top x neg
+    (neg_rows='all': every not-a-tap row); else 1"""
+    y = np.asarray(y)
+    w = np.ones(len(y), np.float32)
+    if folder not in POS_FOLDERS:
+        w[:] = {"hand": hand, "fist": fist, "finger": finger}.get(EV.rec_kind(folder, name), 1.0)
+        return w
+    off = y == 0
+    if neg == 1.0 or not off.any():
+        return w
+    if neg_rows == "all":
+        w[off] = neg
+        return w
+    tt = np.asarray(t, np.float64)
+    top = tt[y == 1]
+    if not len(top):
+        return w
+    j = np.searchsorted(top, tt)
+    to_next = np.where(j < len(top), top[np.minimum(j, len(top) - 1)] - tt, np.inf)
+    since = np.where(j > 0, tt - top[np.maximum(j - 1, 0)], np.inf)
+    w[off & ((to_next <= EDGE_MS[0]) | (since <= EDGE_MS[1]))] = neg
+    return w
 
 
 # ================================================================================================ base fields
@@ -217,13 +265,15 @@ def select_inputs(recs, label_dir, meta, share, wl, lite, rfe_rows, workers, raw
 
 # ================================================================================================ 3. CSVs
 def write_one(job):
-    rel, label_path, out_path, names, share, aug = job
+    rel, label_path, out_path, names, share, aug, wts = job
     src = _source(rel)
     try:
         df = pd.read_csv(src, low_memory=False)
-        y = thin_tap_rows(np.load(label_path), src.parent.name, share)
+        y_full = np.load(label_path)
+        y = thin_tap_rows(y_full, src.parent.name, share)
         if len(y) != len(df):
             raise RuntimeError(f"{len(y)} labels for {len(df)} rows")
+        w = row_weights(y_full, df["Timestamp"].to_numpy(np.float64), src.parent.name, src.name, *wts)
         if int((y >= 0).sum()) < MIN_ROWS:
             return dict(rel=rel, status="skipped_left_out")
         B, cols = base_fields(df, rel, F.needs_lite(names), aug=aug)
@@ -235,13 +285,15 @@ def write_one(job):
         out["class_id"] = df["class_id"].to_numpy()
         out["timestamp"] = df["Timestamp"].to_numpy()
         out["PointerState"] = df["PointerState"].to_numpy()
+        out["weight"] = w
         out_path = Path(out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = out_path.with_name(out_path.name + ".tmp")
         out.to_csv(tmp, index=False, float_format="%.7g")
         os.replace(tmp, out_path)
         return dict(rel=rel, status="written", trained_rows=int((y >= 0).sum()), trained_tap_rows=int((y > 0).sum()),
-                    bytes=out_path.stat().st_size, aug=AUG.VERSION if aug else "none")
+                    weighted_rows=int(((w != 1) & (y >= 0)).sum()), bytes=out_path.stat().st_size,
+                    aug=AUG.VERSION if aug else "none")
     except Exception as exc:  # reported in the manifest; the build fails at the end
         return dict(rel=rel, status=f"error: {type(exc).__name__}: {exc}")
 
@@ -255,7 +307,9 @@ def one(job):
     if str(info.get("label_status", "")).startswith("error"):
         return dict(info, status=info["label_status"])
     cols = pd.read_csv(src, nrows=0).columns
-    r = write_one((rel, str(tmp), out_path, F.pool(pool_name, cols, wl=wl), share, False))
+    r = write_one((rel, str(tmp), out_path, F.pool(pool_name, cols, wl=wl), share, False,
+                   (DEFAULT_HAND_WEIGHT, DEFAULT_NEG_WEIGHT, DEFAULT_NEG_ROWS, DEFAULT_FIST_WEIGHT,
+                    DEFAULT_FINGER_WEIGHT)))
     tmp.unlink(missing_ok=True)
     return dict(info, **r)
 
@@ -267,8 +321,16 @@ def _rel(r):
 # ================================================================================================ the build
 def build(out=DEFAULT_OUT, preset=DEFAULT_LABELS, pool_name=F.DEFAULT_POOL, roadmap=DATA / "fold_roadmap_files.json",
           workers=None, limit=None, share=None, wl=None, lite=True, rfe_rows=DEFAULT_RFE_ROWS, log=print, emg=None,
-          aug=None):
+          aug=None, hand_weight=None, neg_weight=None, neg_rows=None, fist_weight=None, finger_weight=None):
     share = DEFAULT_TAP_ROW_SHARE if share is None else float(share)
+    hand_weight = DEFAULT_HAND_WEIGHT if hand_weight is None else float(hand_weight)
+    neg_weight = DEFAULT_NEG_WEIGHT if neg_weight is None else float(neg_weight)
+    neg_rows = DEFAULT_NEG_ROWS if neg_rows is None else str(neg_rows)
+    fist_weight = DEFAULT_FIST_WEIGHT if fist_weight is None else float(fist_weight)
+    finger_weight = DEFAULT_FINGER_WEIGHT if finger_weight is None else float(finger_weight)
+    if min(hand_weight, neg_weight, fist_weight, finger_weight) <= 0 or neg_rows not in NEG_ROWS:
+        raise SystemExit(f"the weights must be > 0, --neg-rows one of {NEG_ROWS}")
+    wts = (hand_weight, neg_weight, neg_rows, fist_weight, finger_weight)
     aug = DEFAULT_AUG if aug is None else bool(aug)
     wl = F.DEFAULT_WL if wl is None else bool(wl)
     emg = F.DEFAULT_EMG if emg is None else str(emg)
@@ -325,6 +387,8 @@ def build(out=DEFAULT_OUT, preset=DEFAULT_LABELS, pool_name=F.DEFAULT_POOL, road
     # 3. CSVs ---------------------------------------------------------------------------------------------------
     bsig = dict(labels=lsig["signature"], pool=pool_name, inputs=hashlib.sha256("\n".join(names).encode()).hexdigest(),
                 tap_row_share=share, wl=wl, aug=AUG.VERSION if aug else None,
+                weights=dict(hand=hand_weight, fist=fist_weight, finger=finger_weight, neg=neg_weight, neg_rows=neg_rows,
+                             edge_ms=list(EDGE_MS)),
                 writer=_sha([ROOT / "build_tap_f1_dataset.py", ROOT / "tap_f1_features.py", ROOT / "tap_f1_augment.py"]))
     bsig["signature"] = hashlib.sha256(json.dumps(bsig, sort_keys=True).encode()).hexdigest()
     old = json.loads((meta / "build.json").read_text()) if (meta / "build.json").exists() else {}
@@ -344,13 +408,18 @@ def build(out=DEFAULT_OUT, preset=DEFAULT_LABELS, pool_name=F.DEFAULT_POOL, road
         if "aug" in prev.columns:
             prev_aug = dict(zip(prev.rel, prev.aug.fillna("none").astype(str)))
     want_aug = lambda rel: AUG.VERSION if augmented[rel] else "none"
-    jobs = [(rel, str(lpath[rel]), str(d), names, share, augmented[rel]) for rel, d in dst.items()
+    jobs = [(rel, str(lpath[rel]), str(d), names, share, augmented[rel], wts) for rel, d in dst.items()
             if not d.exists() or d.stat().st_mtime < max(_source(rel).stat().st_mtime, lpath[rel].stat().st_mtime)
             or prev_aug.get(rel, "none") != want_aug(rel)]
     need = int(sum(r.sample_rows for r in recs) * (len(names) * 5.5 + 30) * len(jobs) / max(len(recs), 1))
     free = shutil.disk_usage(out.parent if out.parent.exists() else DATA).free
     log(f"[build] 3/3 CSVs: {len(jobs)} to write ({len(recs) - len(jobs)} up to date), TAP/SWIPE rows that train: "
         f"{share:g}, ~{need / 1e9:.1f} GB, {free / 1e9:.1f} GB free")
+    log(f"[build] training weights: tap-on-hand rows x{hand_weight:g}, fist rows x{fist_weight:g}, other finger rows "
+        f"x{finger_weight:g}; not-a-tap rows of "
+        f"TAP / SWIPE x{neg_weight:g} "
+        + (f"from {EDGE_MS[0]:.0f} ms before to {EDGE_MS[1]:.0f} ms after a tap top" if neg_rows == "edge" else "(all)")
+        + "; every other row x1")
     if need > free * 0.9:
         raise SystemExit(f"not enough disk space for {out}: need ~{need / 1e9:.1f} GB, {free / 1e9:.1f} GB free")
     res = []
@@ -410,9 +479,24 @@ def main(argv=None):
     ap.add_argument("--aug", type=int, choices=(0, 1), default=int(os.environ.get("TAP_F1_AUG", int(DEFAULT_AUG))),
                     help="1 (default): every training-fold recording gets one placement / contact / hum / rotation "
                          "change (tap_f1_augment.py); the held-out fold stays as recorded")
+    ap.add_argument("--hand-weight", type=float,
+                    default=float(os.environ.get("TAP_F1_HAND_WEIGHT", DEFAULT_HAND_WEIGHT)),
+                    help="training weight of the rows of tap-on-hand recordings (default 3; 1 = as before)")
+    ap.add_argument("--fist-weight", type=float,
+                    default=float(os.environ.get("TAP_F1_FIST_WEIGHT", DEFAULT_FIST_WEIGHT)),
+                    help="training weight of the rows of fist recordings (default 3, the counterweight of tap on hand; "
+                         "1 = as before)")
+    ap.add_argument("--finger-weight", type=float,
+                    default=float(os.environ.get("TAP_F1_FINGER_WEIGHT", DEFAULT_FINGER_WEIGHT)),
+                    help="training weight of the rows of the other FINGER recordings (default 1)")
+    ap.add_argument("--neg-weight", type=float, default=float(os.environ.get("TAP_F1_NEG_WEIGHT", DEFAULT_NEG_WEIGHT)),
+                    help="training weight of the not-a-tap rows of TAP / SWIPE recordings (default 0.5; 1 = as before)")
+    ap.add_argument("--neg-rows", default=os.environ.get("TAP_F1_NEG_ROWS", DEFAULT_NEG_ROWS), choices=NEG_ROWS,
+                    help="edge (default): only those from 200 ms before to 300 ms after a labelled tap top; all: every one")
     a = ap.parse_args(argv)
     build(a.out, a.labels, a.features, a.roadmap, a.workers, a.limit, a.tap_row_share, bool(a.wl), not a.no_lite,
-          a.rfe_rows, emg=a.emg, aug=bool(a.aug))
+          a.rfe_rows, emg=a.emg, aug=bool(a.aug), hand_weight=a.hand_weight, neg_weight=a.neg_weight,
+          neg_rows=a.neg_rows, fist_weight=a.fist_weight, finger_weight=a.finger_weight)
     return 0
 
 

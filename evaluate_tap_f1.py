@@ -7,7 +7,9 @@ score >= the model's decision threshold (0.85), then 150 ms refractory. Measured
 
   taps   every pointer press of the TAP / SWIPE test recordings, per kind (normal, soft, double 1st, double 2nd,
          240 bpm, slow pinch, swipe); hit = an event -100..+250 ms around the press (replay.py's rule)
-  false  events per minute of every no-tap test recording, per kind (finger, fist, wrist, arm, band, nothing)
+  false  events per minute of every no-tap test recording, per kind (finger, fist, tap on hand, wrist, arm, band,
+         nothing); tap on hand (a WRIST recording named Tap_on_Hand / TaponHand) is a kind of its own: the same jolt
+         as a tap without the muscle burst (research/gesture/TAP_ON_HAND.md)
 
 So models trained on different labels or inputs are measured the same way.
 
@@ -19,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 
 import numpy as np
@@ -29,7 +32,13 @@ sys.path.insert(0, str(ROOT))
 
 REFRACTORY_MS, HIT_BEFORE_MS, HIT_AFTER_MS, BOUNCE_MS, PAIR_MS = 150.0, 100.0, 250.0, 40.0, 500.0
 POS_KINDS = ("normal", "soft", "double_1st", "double_2nd", "fast240", "slowpinch", "swipe")
-NEG_KINDS = ("finger", "fist", "wrist", "arm", "band", "nothing")
+NEG_KINDS = ("finger", "fist", "hand", "wrist", "arm", "band", "nothing")
+TAP_ON_HAND = re.compile(r"tap_?on_?hand", re.I)    # Tap_on_Hand, TaponHand, tap_on_hand (not TapOnTheBand)
+
+
+def is_tap_on_hand(name):
+    """a tap-on-hand recording: the band hand taps the other hand (a no-tap gesture), by its file name"""
+    return bool(TAP_ON_HAND.search(Path(str(name)).name))
 TH_GRID = np.round(np.r_[np.arange(0.30, 0.95, 0.05), 0.97, 0.98, 0.99], 4)
 
 
@@ -42,6 +51,8 @@ def rec_kind(folder, rel):
         return "normal"
     if folder == "SWIPE":
         return "swipe"
+    if is_tap_on_hand(f):
+        return "hand"
     if folder == "FINGER":
         return "fist" if "fist" in f.lower() else "finger"
     return folder.lower()
@@ -155,7 +166,7 @@ class Counts:
 
 
 SHOW = ["taps", "normal", "soft", "double_1st", "double_2nd", "fast240", "slowpinch", "swipe", "fpm_move", "fpm_fist",
-        "fpm_finger", "fpm_wrist", "fpm_arm", "fpm_band", "fpm_nothing"]
+        "fpm_finger", "fpm_hand", "fpm_wrist", "fpm_arm", "fpm_band", "fpm_nothing"]
 
 
 def _predict(container, X):

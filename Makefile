@@ -44,13 +44,23 @@
 #   RFE_ROWS=400000    rows of the training folds the feature elimination looks at
 #   TAPROWS=0.5        TAP / SWIPE recordings train on every 2nd row: the legacy model's data mix, half the rows from
 #                      movement recordings (today's data has a third; all rows: TAPROWS=1)
+#   HANDW=3            training weight of the rows of tap-on-hand recordings: the jolt of a tap without the muscle
+#                      burst, the worst false taps (research/gesture/TAP_ON_HAND.md). HANDW=1: as before
+#   FISTW=3            training weight of the rows of fist recordings: the muscle burst without the jolt, the
+#                      counterweight (HANDW alone trades fist false taps for tap-on-hand ones). FISTW=1: as before
+#   FINGERW=1          training weight of the rows of the other FINGER recordings (2 halves the finger cost of
+#                      HANDW / FISTW, and their gain)
+#   NEGW=0.5           training weight of the not-a-tap rows of TAP / SWIPE recordings ...
+#   NEGROWS=edge       ... only those from 200 ms before to 300 ms after a labelled tap top (the rise and the tail;
+#                      the rows between taps keep 1); NEGROWS=all: every one of them. NEGW=1: as before
+#                      (research/gesture/TAP_NEG_WEIGHT.md). The CSVs carry the weight column; the trainer fits with it
 #   TRIALS=100         Optuna trials per model family
 #   OBJECTIVE=f1       Optuna's first objective (the second is the model size): f1 = F1 at 0.85 (default),
 #                      brier = Brier skill, logloss = log-loss skill of the validation rows (research/gesture/
 #                      TAP_METRICS.md, TAP_BRIER_BUDGET.md)
 #   RULE=u             how the back test picks the model and FIRE: u = the best taps - 2 x false taps per minute
 #                      (default, FIRE 0.60-0.95); budget = the most taps whose false taps + 1 SE stay under BUDGET
-#                      per minute (mean over the movement kinds, fist and finger twice; FIRE 0.25-0.95)
+#                      per minute (mean over the movement kinds, fist, finger and tap on hand twice; FIRE 0.25-0.95)
 #   BUDGET=1           false taps per minute for RULE=budget
 #   make train LABELS=v10 FEATURES=leg TAPROWS=1    exactly the old pipeline's labels, inputs and mix, on file folds
 #
@@ -86,13 +96,18 @@ WL       ?= 0
 LITE     ?= 1
 EMG      ?= within
 AUG      ?= 1
+HANDW    ?= 3
+FISTW    ?= 3
+FINGERW  ?= 1
+NEGW     ?= 0.5
+NEGROWS  ?= edge
 RFE_ROWS ?= 400000
 TRIALS   ?= 100
 OBJECTIVE ?= f1
 RULE     ?= u
 BUDGET   ?= 1
 ZIP      ?=
-F1_LOG   := $(LOGDIR)/tap_f1_$(LABELS)_$(FEATURES)_rows$(TAPROWS)_wl$(WL)_lite$(LITE)_emg$(EMG)_aug$(AUG)_$(OBJECTIVE)_$(RULE)_$(shell date +%Y%m%d_%H%M%S).log
+F1_LOG   := $(LOGDIR)/tap_f1_$(LABELS)_$(FEATURES)_rows$(TAPROWS)_wl$(WL)_lite$(LITE)_emg$(EMG)_aug$(AUG)_hand$(HANDW)_fist$(FISTW)_finger$(FINGERW)_neg$(NEGW)$(NEGROWS)_$(OBJECTIVE)_$(RULE)_$(shell date +%Y%m%d_%H%M%S).log
 
 .PHONY: train train-unified status stop smoke labels-zip
 
@@ -104,10 +119,11 @@ train:
 	@if [ "$(PULL)" = "1" ]; then git pull --ff-only; fi
 	@mkdir -p $(LOGDIR)
 	@TAP_F1_LABELS=$(LABELS) TAP_F1_FEATURES=$(FEATURES) TAP_F1_TAP_ROW_SHARE=$(TAPROWS) TAP_F1_WL=$(WL) TAP_F1_LITE=$(LITE) TAP_F1_EMG=$(EMG) TAP_F1_AUG=$(AUG) \
+	  TAP_F1_HAND_WEIGHT=$(HANDW) TAP_F1_FIST_WEIGHT=$(FISTW) TAP_F1_FINGER_WEIGHT=$(FINGERW) TAP_F1_NEG_WEIGHT=$(NEGW) TAP_F1_NEG_ROWS=$(NEGROWS) \
 	  TAP_F1_RFE_ROWS=$(RFE_ROWS) LEGACY_N_TRIALS=$(TRIALS) TAP_F1_OBJECTIVE=$(OBJECTIVE) BACKTEST_RULE=$(RULE) BACKTEST_BUDGET=$(BUDGET) PYTHON=$(PYTHON) \
 	  nohup bash scripts/train_tap_f1.sh > $(F1_LOG) 2>&1 & echo $$! > $(PIDFILE)
 	@ln -sfn $(notdir $(F1_LOG)) $(LOGDIR)/latest.log
-	@echo "Started: TAP F1 pipeline labels=$(LABELS) features=$(FEATURES) tap_rows=$(TAPROWS) wl=$(WL) lite=$(LITE) emg=$(EMG) aug=$(AUG) trials=$(TRIALS) objective=$(OBJECTIVE) rule=$(RULE) budget=$(BUDGET)"
+	@echo "Started: TAP F1 pipeline labels=$(LABELS) features=$(FEATURES) tap_rows=$(TAPROWS) wl=$(WL) lite=$(LITE) emg=$(EMG) aug=$(AUG) hand_weight=$(HANDW) fist_weight=$(FISTW) finger_weight=$(FINGERW) neg_weight=$(NEGW) ($(NEGROWS)) trials=$(TRIALS) objective=$(OBJECTIVE) rule=$(RULE) budget=$(BUDGET)"
 	@echo "PID $$(cat $(PIDFILE)), log $(F1_LOG)"
 	@sleep 20; \
 	if kill -0 $$(cat $(PIDFILE)) 2>/dev/null; then \
@@ -120,7 +136,7 @@ smoke:
 	$(PYTHON) fold_split.py build
 	cp DATA/fold_roadmap_files.json /tmp/tap_f1_smoke/DATA/
 	$(if $(filter 0,$(LITE)),,$(PYTHON) -u -c "import sys; sys.path.insert(0, 'research/gesture'); import generate_lean8_features as G; G.generate_tree(G.RAW_TAP, G.OUT_TAP)")
-	$(PYTHON) build_tap_f1_dataset.py --out /tmp/tap_f1_smoke/DATA/DATA_TAP_F1 --limit 2 --labels $(LABELS) --features $(FEATURES) --tap-row-share $(TAPROWS) --wl $(WL) --emg $(EMG) --aug $(AUG) $(if $(filter 0,$(LITE)),--no-lite,)
+	$(PYTHON) build_tap_f1_dataset.py --out /tmp/tap_f1_smoke/DATA/DATA_TAP_F1 --limit 2 --labels $(LABELS) --features $(FEATURES) --tap-row-share $(TAPROWS) --wl $(WL) --emg $(EMG) --aug $(AUG) --hand-weight $(HANDW) --fist-weight $(FISTW) --finger-weight $(FINGERW) --neg-weight $(NEGW) --neg-rows $(NEGROWS) $(if $(filter 0,$(LITE)),--no-lite,)
 	cd /tmp/tap_f1_smoke && LEGACY_N_TRIALS=8 TAP_F1_OBJECTIVE=$(OBJECTIVE) $(PYTHON) -u $(CURDIR)/train_tap_f1.py
 	BACKTEST_RULE=$(RULE) BACKTEST_BUDGET=$(BUDGET) $(PYTHON) backtest_tap_f1.py /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS --data /tmp/tap_f1_smoke/DATA/DATA_TAP_F1
 	$(PYTHON) export_tap_bundle.py /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS --data /tmp/tap_f1_smoke/DATA/DATA_TAP_F1

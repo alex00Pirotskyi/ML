@@ -105,6 +105,16 @@ def write_like(path, text, nl):
     path.write_bytes(text.replace("\n", nl).encode("utf-8"))
 
 
+def _hand(n):
+    """tap on hand false taps per minute, or n/a for a back test from before it was a kind of its own"""
+    v = n.get("false_hand_pm")
+    return "n/a" if v is None else f"{v:.2f}"
+
+
+def _twice(n):
+    return "fist, finger and tap on hand twice" if "false_hand_pm" in n else "fist and finger twice"
+
+
 def _se(x):
     return f"{x:g} standard error" + ("" if x == 1 else "s")
 
@@ -157,7 +167,7 @@ def tap_gestures_h(tpl, choice, facts, tag, model_file, stamp):
     rule = ""
     if choice.get("rule") == "budget":
         rule = (f"\n *     FIRE: the most taps with false taps (+{_se(choice['se_rule'])}, band changes in) under "
-                f"{choice['budget']:g} per minute\n *     (the mean over the movement kinds, fist and finger twice)"
+                f"{choice['budget']:g} per minute\n *     (the mean over the movement kinds, {_twice(n)})"
                 f"{({2: '', 1: ' - met without the margin only'}).get(choice.get('meets_budget'), ' - NOT MET: the best U instead')}; every FIRE "
                 "is in backtest.md.")
     elif "se_rule" in choice and "fire_best_u_q20" in choice:
@@ -176,7 +186,8 @@ def tap_gestures_h(tpl, choice, facts, tag, model_file, stamp):
  *   - TG_FIRE_Q20 / TG_SECOND_Q20 from the back test (backtest_tap_f1.py, {stamp}) for
  *     {model_file}, held-out fold {choice['fold']}, {choice['recordings']} recordings,
  *     {_mode_text(choice.get('mode', 'deferred'))}:
- *     taps {100 * n['taps']:.1f}%, false {n['false_pm']:.2f}/min (fist {n['false_fist_pm']:.2f}, finger {n['false_finger_pm']:.2f}, wrist {n['false_wrist_pm']:.2f}, arm {n['false_arm_pm']:.2f},
+ *     taps {100 * n['taps']:.1f}%, false {n['false_pm']:.2f}/min (fist {n['false_fist_pm']:.2f}, finger {n['false_finger_pm']:.2f}, tap on hand {_hand(n)},
+ *     wrist {n['false_wrist_pm']:.2f}, arm {n['false_arm_pm']:.2f},
  *     band {n['false_band_pm']:.2f}){stress}.{rule}
  *     Before: TG_FIRE_Q20 {old[0]}, TG_SECOND_Q20 {old[1]} (0.90 / 0.75, the 2026-11-26 strict defaults).
 """
@@ -549,17 +560,18 @@ def bundle_md(rep):
           f"Held-out fold {c['fold']}, {c['recordings']} recordings, through the code above: {_mode_text(mode)}, "
           f"nearest-0.05 Q20, from 1.1 s after the stream start. Taps {p(n['taps'])} (soft {p(n['soft'])}, 240 bpm "
           f"{p(n['fast240'])}), false {n['false_pm']:.2f}/min (fist {n['false_fist_pm']:.2f}, finger "
-          f"{n['false_finger_pm']:.2f}, wrist {n['false_wrist_pm']:.2f}, arm {n['false_arm_pm']:.2f}, band "
+          f"{n['false_finger_pm']:.2f}, tap on hand {_hand(n)}, wrist {n['false_wrist_pm']:.2f}, arm "
+          f"{n['false_arm_pm']:.2f}, band "
           f"{n['false_band_pm']:.2f}).", ""]
     if c.get("stress"):
-        md += ["| Band change | Taps | False/min | Fist/min | Finger/min |", "|---|---|---|---|---|"]
+        md += ["| Band change | Taps | False/min | Fist/min | Finger/min | Tap on hand/min |", "|---|---|---|---|---|---|"]
         for k, v in [("clean", n)] + list(c["stress"].items()):
             md.append(f"| {k} | {p(v['taps'])} | {v['false_pm']:.2f} | {v['false_fist_pm']:.2f} | "
-                      f"{v['false_finger_pm']:.2f} |")
+                      f"{v['false_finger_pm']:.2f} | {_hand(v)} |")
         md.append("")
     if c.get("rule") == "budget":
         md += [f"FIRE gives the most taps whose false taps with band changes, +{_se(c['se_rule'])}, stay under "
-               f"{c['budget']:g} per minute (the mean over the movement kinds, fist and finger twice)"
+               f"{c['budget']:g} per minute (the mean over the movement kinds, {_twice(n)})"
                + ({2: "", 1: ": met only without the standard-error margin"}).get(
                    c.get("meets_budget"), ": NOT MET by any model, so the FIRE and model of the best U instead")
                + f"; the model is the one with the most taps there, {c.get('prefer') or 'no type'} first among the "
