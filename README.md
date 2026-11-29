@@ -67,6 +67,7 @@ make train      # labels -> no WL -> inputs (+ augmentation) -> RFE -> trainer -
 make status     # step, Optuna trials done, last lines, errors; the bundle summary when finished
 make stop
 make smoke      # the whole chain on 2 recordings per folder and fold, 8 trials (a few minutes)
+make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 not / -1 left out), in one zip to review by hand
 ```
 
 1. **Folds** are recording files, stratified by gesture (`fold_split.py` -> `DATA/fold_roadmap_files.json`); never a

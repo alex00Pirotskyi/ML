@@ -16,6 +16,10 @@
 #   make status     is it running, which step, how many trials, last lines
 #   make stop       stop every running training (also ones started by hand)
 #   make smoke      the whole chain on 2 recordings per folder and fold, 8 trials, in /tmp (a few minutes)
+#   make labels-zip the labelled TAP and SWIPE recordings in one zip, to look at the labels by hand: every recording
+#                   as recorded + a tap_label column (1 tap / 0 not a tap / -1 left out) from make train's labeller
+#                   and LABELS; copies of other recordings left out (export_tap_labels.py ->
+#                   TAP_LABELED_<labels>_<date>.zip; ZIP=out.zip to name it)
 #
 # Settings (defaults measured in research/gesture/TAP_F1_LEGACY.md):
 #   LABELS=legacy      signal labels: the top of every tap is 1, every other row 0; pointer repaired (late / early
@@ -87,9 +91,10 @@ TRIALS   ?= 100
 OBJECTIVE ?= f1
 RULE     ?= u
 BUDGET   ?= 1
+ZIP      ?=
 F1_LOG   := $(LOGDIR)/tap_f1_$(LABELS)_$(FEATURES)_rows$(TAPROWS)_wl$(WL)_lite$(LITE)_emg$(EMG)_aug$(AUG)_$(OBJECTIVE)_$(RULE)_$(shell date +%Y%m%d_%H%M%S).log
 
-.PHONY: train train-unified status stop smoke
+.PHONY: train train-unified status stop smoke labels-zip
 
 train:
 	@running=$$(pgrep -af '$(TRAIN_RE)'); \
@@ -121,6 +126,9 @@ smoke:
 	$(PYTHON) export_tap_bundle.py /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS --data /tmp/tap_f1_smoke/DATA/DATA_TAP_F1
 	@$(PYTHON) -c "import json,sys; p=json.load(open('/tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS/firmware/bundle.json'))['parity']; sys.exit(0 if p['identical_files'] == p['files'] else 'C replay differs from the back test')"
 	@echo "smoke OK: /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS/firmware"
+
+labels-zip:
+	$(PYTHON) export_tap_labels.py --labels $(LABELS) $(ZIP)
 
 train-unified:
 	@if [ "$(RECIPE)" = "final" ]; then echo "RECIPE=final is a FAILED experiment (no mid / strong taps on the band, 2026-11-26). Use the default."; exit 1; fi

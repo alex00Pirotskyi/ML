@@ -488,3 +488,36 @@ def test_firmware_files_click_exactly_like_the_back_test(tmp_path, mode):
         total += m
         assert not any((v - int(t[0])) % 2 ** 32 < BT.WARMUP_MS for v in want)       # nothing in the warm-up
     assert total > 150
+
+
+# ------------------------------------------------------------------------------------------------ labels zip
+def test_labels_zip_appends_one_column_and_changes_nothing_else():
+    import export_tap_labels as X
+    y = np.array([0, 1, -1], np.int8)
+    assert X.with_column("a,b\n1,2\n3,4\n5,6\n", y) == "a,b,tap_label\n1,2,0\n3,4,1\n5,6,-1\n"
+    assert X.with_column("a,b\r\n1,2\r\n3,4\r\n5,6\r\n", y) == "a,b,tap_label\r\n1,2,0\r\n3,4,1\r\n5,6,-1\r\n"
+    assert X.with_column("a,b\n1,2\n3,4\n5,6", y) == "a,b,tap_label\n1,2,0\n3,4,1\n5,6,-1\n"      # no final newline
+    assert X.with_column("a,b\n1,2\n\n3,4\n", y) is None             # a blank row: written through pandas instead
+    assert X.with_column("a,tap_label\n1,2\n3,4\n5,6\n", y) is None   # the column is there already
+    assert X.with_column("a,b\n1,2\n", y) is None                     # rows and labels disagree
+
+
+def test_labels_zip_holds_only_tap_and_swipe_recordings_with_make_trains_labels(tmp_path):
+    if not (ROOT / "DATA" / "DATA_TAP" / "TAP").exists():
+        pytest.skip("no DATA_TAP in this checkout")
+    import zipfile
+    import build_tap_f1_dataset as B
+    import export_tap_labels as X
+    out = tmp_path / "labels.zip"
+    infos = X.export(out, limit=1, workers=1, log=lambda *a: None)
+    assert len(infos) == 2 and not any("error" in x for x in infos)
+    with zipfile.ZipFile(out) as zf:
+        names = sorted(zf.namelist())
+        assert [n.split("/")[0] for n in names] == ["SWIPE", "TAP"] and all(n.endswith(".csv") for n in names)
+        for n in names:
+            src = B._source(f"DATA_TAP/{n}")
+            raw = pd.read_csv(src, low_memory=False)
+            got = pd.read_csv(zf.open(n), low_memory=False)
+            pd.testing.assert_frame_equal(got.drop(columns=X.COLUMN), raw)
+            y, _ = B.labels(raw, n.split("/")[0], src.name, "legacy", src)
+            assert np.array_equal(got[X.COLUMN].to_numpy(), y) and (y == 1).any()
