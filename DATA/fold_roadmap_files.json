@@ -13,44 +13,44 @@
   "path": "DATA/fold_roadmap.json",
   "sha256": "be9372403a21ce81ff993ccdc81d728ce6ca4b334cfee6841ce829b658d8dd40"
  },
- "data_fingerprint_sha256": "05df3f7b80fc3b2d98d7a114d0b7a4be587b7d3258c0ac5021c646c4cf0564ad",
+ "data_fingerprint_sha256": "eccf965ccfbd2841637e2a7c3bdbf60cf796aaf5d90ddf6bd1e56570f26c471b",
  "person_grouping_mode": "none: folds are recording files (people are never a split unit)",
  "reuse_existing_roadmap": false,
  "summary": {
   "organized_source_files": 3209,
   "total_input_rows": 6886220,
-  "unique_usable_files": 3145,
-  "unique_usable_rows": 6738107,
+  "unique_usable_files": 3176,
+  "unique_usable_rows": 6783062,
   "duplicated_source_files": 137,
   "independent_group_count": 57,
   "unmatched_source_files": 13,
   "failed_source_files": 0,
-  "files_in_roadmap": 3282,
-  "files_added_from_disk": 73,
+  "files_in_roadmap": 3313,
+  "files_added_from_disk": 104,
   "listed_but_missing_on_disk": 0
  },
  "folds": [
   {
    "fold_id": 0,
-   "unique_source_files": 634,
-   "unique_sample_rows": 1348721,
+   "unique_source_files": 640,
+   "unique_sample_rows": 1356770,
    "excluded_duplicate_or_empty_files": 29,
    "datasets": {
     "DATA_TAP": {
-     "file_count": 580,
-     "sample_rows": 1135092,
+     "file_count": 586,
+     "sample_rows": 1143141,
      "by_class": {
       "4": {
-       "files": 34,
-       "rows": 89024
+       "files": 36,
+       "rows": 90498
       },
       "1": {
        "files": 430,
        "rows": 778756
       },
       "3": {
-       "files": 84,
-       "rows": 174414
+       "files": 88,
+       "rows": 180989
       },
       "6": {
        "files": 8,
@@ -82,6 +82,10 @@
        "files": 54,
        "rows": 70974
       },
+      "FINGER/chargerringfinger": {
+       "files": 1,
+       "rows": 1663
+      },
       "SWIPE/swipestrong": {
        "files": 50,
        "rows": 79843
@@ -109,6 +113,10 @@
       "TAP/tapincontraction": {
        "files": 13,
        "rows": 26367
+      },
+      "FINGER/chargerpinky": {
+       "files": 1,
+       "rows": 1665
       },
       "FINGER/thumb": {
        "files": 15,
@@ -179,8 +187,12 @@
        "rows": 5291
       },
       "WRIST/taponhand": {
-       "files": 11,
-       "rows": 35687
+       "files": 13,
+       "rows": 37161
+      },
+      "FINGER/chargerindexfinger": {
+       "files": 1,
+       "rows": 1660
       },
       "TAP/tapwiththepalmbentup": {
        "files": 1,
@@ -189,6 +201,10 @@
       "SWIPE/roll": {
        "files": 1,
        "rows": 1324
+      },
+      "FINGER/withpowercordindexfinger": {
+       "files": 1,
+       "rows": 1587
       },
       "FINGER/mid_finger": {
        "files": 2,
@@ -336,13 +352,13 @@
   },
   {
    "fold_id": 1,
-   "unique_source_files": 627,
-   "unique_sample_rows": 1346719,
+   "unique_source_files": 633,
+   "unique_sample_rows": 1355775,
    "excluded_duplicate_or_empty_files": 31,
    "datasets": {
     "DATA_TAP": {
-     "file_count": 574,
-     "sample_rows": 1130191,
+     "file_count": 580,
+     "sample_rows": 1139247,
      "by_class": {
       "1": {
        "files": 428,
@@ -353,12 +369,12 @@
        "rows": 62252
       },
       "3": {
-       "files": 83,
-       "rows": 173834
+       "files": 88,
+       "rows": 182140
       },
       "4": {
-       "files": 32,
-       "rows": 90767
+       "files": 33,
+       "rows": 91517
       },
       "6": {
        "files": 8,
@@ -430,6 +446,10 @@
        "files": 15,
        "rows": 60052
       },
+      "FINGER/chargerpinky": {
+       "files": 1,
+       "rows": 1666
+      },
       "ARM/armcircle": {
        "files": 5,
        "rows": 15218
@@ -451,8 +471,8 @@
        "rows": 27570
       },
       "WRIST/taponhand": {
-       "files": 11,
-       "rows": 35698
+       "files": 12,
+       "rows": 36448
       },
       "TAP/tapwiththepalmbentdown": {
        "files": 2,
@@ -461,6 +481,10 @@
       "FINGER/midfinger": {
        "files": 14,
        "rows": 29918
+      },
+      "FINGER/chargerfist&stretch": {
+       "files": 1,
+       "rows": 1662
       },
       "FINGER/ring_finger": {
        "files": 1,
@@ -486,13 +510,25 @@
        "files": 3,
        "rows": 3938
       },
+      "FINGER/chargerthumb": {
+       "files": 1,
+       "rows": 1652
+      },
       "NOTHING/nothing": {
        "files": 1,
        "rows": 4281
       },
+      "FINGER/chargerringfinger": {
+       "files": 1,
+       "rows": 1663
+      },
       "FINGER/index_finger": {
        "files": 1,
        "rows": 1775
+      },
+      "FINGER/chargerindexfinger": {
+       "files": 1,
+       "rows": 1663
       }
      }
     },
@@ -616,25 +652,25 @@
   },
   {
    "fold_id": 2,
-   "unique_source_files": 628,
-   "unique_sample_rows": 1349055,
+   "unique_source_files": 633,
+   "unique_sample_rows": 1356459,
    "excluded_duplicate_or_empty_files": 23,
    "datasets": {
     "DATA_TAP": {
-     "file_count": 576,
-     "sample_rows": 1130001,
+     "file_count": 581,
+     "sample_rows": 1137405,
      "by_class": {
       "1": {
        "files": 429,
        "rows": 779126
       },
       "3": {
-       "files": 81,
-       "rows": 172326
+       "files": 85,
+       "rows": 178986
       },
       "4": {
-       "files": 33,
-       "rows": 88501
+       "files": 34,
+       "rows": 89245
       },
       "5": {
        "files": 23,
@@ -679,8 +715,8 @@
        "rows": 78308
       },
       "WRIST/taponhand": {
-       "files": 11,
-       "rows": 36145
+       "files": 12,
+       "rows": 36889
       },
       "TAP/tapincontraction": {
        "files": 13,
@@ -758,6 +794,18 @@
        "files": 11,
        "rows": 27926
       },
+      "FINGER/chargerpinky": {
+       "files": 1,
+       "rows": 1664
+      },
+      "FINGER/chargermidfinger": {
+       "files": 1,
+       "rows": 1666
+      },
+      "FINGER/withpowercordthumb": {
+       "files": 1,
+       "rows": 1665
+      },
       "FINGER/fist&stretch": {
        "files": 2,
        "rows": 3307
@@ -769,6 +817,10 @@
       "TAP/tapwithcontaction": {
        "files": 4,
        "rows": 8925
+      },
+      "FINGER/chargerthumb": {
+       "files": 1,
+       "rows": 1665
       }
      }
     },
@@ -900,29 +952,29 @@
   },
   {
    "fold_id": 3,
-   "unique_source_files": 627,
-   "unique_sample_rows": 1347358,
+   "unique_source_files": 634,
+   "unique_sample_rows": 1357175,
    "excluded_duplicate_or_empty_files": 28,
    "datasets": {
     "DATA_TAP": {
-     "file_count": 575,
-     "sample_rows": 1130125,
+     "file_count": 582,
+     "sample_rows": 1139942,
      "by_class": {
       "1": {
        "files": 429,
        "rows": 775966
       },
       "3": {
-       "files": 83,
-       "rows": 174579
+       "files": 88,
+       "rows": 182893
       },
       "5": {
        "files": 22,
        "rows": 61230
       },
       "4": {
-       "files": 32,
-       "rows": 91488
+       "files": 34,
+       "rows": 92991
       },
       "6": {
        "files": 8,
@@ -1015,8 +1067,8 @@
        "rows": 56820
       },
       "WRIST/taponhand": {
-       "files": 10,
-       "rows": 37932
+       "files": 12,
+       "rows": 39435
       },
       "FINGER/thumb": {
        "files": 14,
@@ -1034,6 +1086,10 @@
        "files": 8,
        "rows": 24167
       },
+      "FINGER/chargerfist&stretch": {
+       "files": 1,
+       "rows": 1650
+      },
       "SWIPE/swipepushpull": {
        "files": 4,
        "rows": 5925
@@ -1041,6 +1097,10 @@
       "ARM/armcircle": {
        "files": 5,
        "rows": 14102
+      },
+      "FINGER/chargerpinky": {
+       "files": 1,
+       "rows": 1664
       },
       "FINGER/fist&stretch": {
        "files": 2,
@@ -1050,9 +1110,21 @@
        "files": 1,
        "rows": 2695
       },
+      "FINGER/withpowercordthumb": {
+       "files": 1,
+       "rows": 1667
+      },
+      "FINGER/chargermidfinger": {
+       "files": 1,
+       "rows": 1668
+      },
       "FINGER/index_finger": {
        "files": 1,
        "rows": 1766
+      },
+      "FINGER/chargerthumb": {
+       "files": 1,
+       "rows": 1665
       },
       "SWIPE/roll": {
        "files": 1,
@@ -1192,17 +1264,17 @@
   },
   {
    "fold_id": 4,
-   "unique_source_files": 629,
-   "unique_sample_rows": 1346254,
+   "unique_source_files": 636,
+   "unique_sample_rows": 1356883,
    "excluded_duplicate_or_empty_files": 26,
    "datasets": {
     "DATA_TAP": {
-     "file_count": 576,
-     "sample_rows": 1128135,
+     "file_count": 583,
+     "sample_rows": 1138764,
      "by_class": {
       "3": {
-       "files": 84,
-       "rows": 173751
+       "files": 90,
+       "rows": 183634
       },
       "1": {
        "files": 426,
@@ -1213,8 +1285,8 @@
        "rows": 59853
       },
       "4": {
-       "files": 33,
-       "rows": 89005
+       "files": 34,
+       "rows": 89751
       },
       "6": {
        "files": 9,
@@ -1275,8 +1347,12 @@
        "rows": 25918
       },
       "WRIST/taponhand": {
-       "files": 11,
-       "rows": 35996
+       "files": 12,
+       "rows": 36742
+      },
+      "FINGER/chargerringfinger": {
+       "files": 1,
+       "rows": 1664
       },
       "TAP/doubletaps": {
        "files": 24,
@@ -1314,6 +1390,10 @@
        "files": 8,
        "rows": 18137
       },
+      "FINGER/chargermidfinger": {
+       "files": 1,
+       "rows": 1664
+      },
       "NOTHING/nothing": {
        "files": 1,
        "rows": 4880
@@ -1334,6 +1414,14 @@
        "files": 4,
        "rows": 8566
       },
+      "FINGER/chargerthumb": {
+       "files": 1,
+       "rows": 1662
+      },
+      "FINGER/withpowercordthumb": {
+       "files": 1,
+       "rows": 1565
+      },
       "WRIST/twist": {
        "files": 3,
        "rows": 7072
@@ -1341,6 +1429,10 @@
       "SWIPE/swipepushpull": {
        "files": 2,
        "rows": 6217
+      },
+      "FINGER/chargerindexfinger": {
+       "files": 1,
+       "rows": 1666
       },
       "FINGER/ring_finger": {
        "files": 1,
@@ -1353,6 +1445,10 @@
       "FINGER/fist&stretch": {
        "files": 1,
        "rows": 1660
+      },
+      "FINGER/chargerfist&stretch": {
+       "files": 1,
+       "rows": 1662
       }
      }
     },
@@ -1507,6 +1603,54 @@
   },
   {
    "stratum": "DATA_LONG_PRESS/TABLE/table/0",
+   "files": 3,
+   "folds_represented": 3,
+   "reason": "fewer files than folds"
+  },
+  {
+   "stratum": "DATA_TAP/FINGER/chargerfiststretch/0",
+   "files": 3,
+   "folds_represented": 3,
+   "reason": "fewer files than folds"
+  },
+  {
+   "stratum": "DATA_TAP/FINGER/chargerindexfinger/0",
+   "files": 3,
+   "folds_represented": 3,
+   "reason": "fewer files than folds"
+  },
+  {
+   "stratum": "DATA_TAP/FINGER/chargermidfinger/0",
+   "files": 3,
+   "folds_represented": 3,
+   "reason": "fewer files than folds"
+  },
+  {
+   "stratum": "DATA_TAP/FINGER/chargerpinky/0",
+   "files": 4,
+   "folds_represented": 4,
+   "reason": "fewer files than folds"
+  },
+  {
+   "stratum": "DATA_TAP/FINGER/chargerringfinger/0",
+   "files": 3,
+   "folds_represented": 3,
+   "reason": "fewer files than folds"
+  },
+  {
+   "stratum": "DATA_TAP/FINGER/chargerthumb/0",
+   "files": 4,
+   "folds_represented": 4,
+   "reason": "fewer files than folds"
+  },
+  {
+   "stratum": "DATA_TAP/FINGER/withpowercordindexfinger/0",
+   "files": 1,
+   "folds_represented": 1,
+   "reason": "fewer files than folds"
+  },
+  {
+   "stratum": "DATA_TAP/FINGER/withpowercordthumb/0",
    "files": 3,
    "folds_represented": 3,
    "reason": "fewer files than folds"
@@ -3147,6 +3291,41 @@
    "canonical_file_id": "file_02ca48bb1b7ed46101fcb978",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_02eccb0d967c0fdc4ac32eb3",
+   "source_relative_path": "s_charger_LeftHand_Ring_Finger_Horizontal_Default_60bpm_2026-11-29_06-34-14-244.csv",
+   "filename": "s_charger_LeftHand_Ring_Finger_Horizontal_Default_60bpm_2026-11-29_06-34-14-244.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerringfinger",
+   "gesture_raw": "chargerringfinger",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1663,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Ring_Finger_Horizontal_Default_60bpm_2026-11-29_06-34-14-244.csv"
+    }
+   ],
+   "content_sha256": "f7dfaccfe502c38f2f57fe687ac9fdf5992951b45aec51512a1e60fde75a8aa6",
+   "organized_content_sha256": "f7dfaccfe502c38f2f57fe687ac9fdf5992951b45aec51512a1e60fde75a8aa6",
+   "recording_id": "rec_f7dfaccfe502c38f2f57fe68",
+   "fold_id": 0,
+   "canonical_file_id": "file_02eccb0d967c0fdc4ac32eb3",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_0312dd3555963acf19d68512",
@@ -5766,6 +5945,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_08223b3b3899cb2b747b5df3",
+   "source_relative_path": "s_charger_LeftHand_Ring_Finger_Vertical_Default_60bpm_2026-11-29_06-34-32-726.csv",
+   "filename": "s_charger_LeftHand_Ring_Finger_Vertical_Default_60bpm_2026-11-29_06-34-32-726.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerringfinger",
+   "gesture_raw": "chargerringfinger",
+   "orientation": "VERTICAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1664,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Ring_Finger_Vertical_Default_60bpm_2026-11-29_06-34-32-726.csv"
+    }
+   ],
+   "content_sha256": "fb7df41fe5552f914e298723117ae399ddc71eec4d1f037d21c6b3dec24bfc31",
+   "organized_content_sha256": "fb7df41fe5552f914e298723117ae399ddc71eec4d1f037d21c6b3dec24bfc31",
+   "recording_id": "rec_fb7df41fe5552f914e298723",
+   "fold_id": 4,
+   "canonical_file_id": "file_08223b3b3899cb2b747b5df3",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_0823e2fab09f606bbe78b22b",
    "source_relative_path": "Noa_SwipeMID_Horizontal_Left_right_60bpm_2026-07-01_14-17-56_1.csv",
    "filename": "Noa_SwipeMID_Horizontal_Left_right_60bpm_2026-07-01_14-17-56_1.csv",
@@ -8333,6 +8547,41 @@
    "canonical_file_id": "file_0df13974e3a51df4b6bdd216",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_0e1243008d460d50637cf5b4",
+   "source_relative_path": "s_charger_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_06-37-21-166.csv",
+   "filename": "s_charger_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_06-37-21-166.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerpinky",
+   "gesture_raw": "chargerpinky",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1665,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_06-37-21-166.csv"
+    }
+   ],
+   "content_sha256": "6c8017b8cae7987666f94a20854ae222200bd9c07fc4be93c12f70337c3c65e5",
+   "organized_content_sha256": "6c8017b8cae7987666f94a20854ae222200bd9c07fc4be93c12f70337c3c65e5",
+   "recording_id": "rec_6c8017b8cae7987666f94a20",
+   "fold_id": 0,
+   "canonical_file_id": "file_0e1243008d460d50637cf5b4",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_0e158912a1cb899ef02a2de9",
@@ -11900,6 +12149,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_14f10eb7aa254b5004407fe2",
+   "source_relative_path": "s_charger_LeftHand_Mid_Finger_Reverse_Default_60bpm_2026-11-29_06-33-56-994.csv",
+   "filename": "s_charger_LeftHand_Mid_Finger_Reverse_Default_60bpm_2026-11-29_06-33-56-994.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargermidfinger",
+   "gesture_raw": "chargermidfinger",
+   "orientation": "REVERSE",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1664,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Mid_Finger_Reverse_Default_60bpm_2026-11-29_06-33-56-994.csv"
+    }
+   ],
+   "content_sha256": "cbfedf902b86cfdd5cd660170c0fb1bb040792a2d2f660f3b5a7d2bc9ca6a41f",
+   "organized_content_sha256": "cbfedf902b86cfdd5cd660170c0fb1bb040792a2d2f660f3b5a7d2bc9ca6a41f",
+   "recording_id": "rec_cbfedf902b86cfdd5cd66017",
+   "fold_id": 4,
+   "canonical_file_id": "file_14f10eb7aa254b5004407fe2",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_150fc18b2e96040cd67ca3ce",
    "source_relative_path": "BenKiviti_RightHand_Taponmotion_Horizontal_Default_60bpm_2026-07-15_16-50-30.csv",
    "filename": "BenKiviti_RightHand_Taponmotion_Horizontal_Default_60bpm_2026-07-15_16-50-30.csv",
@@ -11938,6 +12222,41 @@
    "canonical_file_id": "file_150fc18b2e96040cd67ca3ce",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_151c2174b1616b88d724a2dd",
+   "source_relative_path": "s_charger_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_06-40-51-038.csv",
+   "filename": "s_charger_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_06-40-51-038.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerpinky",
+   "gesture_raw": "chargerpinky",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1666,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Pinky_Horizontal_Default_60bpm_2026-11-29_06-40-51-038.csv"
+    }
+   ],
+   "content_sha256": "c49a0e67883e3cf77b0bae7684a8ca9ab90e2f9d7320dec004faf66ca043499b",
+   "organized_content_sha256": "c49a0e67883e3cf77b0bae7684a8ca9ab90e2f9d7320dec004faf66ca043499b",
+   "recording_id": "rec_c49a0e67883e3cf77b0bae76",
+   "fold_id": 1,
+   "canonical_file_id": "file_151c2174b1616b88d724a2dd",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_151f6d9c4321c70832a2e4cb",
@@ -22721,6 +23040,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_2bac7b0b3e0f55b3841aa5f0",
+   "source_relative_path": "s_charger_LeftHand_Fist_&_Stretch_Reverse_Default_60bpm_2026-11-29_06-42-47-885.csv",
+   "filename": "s_charger_LeftHand_Fist_&_Stretch_Reverse_Default_60bpm_2026-11-29_06-42-47-885.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerfist&stretch",
+   "gesture_raw": "chargerfist&stretch",
+   "orientation": "REVERSE",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1662,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Fist_&_Stretch_Reverse_Default_60bpm_2026-11-29_06-42-47-885.csv"
+    }
+   ],
+   "content_sha256": "170457dbaac777bc98c388215a3ff018616ef9aa9947f5517b65a01eb49416a3",
+   "organized_content_sha256": "170457dbaac777bc98c388215a3ff018616ef9aa9947f5517b65a01eb49416a3",
+   "recording_id": "rec_170457dbaac777bc98c38821",
+   "fold_id": 1,
+   "canonical_file_id": "file_2bac7b0b3e0f55b3841aa5f0",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_2bbf71a489f7dd8840782320",
    "source_relative_path": "yonatan_SwipeSoft_Vertical_Left_right__Left_right_60bpm_2026-01-29_11-40-46.csv",
    "filename": "yonatan_SwipeSoft_Vertical_Left_right__Left_right_60bpm_2026-01-29_11-40-46.csv",
@@ -23607,6 +23961,41 @@
    "canonical_file_id": "file_2d7a14e575df1410dcddc1cf",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_2d820886432278909ce546e0",
+   "source_relative_path": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-49-47-073.csv",
+   "filename": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-49-47-073.csv",
+   "user_raw": "Ohad",
+   "user_values": null,
+   "filename_person": "Ohad",
+   "subject_id": "ohad",
+   "subject_full_name_hint": "Ohad",
+   "identity_low_quality_user": false,
+   "gesture": "taponhand",
+   "gesture_raw": "taponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-27",
+   "sample_rows": 750,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-49-47-073.csv"
+    }
+   ],
+   "content_sha256": "cb52226f2d7c3aa3b3d8c6992225689aaa8181709180068212d35dd5e841934c",
+   "organized_content_sha256": "cb52226f2d7c3aa3b3d8c6992225689aaa8181709180068212d35dd5e841934c",
+   "recording_id": "rec_cb52226f2d7c3aa3b3d8c699",
+   "fold_id": 1,
+   "canonical_file_id": "file_2d820886432278909ce546e0",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_2d91cacbc934adf29041a28c",
@@ -34965,6 +35354,41 @@
    "duplicate_of_file_id": "file_1787c3e7d052cc315e902039"
   },
   {
+   "file_id": "file_447602cb6a2eeb5c03282d26",
+   "source_relative_path": "s_charger_LeftHand_Thumb_Horizontal_Default_60bpm_2026-11-29_06-29-46-959.csv",
+   "filename": "s_charger_LeftHand_Thumb_Horizontal_Default_60bpm_2026-11-29_06-29-46-959.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerthumb",
+   "gesture_raw": "chargerthumb",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1662,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Thumb_Horizontal_Default_60bpm_2026-11-29_06-29-46-959.csv"
+    }
+   ],
+   "content_sha256": "97510d4a8d73821a0548db3d06a1c36c9e409ffe758b585dd8c8b2aeb09a2ffe",
+   "organized_content_sha256": "97510d4a8d73821a0548db3d06a1c36c9e409ffe758b585dd8c8b2aeb09a2ffe",
+   "recording_id": "rec_97510d4a8d73821a0548db3d",
+   "fold_id": 4,
+   "canonical_file_id": "file_447602cb6a2eeb5c03282d26",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_4490527eaac58b0028de80ff",
    "source_relative_path": "Neomi_Tepler_LeftHand_SwipeStrong_Horizontal_Left_right_60bpm_2026-08-19_12-27-52.csv",
    "filename": "Neomi_Tepler_LeftHand_SwipeStrong_Horizontal_Left_right_60bpm_2026-08-19_12-27-52.csv",
@@ -38695,6 +39119,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_4b2dafe274786c3b528107b9",
+   "source_relative_path": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-51-43-090.csv",
+   "filename": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-51-43-090.csv",
+   "user_raw": "Ohad",
+   "user_values": null,
+   "filename_person": "Ohad",
+   "subject_id": "ohad",
+   "subject_full_name_hint": "Ohad",
+   "identity_low_quality_user": false,
+   "gesture": "taponhand",
+   "gesture_raw": "taponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-27",
+   "sample_rows": 752,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-51-43-090.csv"
+    }
+   ],
+   "content_sha256": "592d18d2cc3fc100cd9c7cd6b5348df0464de288ee0b998b5b1b6b6a62e9f8d1",
+   "organized_content_sha256": "592d18d2cc3fc100cd9c7cd6b5348df0464de288ee0b998b5b1b6b6a62e9f8d1",
+   "recording_id": "rec_592d18d2cc3fc100cd9c7cd6",
+   "fold_id": 0,
+   "canonical_file_id": "file_4b2dafe274786c3b528107b9",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_4b35fb47d4cae37274c5e700",
    "source_relative_path": "ohadright_DoubleTaps_Vertical_NONE_60bpm_2025-12-31_19-41-41.csv",
    "filename": "ohadright_DoubleTaps_Vertical_NONE_60bpm_2025-12-31_19-41-41.csv",
@@ -38921,6 +39380,41 @@
    "canonical_file_id": "file_4ba7a61e38e1b43f18c439d8",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_4baa74de9f1ea948faea09d2",
+   "source_relative_path": "s_charger_LeftHand_Index_Finger_Reverse_Default_60bpm_2026-11-29_06-33-04-423.csv",
+   "filename": "s_charger_LeftHand_Index_Finger_Reverse_Default_60bpm_2026-11-29_06-33-04-423.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerindexfinger",
+   "gesture_raw": "chargerindexfinger",
+   "orientation": "REVERSE",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1660,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Index_Finger_Reverse_Default_60bpm_2026-11-29_06-33-04-423.csv"
+    }
+   ],
+   "content_sha256": "fff467c30894a5ae6350e0f8f8d9ff6430b2379bc1deef1779987ca64364c092",
+   "organized_content_sha256": "fff467c30894a5ae6350e0f8f8d9ff6430b2379bc1deef1779987ca64364c092",
+   "recording_id": "rec_fff467c30894a5ae6350e0f8",
+   "fold_id": 0,
+   "canonical_file_id": "file_4baa74de9f1ea948faea09d2",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_4be9896df29b3cec0ae97d53",
@@ -42357,6 +42851,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_543abc65dff1aaf2743fa2f0",
+   "source_relative_path": "GG_WITH_POWER_CORD_LeftHand_Thumb_Horizontal_Default_60bpm_2026-11-28_06-02-22-385.csv",
+   "filename": "GG_WITH_POWER_CORD_LeftHand_Thumb_Horizontal_Default_60bpm_2026-11-28_06-02-22-385.csv",
+   "user_raw": "GG",
+   "user_values": null,
+   "filename_person": "GG",
+   "subject_id": "gg",
+   "subject_full_name_hint": "GG",
+   "identity_low_quality_user": false,
+   "gesture": "withpowercordthumb",
+   "gesture_raw": "withpowercordthumb",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-28",
+   "sample_rows": 1565,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/GG_WITH_POWER_CORD_LeftHand_Thumb_Horizontal_Default_60bpm_2026-11-28_06-02-22-385.csv"
+    }
+   ],
+   "content_sha256": "587e2223634681dfe34230ce98809efb71392f9a8808d16c56a429486aae51c2",
+   "organized_content_sha256": "587e2223634681dfe34230ce98809efb71392f9a8808d16c56a429486aae51c2",
+   "recording_id": "rec_587e2223634681dfe34230ce",
+   "fold_id": 4,
+   "canonical_file_id": "file_543abc65dff1aaf2743fa2f0",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_5473a9507309d217432659a2",
    "source_relative_path": "Noa_SwipeSoft_Horizontal_Up_Down_60bpm_2026-07-01_14-20-43_1.csv",
    "filename": "Noa_SwipeSoft_Horizontal_Up_Down_60bpm_2026-07-01_14-20-43_1.csv",
@@ -44403,6 +44932,41 @@
    "canonical_file_id": "file_59ab634ccc2bc03e58091898",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_59ab758092c9408f4c550de0",
+   "source_relative_path": "s_charger_LeftHand_Fist_&_Stretch_Horizontal_Default_60bpm_2026-11-29_06-41-43-586.csv",
+   "filename": "s_charger_LeftHand_Fist_&_Stretch_Horizontal_Default_60bpm_2026-11-29_06-41-43-586.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerfist&stretch",
+   "gesture_raw": "chargerfist&stretch",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1650,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Fist_&_Stretch_Horizontal_Default_60bpm_2026-11-29_06-41-43-586.csv"
+    }
+   ],
+   "content_sha256": "c0ce682389ce06eca352ce0274b5df12ef46aa2cb6890abe0b828f5cfc2d665a",
+   "organized_content_sha256": "c0ce682389ce06eca352ce0274b5df12ef46aa2cb6890abe0b828f5cfc2d665a",
+   "recording_id": "rec_c0ce682389ce06eca352ce02",
+   "fold_id": 3,
+   "canonical_file_id": "file_59ab758092c9408f4c550de0",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_59c7ae410d4f1928ca916d01",
@@ -52042,6 +52606,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_69bfa62471033b3845030a10",
+   "source_relative_path": "s_charger_LeftHand_Pinky_Vertical_Default_60bpm_2026-11-29_06-41-08-017.csv",
+   "filename": "s_charger_LeftHand_Pinky_Vertical_Default_60bpm_2026-11-29_06-41-08-017.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerpinky",
+   "gesture_raw": "chargerpinky",
+   "orientation": "VERTICAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1664,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Pinky_Vertical_Default_60bpm_2026-11-29_06-41-08-017.csv"
+    }
+   ],
+   "content_sha256": "c0032604e511b0be174bcf69b39dfdca3380ce4e1296a0ddbf69cf9c7da24d56",
+   "organized_content_sha256": "c0032604e511b0be174bcf69b39dfdca3380ce4e1296a0ddbf69cf9c7da24d56",
+   "recording_id": "rec_c0032604e511b0be174bcf69",
+   "fold_id": 2,
+   "canonical_file_id": "file_69bfa62471033b3845030a10",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_69c665375f2b8bc7be8a4b8c",
    "source_relative_path": "nikol.offset_RightHand_SoftTap_Horizontal_Default_240bpm_2026-07-15_15-08-20.csv",
    "filename": "nikol.offset_RightHand_SoftTap_Horizontal_Default_240bpm_2026-07-15_15-08-20.csv",
@@ -55982,6 +56581,41 @@
    "canonical_file_id": "file_720efee947e3aa25fbb3b16e",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_7233e119ba8c9fbe0cae8901",
+   "source_relative_path": "s_charger_LeftHand_Thumb_Horizontal_Default_60bpm_2026-11-29_06-29-21-426.csv",
+   "filename": "s_charger_LeftHand_Thumb_Horizontal_Default_60bpm_2026-11-29_06-29-21-426.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerthumb",
+   "gesture_raw": "chargerthumb",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1652,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Thumb_Horizontal_Default_60bpm_2026-11-29_06-29-21-426.csv"
+    }
+   ],
+   "content_sha256": "d6cbb15f30a4019855c65e40a45dc3bd16a04825ed265259e7aa1fdae2f05d1a",
+   "organized_content_sha256": "d6cbb15f30a4019855c65e40a45dc3bd16a04825ed265259e7aa1fdae2f05d1a",
+   "recording_id": "rec_d6cbb15f30a4019855c65e40",
+   "fold_id": 1,
+   "canonical_file_id": "file_7233e119ba8c9fbe0cae8901",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_723d0341d98e9701b5a96541",
@@ -60640,6 +61274,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_7ad3f8b650a1b7896c431d98",
+   "source_relative_path": "s_charger_LeftHand_Mid_Finger_Horizontal_Default_60bpm_2026-11-29_06-33-21-313.csv",
+   "filename": "s_charger_LeftHand_Mid_Finger_Horizontal_Default_60bpm_2026-11-29_06-33-21-313.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargermidfinger",
+   "gesture_raw": "chargermidfinger",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1666,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Mid_Finger_Horizontal_Default_60bpm_2026-11-29_06-33-21-313.csv"
+    }
+   ],
+   "content_sha256": "89b62a366b474184bfac70a065fe7edebb83078e587588893381549706d7ecef",
+   "organized_content_sha256": "89b62a366b474184bfac70a065fe7edebb83078e587588893381549706d7ecef",
+   "recording_id": "rec_89b62a366b474184bfac70a0",
+   "fold_id": 2,
+   "canonical_file_id": "file_7ad3f8b650a1b7896c431d98",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_7b147d723a4511054eae8131",
    "source_relative_path": "alex_StrongTap_Vertical_NONE_60bpm_2025-12-28_12-23-14.csv",
    "filename": "alex_StrongTap_Vertical_NONE_60bpm_2025-12-28_12-23-14.csv",
@@ -62508,6 +63177,41 @@
    "recording_id": "rec_43e9a011f9783f1e94ed03b3",
    "fold_id": 2,
    "canonical_file_id": "file_7e9ddf5931b9f663d99c296a",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
+   "file_id": "file_7ebc8cc0f2284ee12de0b420",
+   "source_relative_path": "GG_WITH_POWER_CORD_LeftHand_Thumb_Vertical_Default_60bpm_2026-11-28_06-02-38-834.csv",
+   "filename": "GG_WITH_POWER_CORD_LeftHand_Thumb_Vertical_Default_60bpm_2026-11-28_06-02-38-834.csv",
+   "user_raw": "GG",
+   "user_values": null,
+   "filename_person": "GG",
+   "subject_id": "gg",
+   "subject_full_name_hint": "GG",
+   "identity_low_quality_user": false,
+   "gesture": "withpowercordthumb",
+   "gesture_raw": "withpowercordthumb",
+   "orientation": "VERTICAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-28",
+   "sample_rows": 1665,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/GG_WITH_POWER_CORD_LeftHand_Thumb_Vertical_Default_60bpm_2026-11-28_06-02-38-834.csv"
+    }
+   ],
+   "content_sha256": "20bf0f61a6f75887078a82d6f08ae095830850c123fe41d2d0a0381ae038291d",
+   "organized_content_sha256": "20bf0f61a6f75887078a82d6f08ae095830850c123fe41d2d0a0381ae038291d",
+   "recording_id": "rec_20bf0f61a6f75887078a82d6",
+   "fold_id": 2,
+   "canonical_file_id": "file_7ebc8cc0f2284ee12de0b420",
    "exclude_from_training": false,
    "duplicate_of_file_id": null,
    "added_by": "fold_split.build (on disk, not in the base roadmap)"
@@ -68060,6 +68764,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_89b36d42a8eeb72374779184",
+   "source_relative_path": "s_charger_LeftHand_Pinky_Reverse_Default_60bpm_2026-11-29_06-41-24-530.csv",
+   "filename": "s_charger_LeftHand_Pinky_Reverse_Default_60bpm_2026-11-29_06-41-24-530.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerpinky",
+   "gesture_raw": "chargerpinky",
+   "orientation": "REVERSE",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1664,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Pinky_Reverse_Default_60bpm_2026-11-29_06-41-24-530.csv"
+    }
+   ],
+   "content_sha256": "5639d2af769d3594281196fac83d035f798b111ae4b17bdd42e2ca51f32a06fa",
+   "organized_content_sha256": "5639d2af769d3594281196fac83d035f798b111ae4b17bdd42e2ca51f32a06fa",
+   "recording_id": "rec_5639d2af769d3594281196fa",
+   "fold_id": 3,
+   "canonical_file_id": "file_89b36d42a8eeb72374779184",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_89bd39dcda3b2753dccebb33",
    "source_relative_path": "vahen_Tapincontraction_Vertical_Default_60bpm_2026-01-29_14-25-50.csv",
    "filename": "vahen_Tapincontraction_Vertical_Default_60bpm_2026-01-29_14-25-50.csv",
@@ -68896,6 +69635,41 @@
    "canonical_file_id": "file_8af14f66b45e207d47659b53",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_8b2258670b72be4da39df573",
+   "source_relative_path": "s_charger_LeftHand_Index_Finger_Horizontal_Default_60bpm_2026-11-29_06-31-08-385.csv",
+   "filename": "s_charger_LeftHand_Index_Finger_Horizontal_Default_60bpm_2026-11-29_06-31-08-385.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerindexfinger",
+   "gesture_raw": "chargerindexfinger",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1666,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Index_Finger_Horizontal_Default_60bpm_2026-11-29_06-31-08-385.csv"
+    }
+   ],
+   "content_sha256": "6e4f3cae5c3293fcbc50b8e21c3c65e3e7ececad3f20251bd9d10f1b137c1557",
+   "organized_content_sha256": "6e4f3cae5c3293fcbc50b8e21c3c65e3e7ececad3f20251bd9d10f1b137c1557",
+   "recording_id": "rec_6e4f3cae5c3293fcbc50b8e2",
+   "fold_id": 4,
+   "canonical_file_id": "file_8b2258670b72be4da39df573",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_8b2f53dc2ba96a457d9e2ab0",
@@ -73140,6 +73914,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_931624a32f27c1426a7abd56",
+   "source_relative_path": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-50-37-140.csv",
+   "filename": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-50-37-140.csv",
+   "user_raw": "Ohad",
+   "user_values": null,
+   "filename_person": "Ohad",
+   "subject_id": "ohad",
+   "subject_full_name_hint": "Ohad",
+   "identity_low_quality_user": false,
+   "gesture": "taponhand",
+   "gesture_raw": "taponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-27",
+   "sample_rows": 746,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-50-37-140.csv"
+    }
+   ],
+   "content_sha256": "a2a1cf2d4d4b547a47b210e75d2c4207f2c094ac1ca3b5431968d3b8b6b43d3c",
+   "organized_content_sha256": "a2a1cf2d4d4b547a47b210e75d2c4207f2c094ac1ca3b5431968d3b8b6b43d3c",
+   "recording_id": "rec_a2a1cf2d4d4b547a47b210e7",
+   "fold_id": 4,
+   "canonical_file_id": "file_931624a32f27c1426a7abd56",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_931de2831c3294c41729ab79",
    "source_relative_path": "kirilleft_SwipeSoft_Reverse_Up_Down__Up_Down_60bpm_2026-01-04_13-47-41.csv",
    "filename": "kirilleft_SwipeSoft_Reverse_Up_Down__Up_Down_60bpm_2026-01-04_13-47-41.csv",
@@ -73992,6 +74801,41 @@
    "canonical_file_id": "file_9538badfed067ab885562596",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_953d52566fa0855d786a5892",
+   "source_relative_path": "s_charger_LeftHand_Ring_Finger_Reverse_Default_60bpm_2026-11-29_06-34-48-598.csv",
+   "filename": "s_charger_LeftHand_Ring_Finger_Reverse_Default_60bpm_2026-11-29_06-34-48-598.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerringfinger",
+   "gesture_raw": "chargerringfinger",
+   "orientation": "REVERSE",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1663,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Ring_Finger_Reverse_Default_60bpm_2026-11-29_06-34-48-598.csv"
+    }
+   ],
+   "content_sha256": "d611beba8d515564f666dedba2593f6466432399f5d4aaa994ca0d949e597978",
+   "organized_content_sha256": "d611beba8d515564f666dedba2593f6466432399f5d4aaa994ca0d949e597978",
+   "recording_id": "rec_d611beba8d515564f666dedb",
+   "fold_id": 1,
+   "canonical_file_id": "file_953d52566fa0855d786a5892",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_954e52059d1c7dc2b8d52e8e",
@@ -80894,6 +81738,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_a4d1df6fbfd28c8bae2b3c1d",
+   "source_relative_path": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-50-03-074.csv",
+   "filename": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-50-03-074.csv",
+   "user_raw": "Ohad",
+   "user_values": null,
+   "filename_person": "Ohad",
+   "subject_id": "ohad",
+   "subject_full_name_hint": "Ohad",
+   "identity_low_quality_user": false,
+   "gesture": "taponhand",
+   "gesture_raw": "taponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-27",
+   "sample_rows": 744,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-50-03-074.csv"
+    }
+   ],
+   "content_sha256": "7b8434694d2954acea3a409c1c96e0eb9ccc251a2bdf2ad0c78ef4362d62f171",
+   "organized_content_sha256": "7b8434694d2954acea3a409c1c96e0eb9ccc251a2bdf2ad0c78ef4362d62f171",
+   "recording_id": "rec_7b8434694d2954acea3a409c",
+   "fold_id": 2,
+   "canonical_file_id": "file_a4d1df6fbfd28c8bae2b3c1d",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_a4d6b819488c268241393c43",
    "source_relative_path": "ohad-PSD9-left_IndexFinger_Horizontal_NONE_60bpm_2025-12-29_11-19-32.csv",
    "filename": "ohad-PSD9-left_IndexFinger_Horizontal_NONE_60bpm_2025-12-29_11-19-32.csv",
@@ -87229,6 +88108,41 @@
    "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
+   "file_id": "file_b0e16bae581c187753fe017e",
+   "source_relative_path": "GG_WITH_POWER_CORD_LeftHand_Index_Finger_Horizontal_Default_60bpm_2026-11-28_06-03-19-180.csv",
+   "filename": "GG_WITH_POWER_CORD_LeftHand_Index_Finger_Horizontal_Default_60bpm_2026-11-28_06-03-19-180.csv",
+   "user_raw": "GG",
+   "user_values": null,
+   "filename_person": "GG",
+   "subject_id": "gg",
+   "subject_full_name_hint": "GG",
+   "identity_low_quality_user": false,
+   "gesture": "withpowercordindexfinger",
+   "gesture_raw": "withpowercordindexfinger",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-28",
+   "sample_rows": 1587,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/GG_WITH_POWER_CORD_LeftHand_Index_Finger_Horizontal_Default_60bpm_2026-11-28_06-03-19-180.csv"
+    }
+   ],
+   "content_sha256": "4964ec1349e807a34c043c763ad07100351e6900f0876fecb721aed40aaacf7d",
+   "organized_content_sha256": "4964ec1349e807a34c043c763ad07100351e6900f0876fecb721aed40aaacf7d",
+   "recording_id": "rec_4964ec1349e807a34c043c76",
+   "fold_id": 0,
+   "canonical_file_id": "file_b0e16bae581c187753fe017e",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_b0e45c96b2b35f1eca8ccb57",
    "source_relative_path": "Sarina_SwipeStrong_Vertical_Left_right_60bpm_2026-07-01_12-26-44_1.csv",
    "filename": "Sarina_SwipeStrong_Vertical_Left_right_60bpm_2026-07-01_12-26-44_1.csv",
@@ -93183,6 +94097,41 @@
    "canonical_file_id": "file_bbe31a4a8dfdd309899e6b05",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_bc4d51a1d83bb91ebcbdeb1a",
+   "source_relative_path": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-49-30-291.csv",
+   "filename": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-49-30-291.csv",
+   "user_raw": "Ohad",
+   "user_values": null,
+   "filename_person": "Ohad",
+   "subject_id": "ohad",
+   "subject_full_name_hint": "Ohad",
+   "identity_low_quality_user": false,
+   "gesture": "taponhand",
+   "gesture_raw": "taponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-27",
+   "sample_rows": 722,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-49-30-291.csv"
+    }
+   ],
+   "content_sha256": "40ee32d5016578940f9d941c1d3e3586abeb030422a59e09ca43a790d0459eb8",
+   "organized_content_sha256": "40ee32d5016578940f9d941c1d3e3586abeb030422a59e09ca43a790d0459eb8",
+   "recording_id": "rec_40ee32d5016578940f9d941c",
+   "fold_id": 0,
+   "canonical_file_id": "file_bc4d51a1d83bb91ebcbdeb1a",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_bc5107d2228c066349a0e268",
@@ -106608,6 +107557,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_d6b8fb657a12de4a65d2fa81",
+   "source_relative_path": "s_charger_LeftHand_Fist_&_Stretch_Vertical_Default_60bpm_2026-11-29_06-42-31-246.csv",
+   "filename": "s_charger_LeftHand_Fist_&_Stretch_Vertical_Default_60bpm_2026-11-29_06-42-31-246.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerfist&stretch",
+   "gesture_raw": "chargerfist&stretch",
+   "orientation": "VERTICAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1662,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Fist_&_Stretch_Vertical_Default_60bpm_2026-11-29_06-42-31-246.csv"
+    }
+   ],
+   "content_sha256": "9cddd3b46d6910cfffe55395a73783253a9d89603010ca9dbebffaf30959b346",
+   "organized_content_sha256": "9cddd3b46d6910cfffe55395a73783253a9d89603010ca9dbebffaf30959b346",
+   "recording_id": "rec_9cddd3b46d6910cfffe55395",
+   "fold_id": 4,
+   "canonical_file_id": "file_d6b8fb657a12de4a65d2fa81",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_d6d0b775563cad3edf2e610e",
    "source_relative_path": "ohad-PSD9-left_SoftTap_Vertical_NONE_60bpm_2025-12-29_11-08-35.csv",
    "filename": "ohad-PSD9-left_SoftTap_Vertical_NONE_60bpm_2025-12-29_11-08-35.csv",
@@ -107866,6 +108850,41 @@
    "canonical_file_id": "file_d959a5c629f3c978e4edc24d",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_d978a6f5499a6e80bbd35343",
+   "source_relative_path": "s_charger_LeftHand_Thumb_Reverse_Default_60bpm_2026-11-29_06-30-49-731.csv",
+   "filename": "s_charger_LeftHand_Thumb_Reverse_Default_60bpm_2026-11-29_06-30-49-731.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerthumb",
+   "gesture_raw": "chargerthumb",
+   "orientation": "REVERSE",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1665,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Thumb_Reverse_Default_60bpm_2026-11-29_06-30-49-731.csv"
+    }
+   ],
+   "content_sha256": "dfc79ab0e8c38db0d34b05d2e1b3db00a0ad027c343a60f03441e14daf013241",
+   "organized_content_sha256": "dfc79ab0e8c38db0d34b05d2e1b3db00a0ad027c343a60f03441e14daf013241",
+   "recording_id": "rec_dfc79ab0e8c38db0d34b05d2",
+   "fold_id": 2,
+   "canonical_file_id": "file_d978a6f5499a6e80bbd35343",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_d98240e57a40f4d806b224b6",
@@ -112038,6 +113057,41 @@
    "duplicate_of_file_id": "file_51404a640306564e1fa98a48"
   },
   {
+   "file_id": "file_e1a451f83dca88117901bdb1",
+   "source_relative_path": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-50-20-074.csv",
+   "filename": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-50-20-074.csv",
+   "user_raw": "Ohad",
+   "user_values": null,
+   "filename_person": "Ohad",
+   "subject_id": "ohad",
+   "subject_full_name_hint": "Ohad",
+   "identity_low_quality_user": false,
+   "gesture": "taponhand",
+   "gesture_raw": "taponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-27",
+   "sample_rows": 760,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-50-20-074.csv"
+    }
+   ],
+   "content_sha256": "32ccbfb39dd73ad5dcf75147485c58dae00edfe75077e47883743ac8221778db",
+   "organized_content_sha256": "32ccbfb39dd73ad5dcf75147485c58dae00edfe75077e47883743ac8221778db",
+   "recording_id": "rec_32ccbfb39dd73ad5dcf75147",
+   "fold_id": 3,
+   "canonical_file_id": "file_e1a451f83dca88117901bdb1",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_e1b07603f6ec115ba8a8e900",
    "source_relative_path": "Gilad_Taponmotion_Vertical_Default_60bpm_2026-07-01_15-28-27_1.csv",
    "filename": "Gilad_Taponmotion_Vertical_Default_60bpm_2026-07-01_15-28-27_1.csv",
@@ -113065,6 +114119,41 @@
    "canonical_file_id": "file_e34877af4e6b222aed88ad37",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_e351b0496c9e35009be0a2a8",
+   "source_relative_path": "GG_WITH_POWER_CORD_LeftHand_Thumb_Reverse_Default_60bpm_2026-11-28_06-02-54-683.csv",
+   "filename": "GG_WITH_POWER_CORD_LeftHand_Thumb_Reverse_Default_60bpm_2026-11-28_06-02-54-683.csv",
+   "user_raw": "GG",
+   "user_values": null,
+   "filename_person": "GG",
+   "subject_id": "gg",
+   "subject_full_name_hint": "GG",
+   "identity_low_quality_user": false,
+   "gesture": "withpowercordthumb",
+   "gesture_raw": "withpowercordthumb",
+   "orientation": "REVERSE",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-28",
+   "sample_rows": 1667,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/GG_WITH_POWER_CORD_LeftHand_Thumb_Reverse_Default_60bpm_2026-11-28_06-02-54-683.csv"
+    }
+   ],
+   "content_sha256": "b121284a47a2a269ef2329ec810a9b10f741eca5312c45f4e56a8d24aee46168",
+   "organized_content_sha256": "b121284a47a2a269ef2329ec810a9b10f741eca5312c45f4e56a8d24aee46168",
+   "recording_id": "rec_b121284a47a2a269ef2329ec",
+   "fold_id": 3,
+   "canonical_file_id": "file_e351b0496c9e35009be0a2a8",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_e368cbfab1ec75d6c5696c94",
@@ -118917,6 +120006,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_ef47aa4ab234d7b9f2c54dc3",
+   "source_relative_path": "s_charger_LeftHand_Mid_Finger_Vertical_Default_60bpm_2026-11-29_06-33-39-846.csv",
+   "filename": "s_charger_LeftHand_Mid_Finger_Vertical_Default_60bpm_2026-11-29_06-33-39-846.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargermidfinger",
+   "gesture_raw": "chargermidfinger",
+   "orientation": "VERTICAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1668,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Mid_Finger_Vertical_Default_60bpm_2026-11-29_06-33-39-846.csv"
+    }
+   ],
+   "content_sha256": "e507c2dbdaa153571a70906ccec8eb7235ef5a9077fd5e7bacc540709d5d6f1a",
+   "organized_content_sha256": "e507c2dbdaa153571a70906ccec8eb7235ef5a9077fd5e7bacc540709d5d6f1a",
+   "recording_id": "rec_e507c2dbdaa153571a70906c",
+   "fold_id": 3,
+   "canonical_file_id": "file_ef47aa4ab234d7b9f2c54dc3",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_ef493d44d9d985b2c84931ed",
    "source_relative_path": "s_MidTap_Vertical_NONE_60bpm_2025-12-28_19-47-11.csv",
    "filename": "s_MidTap_Vertical_NONE_60bpm_2025-12-28_19-47-11.csv",
@@ -119377,6 +120501,41 @@
    "canonical_file_id": "file_f0210ca17a719b4004bf104a",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_f02aa12a6a7c912d1d9a75a6",
+   "source_relative_path": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-49-10-206.csv",
+   "filename": "Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-49-10-206.csv",
+   "user_raw": "Ohad",
+   "user_values": null,
+   "filename_person": "Ohad",
+   "subject_id": "ohad",
+   "subject_full_name_hint": "Ohad",
+   "identity_low_quality_user": false,
+   "gesture": "taponhand",
+   "gesture_raw": "taponhand",
+   "orientation": "HORIZONTAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-27",
+   "sample_rows": 743,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "WRIST",
+     "class_id": 4,
+     "relative_csv_path": "DATA_TAP/WRIST/Ohad_LeftHand_Tap_on_Hand_Horizontal_Default_60bpm_Charging_2026-11-27_19-49-10-206.csv"
+    }
+   ],
+   "content_sha256": "ffa7e22e7831f9d51b82302a7aa64a1e1f4e40ef9183a745ce8d36d6bd26ed6d",
+   "organized_content_sha256": "ffa7e22e7831f9d51b82302a7aa64a1e1f4e40ef9183a745ce8d36d6bd26ed6d",
+   "recording_id": "rec_ffa7e22e7831f9d51b82302a",
+   "fold_id": 3,
+   "canonical_file_id": "file_f02aa12a6a7c912d1d9a75a6",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_f0304b524908282954daba6f",
@@ -123110,6 +124269,41 @@
    "duplicate_of_file_id": null
   },
   {
+   "file_id": "file_f8f2d9bd189dccdbb8fa851f",
+   "source_relative_path": "s_charger_LeftHand_Index_Finger_Vertical_Default_60bpm_2026-11-29_06-32-46-763.csv",
+   "filename": "s_charger_LeftHand_Index_Finger_Vertical_Default_60bpm_2026-11-29_06-32-46-763.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerindexfinger",
+   "gesture_raw": "chargerindexfinger",
+   "orientation": "VERTICAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1663,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Index_Finger_Vertical_Default_60bpm_2026-11-29_06-32-46-763.csv"
+    }
+   ],
+   "content_sha256": "a9decc9d2ad817f423d192f4a7bc6f0870ec91efd6054363212a99cd5573fd7b",
+   "organized_content_sha256": "a9decc9d2ad817f423d192f4a7bc6f0870ec91efd6054363212a99cd5573fd7b",
+   "recording_id": "rec_a9decc9d2ad817f423d192f4",
+   "fold_id": 1,
+   "canonical_file_id": "file_f8f2d9bd189dccdbb8fa851f",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
+  },
+  {
    "file_id": "file_f93f78dec04890f9dde0f7bb",
    "source_relative_path": "danya_agbaria_RightHand_Disconnected_Reverse_Default_0bpm_2026-09-14_15-30-23-512.csv",
    "filename": "danya_agbaria_RightHand_Disconnected_Reverse_Default_0bpm_2026-09-14_15-30-23-512.csv",
@@ -123787,6 +124981,41 @@
    "canonical_file_id": "file_fa8d5c55eafbb7d94fa4a81c",
    "exclude_from_training": false,
    "duplicate_of_file_id": null
+  },
+  {
+   "file_id": "file_fa8f68fa23e16d91dbb5f9fe",
+   "source_relative_path": "s_charger_LeftHand_Thumb_Vertical_Default_60bpm_2026-11-29_06-30-33-786.csv",
+   "filename": "s_charger_LeftHand_Thumb_Vertical_Default_60bpm_2026-11-29_06-30-33-786.csv",
+   "user_raw": "s",
+   "user_values": null,
+   "filename_person": "s",
+   "subject_id": "s",
+   "subject_full_name_hint": "s",
+   "identity_low_quality_user": false,
+   "gesture": "chargerthumb",
+   "gesture_raw": "chargerthumb",
+   "orientation": "VERTICAL",
+   "direction": "UNSPECIFIED",
+   "hand": "LEFT",
+   "bpm": 60,
+   "recording_date": "2026-11-29",
+   "sample_rows": 1665,
+   "destinations": [
+    {
+     "dataset": "DATA_TAP",
+     "category": "FINGER",
+     "class_id": 3,
+     "relative_csv_path": "DATA_TAP/FINGER/s_charger_LeftHand_Thumb_Vertical_Default_60bpm_2026-11-29_06-30-33-786.csv"
+    }
+   ],
+   "content_sha256": "f55459d6d198cf01e80334babebd17590da569ae8ccf2c79f54d8df18247ea37",
+   "organized_content_sha256": "f55459d6d198cf01e80334babebd17590da569ae8ccf2c79f54d8df18247ea37",
+   "recording_id": "rec_f55459d6d198cf01e80334ba",
+   "fold_id": 3,
+   "canonical_file_id": "file_fa8f68fa23e16d91dbb5f9fe",
+   "exclude_from_training": false,
+   "duplicate_of_file_id": null,
+   "added_by": "fold_split.build (on disk, not in the base roadmap)"
   },
   {
    "file_id": "file_fa9f819c11256b3938e37fca",
