@@ -248,11 +248,21 @@ POS_FOLDERS = {"TAP", "SWIPE"}
 #   legacy  the deterministic labeller's rule: only the tap block is 1, every other row 0 (releases, lead-in, rise, weak
 #           presses), long-press starts are taps. No unknown rows. Measured worse: -2.9 points of taps, +2.3 fist
 #           false taps/min at the same overall false rate, +25 ms latency, half the score margin.
+#   golden  legacy, but no real tap is taught as "not a tap" (research/gesture/TAP_GOLDEN_RECIPE.md): a press whose
+#           jolt fails the contact gate (weak) is a tap too (the top of its jolt); a press with no jolt at all, and a
+#           jolt with the tap signature (contact gate + EMG ch1 >= 2 dB) under no press, are left out (-100..+150 ms);
+#           the rows just around each taught block (60 ms before it, 120 ms after it) are left out. Measured on held-out
+#           recordings at the same false-tap rate: +6.6 points of taps against legacy (weights 1, fold 0); the final
+#           recipe against the 11-29 one: +1.4 to +4.6 (folds 0 and 1).
 PRESETS = dict(
     hybrid=dict(weak="unknown", lp_start="unknown", recover=True, second=True, rise="unknown", context="unknown",
                 release="zero"),
     legacy=dict(weak="zero", lp_start="tap", recover=True, second=True, rise="zero", context="zero", release="zero"),
+    golden=dict(weak="tap", lp_start="tap", recover=True, second=True, rise="zero", context="zero", release="zero",
+                nojolt="unknown", sig="unknown", edge=(60.0, 120.0)),
 )
+SIG_EMG_DB = 2.0                   # golden: a jolt under no press with this much EMG (ch1, dB above rest) may be a tap
+UNKNOWN_MS = (100.0, 150.0)        # golden: left out from this long before a press / jolt to this long after it
 OPTIONS = dict(PRESETS["hybrid"])
 VERSION = "signal-v2"
 
@@ -443,6 +453,21 @@ def label(s, folder, name, opts=None, guard=True):
             unk[window(t, down[i] - 150, up[i] + 150)] = True          # and every crisp jolt -200..+250 ms)
         for j in np.flatnonzero((role != "other") | crisp):
             unk[window(t, tj[j] - 200, tj[j] + 250)] = True
+    n_nojolt = n_sig = 0
+    if pos_kind == "tap" and o.get("nojolt") == "unknown":            # golden: a press with no jolt at all - the signal
+        for i in range(len(down)):                                     # cannot say where (or whether) it tapped
+            if contact[i] < 0 and not no_edge[i]:
+                unk[window(t, down[i] - UNKNOWN_MS[0], up[i] + UNKNOWN_MS[1])] = True; n_nojolt += 1
+    if pos_kind == "tap" and o.get("sig") == "unknown" and len(tj):   # golden: a jolt with the tap signature under no
+        m1 = np.asarray(J.m1, dtype=float)                             # press - maybe a tap the pointer missed
+        for j in np.flatnonzero((role == "other") & crisp & (m1 >= SIG_EMG_DB)):
+            unk[window(t, tj[j] - UNKNOWN_MS[0], tj[j] + UNKNOWN_MS[1])] = True; n_sig += 1
+    if pos_kind == "tap" and o.get("edge"):                           # golden: the rows just around each taught block -
+        before, after = o["edge"]                                      # where a tap starts and ends is not sharp
+        e = np.diff(np.r_[0, (y == 1).astype(np.int8), 0])
+        for i0, i1 in zip(np.flatnonzero(e == 1), np.flatnonzero(e == -1) - 1):
+            unk[window(t, t[i0] - before, t[i0] - 1e-6)] = True
+            unk[window(t, t[i1] + 1e-6, t[i1] + after)] = True
     y[unk & (y == 0)] = -1
     if o["release"] == "block" and pos_kind == "tap":                 # research: only each release jolt's own top is
         for j in np.flatnonzero(role == "release"):                    # "not a tap" (the rest of the press unknown)
@@ -452,7 +477,7 @@ def label(s, folder, name, opts=None, guard=True):
     q.update(delay=delay, jitter=jitter, period=period, beats=int(len(bt)), beat_lag=lag, beat_spread=spread,
              **{f"n_{r}": int(roles.get(r, 0)) for r in ("contact", "weak", "second", "recovered", "release", "inpress", "other")},
              no_jolt=int(sum(1 for i in range(len(down)) if contact[i] < 0 and not no_edge[i])),
-             taps=taps, tap_rows=int(y.sum()))
+             taps=taps, tap_rows=int((y == 1).sum()), nojolt_left_out=n_nojolt, sig_left_out=n_sig)
     q["agreement"] = q["n_contact"] / max(1, q["presses"] - int(no_edge.sum()))
     q["expected"] = len(bt) * (2 if rk["double"] else 1) if len(bt) > 2 else np.nan
     q["tier"] = tier(q, folder)

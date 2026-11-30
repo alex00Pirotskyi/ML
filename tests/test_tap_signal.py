@@ -96,6 +96,33 @@ def test_recording_without_jolts_is_left_out():
     assert q["tier"] == "broken" and (y == -1).all()
 
 
+def test_golden_teaches_no_real_tap_as_not_a_tap():
+    """golden (TAP_GOLDEN_RECIPE.md): a weak press is a tap; a press with no jolt, and a jolt with the muscle burst
+    under no press, are left out; so are the rows just around each taught block. legacy teaches them all 0."""
+    tt = np.arange(1000.0, 8001.0, 1000.0)
+    presses = [(x - 20, x + 110) for x in tt]
+    s = recording([(x, 5000.0) for x in tt if x != 6000.0] + [(4400.0, 5000.0)], presses)   # 6000: a press, no jolt
+    s["emg"][np.abs(s["t"] - 4400.0) <= 50, 0, :] += 4000.0      # 4400: a jolt under no press, EMG ch1 +4 dB
+    s["acc"][np.abs(s["t"] - 3000.0) < 80, :, 3:5] = 3.0          # 3000: its jolt fails the contact gate (weak)
+    t = s["t"]; name = "p_MidTap_Horizontal_Default_60bpm_x.csv.gz"
+    yl, Jl, ql = TS.label(s, "TAP", name, "legacy")
+    yg, Jg, qg = TS.label(s, "TAP", name, "golden")
+    win = lambda a, b: (t >= a) & (t <= b)
+    assert set(np.unique(yl)) <= {0, 1} and ql["n_weak"] == 1 and ql["no_jolt"] == 1
+    assert (yl[win(2900, 3150)] == 0).all() and (yg[win(2980, 3060)] == 1).any()           # weak press: a tap
+    assert (yl[win(5880, 6260)] == 0).all() and (yg[win(5984 - 100, 6104 + 150)] == -1).all()   # no jolt: out
+    assert yg[win(5984 - 108, 5984 - 101)].max() == 0 and yg[win(6104 + 151, 6104 + 158)].max() == 0  # (pointer rows)
+    assert (yl[win(4300, 4550)] == 0).all() and (yg[win(4400 - 100, 4400 + 150)] == -1).all()   # burst, no press
+    assert qg["nojolt_left_out"] == 1 and qg["sig_left_out"] == 1
+    for x in (1000.0, 2000.0, 7000.0):                             # around a taught block: 60 ms before, 120 after
+        blk = np.flatnonzero((yg == 1) & win(x - 60, x + 100)); a, b = t[blk[0]], t[blk[-1]]
+        assert (yg[(t >= a - 60) & (t < a)] == -1).all() and (yg[(t > b) & (t <= b + 120)] == -1).all()
+        assert (yg[(t > b + 128) & (t <= b + 400)] == 0).all() and (yg[(t >= a - 300) & (t < a - 68)] == 0).all()
+    assert ((yl == 1) <= (yg == 1)).all()                          # every legacy tap row is a golden tap row
+    yn, _, qn = TS.label(s, "FINGER", "p_Fist&Stretch_Horizontal_Default_60bpm_x.csv.gz", "golden")
+    assert (yn == 0).all() and qn["tier"] == "negative"
+
+
 def test_signal_conditions_are_per_axis():
     """the gate reads one axis' own zones: a jolt whose zones 3-4 are missing (movement) is not a crisp contact"""
     tt = np.arange(1000.0, 8001.0, 1000.0)

@@ -24,10 +24,11 @@ Measured without any label (the pointer is the reference):
             fist, tap on hand, wrist, arm, band, nothing)
 
 Choice (written to backtest_choice.json, read by export_tap_bundle.py):
-  1. per model, FIRE in 0.60..0.95 (0.05 steps) maximizing  U = taps (%) - LAMBDA x false events per minute, the
-     false rate being the mean over the movement kinds (fist, finger, tap on hand, wrist, arm, band, nothing), fist,
-     finger and tap on hand counting twice (the top priority; tap on hand is the same jolt as a tap without the
-     muscle burst, research/gesture/TAP_ON_HAND.md), so a kind counts the same however long it was recorded.
+  1. per model, FIRE in 0.60..1.00 (0.05 steps; 1.00 fires from p >= 0.975) maximizing  U = taps (%) - LAMBDA x
+     false events per minute, the false rate being the mean over the movement kinds (fist, finger, tap on hand,
+     wrist, arm, band, nothing), fist, finger and tap on hand counting twice (the top priority; tap on hand is the
+     same jolt as a tap without the muscle burst, research/gesture/TAP_ON_HAND.md), so a kind counts the same
+     however long it was recorded.
      LAMBDA = 2 points of taps per false event per minute (BACKTEST_LAMBDA), a little stricter than the trades the
      device settings were chosen with (0.90 over 0.85: ~1.5; 0.95 not taken at ~1.9, research/gesture/TAP_GESTURES.md).
      Then the one-standard-error rule: the highest FIRE whose U is within BACKTEST_SE (1) standard errors of the best
@@ -69,7 +70,8 @@ BUDGET = float(os.environ.get("BACKTEST_BUDGET", "1.0"))  # per minute: mean ove
 if RULE not in ("u", "budget"):
     raise SystemExit(f"BACKTEST_RULE={RULE!r}: u or budget")
 FIRE_MIN = float(os.environ.get("BACKTEST_FIRE_MIN", "0.25" if RULE == "budget" else "0.60"))
-FIRES = tuple(range(max(2, int(round(FIRE_MIN * 20))), 20))      # Q20: FIRE_MIN .. 0.95
+FIRES = tuple(range(max(2, int(round(FIRE_MIN * 20))), 21))      # Q20: FIRE_MIN .. 1.00 (q 20: p >= 0.975; models
+                                       # trained on the golden labels score taps higher, research/gesture/TAP_GOLDEN_RECIPE.md)
 SECOND_BELOW_FIRE = 3                  # SECOND = FIRE - 0.15 (TAP_GESTURES.md: 0.90 / 0.75)
 DIP, MIN_GAP_MS, WINDOW_MS, LOCKOUT_MS = 4, 150.0, 400.0, 300.0
 CONFIRM_MS = float(os.environ.get("BACKTEST_CONFIRM_MS", "13"))   # TG_CONFIRM_MS: the score holds the threshold this
@@ -445,7 +447,7 @@ def report(res, win, n_files, fold):
           f"movement kinds (fist, finger and tap on hand count twice); U with band changes = the mean of U over clean, "
           f"placement, "
           f"hum (mean of the zones) and rotation. "
-          + (f"Rule `budget`: FIRE per model ({FIRES[0] / 20:.2f}..0.95) is the lowest whose false taps with band "
+          + (f"Rule `budget`: FIRE per model ({FIRES[0] / 20:.2f}..{FIRES[-1] / 20:.2f}) is the lowest whose false taps with band "
              f"changes (the mean over clean, placement, hum and rotation; per minute, the mean over the movement kinds, "
              f"fist, finger and tap on hand twice) + {SE_RULE:g} standard error stay under {BUDGET:g} per minute. Model: the most "
              f"taps with band changes there; the models within {SE_RULE:g} standard error of it (*) are as good, "

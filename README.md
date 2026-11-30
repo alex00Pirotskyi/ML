@@ -72,7 +72,11 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
 
 1. **Folds** are recording files, stratified by gesture (`fold_split.py` -> `DATA/fold_roadmap_files.json`); never a
    person split or fold. Fold 0 is held out from everything below.
-2. **Labels** once per recording: signal labels with a repaired pointer (`claude_labeling/tap_signal.py`).
+2. **Labels** once per recording: signal labels with a repaired pointer (`claude_labeling/tap_signal.py`, preset
+   `golden`): the top of every tap's contact jolt is a tap, and no real tap is taught as "not a tap" (a press whose
+   jolt is weak is a tap; a press with no jolt, a jolt with the tap signature under no press and the rows just around
+   each tap are left out). The final recipe of 2026-11-30, every setting tested on held-out recordings:
+   [research/gesture/TAP_GOLDEN_RECIPE.md](research/gesture/TAP_GOLDEN_RECIPE.md). `LABELS=legacy`: the labels before.
 3. **Inputs** (`build_tap_f1_dataset.py` -> `DATA/DATA_TAP_F1/`): WL, WL_head and WL_tail removed (`WL=0`: none of
    the 9 fields `p_core->wl` / `wl_head` / `wl_tail` on the 3 channels, nor their ratios; the bundle refuses a model
    that reads one; Lean-lite, relative to its own recent WL, stays, `LITE=0` drops it too); candidates are the raw
@@ -81,10 +85,11 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
    skin contact / power-grid hum / rotation change (`AUG=1`, `tap_f1_augment.py`); TAP / SWIPE recordings train on
    every 2nd row (the legacy model's data mix). Every row gets a training weight (the CSV's `weight` column): tap on
    hand x3 (`HANDW=3`: the jolt of a tap without the muscle burst, the worst false taps) and fist x3 (`FISTW=3`: the
-   muscle burst without the jolt, the counterweight; [research/gesture/TAP_ON_HAND.md](research/gesture/TAP_ON_HAND.md)),
-   the not-a-tap rows of TAP / SWIPE from 200 ms before to 300 ms after a tap top x0.5 (`NEGW=0.5 NEGROWS=edge`;
-   `NEGROWS=all`: every not-a-tap row of TAP / SWIPE; research/gesture/TAP_NEG_WEIGHT.md), every other row x1
-   (`FINGERW=1` for the other FINGER recordings; `HANDW=1 FISTW=1 NEGW=1`: as before).
+   muscle burst without the jolt, the counterweight; [research/gesture/TAP_ON_HAND.md](research/gesture/TAP_ON_HAND.md);
+   still +2 points of taps with the golden labels), every other row x1 (`FINGERW=1` for the other FINGER recordings;
+   `NEGW=0.5 NEGROWS=edge`: the not-a-tap rows of TAP / SWIPE from 200 ms before to 300 ms after a tap top x0.5, the
+   default with the legacy labels, research/gesture/TAP_NEG_WEIGHT.md; the golden labels leave those rows out, so
+   it is off: `NEGW=1`).
 4. **Feature elimination** (`select_tap_f1_features.py`) keeps the useful, non-redundant inputs on the training folds.
 5. **Trainer** (`train_tap_f1.py`, the legacy F1 trainer unchanged but for its paths, one line that drops unknown
    rows and the rows' weights in every fit): Optuna LightGBM + XGBoost, F1 at 0.85 (unweighted) + model size, 96 KB
@@ -106,10 +111,10 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
    click with the back test (which scores what this code does: nearest-0.05 Q20, 1.1 s warm-up, HID clicks;
    `BACKTEST_MODE=deferred` for TAP / DOUBLE_TAP exclusive).
 
-Settings: `LABELS=legacy|v10rescue|v10`, `FEATURES=rfe|newacc|leg|new|lite`, `EMG=within|robust|all`, `AUG=1|0`,
-`LITE=1`, `RFE_ROWS=400000`, `TAPROWS=0.5`, `WL=0`, `HANDW=3`, `FISTW=3`, `FINGERW=1`, `NEGW=0.5`, `CONFIRM=13`, `NEGROWS=edge|all`, `TRIALS=100`; back test `BACKTEST_LAMBDA=2` (points of taps per
+Settings: `LABELS=golden|legacy|v10rescue|v10`, `FEATURES=rfe|newacc|leg|new|lite`, `EMG=within|robust|all`, `AUG=1|0`,
+`LITE=1`, `RFE_ROWS=400000`, `TAPROWS=0.5`, `WL=0`, `HANDW=3`, `FISTW=3`, `FINGERW=1`, `NEGW=1`, `CONFIRM=13`, `NEGROWS=edge|all`, `TRIALS=100`; back test `BACKTEST_LAMBDA=2` (points of taps per
 false tap per minute), `BACKTEST_SE=1` (0: the best U as is), `BACKTEST_PREFER=XGBoost` (empty: no type first),
-`BACKTEST_STRESS_TOP=all`, `BACKTEST_MODE=hid` (`deferred`: TAP / DOUBLE_TAP exclusive); `OBJECTIVE=f1|brier|logloss` (Optuna's first objective), `RULE=u|budget` and `BUDGET=1` (the back test: the best U, or the most taps under BUDGET false taps per minute, FIRE 0.25-0.95; research/gesture/TAP_BRIER_BUDGET.md). The 2026-11-27 setup: `make train EMG=all
+`BACKTEST_STRESS_TOP=all`, `BACKTEST_MODE=hid` (`deferred`: TAP / DOUBLE_TAP exclusive); `OBJECTIVE=f1|brier|logloss` (Optuna's first objective), `RULE=u|budget` and `BUDGET=1` (the back test: the best U, or the most taps under BUDGET false taps per minute, FIRE 0.25-1.00; research/gesture/TAP_BRIER_BUDGET.md). The 2026-11-27 setup: `make train EMG=all
 AUG=0`. Evidence: [research/gesture/TAP_F1_LEGACY.md](research/gesture/TAP_F1_LEGACY.md),
 [research/gesture/EMG_PSD_ROBUST_FEATURES.md](research/gesture/EMG_PSD_ROBUST_FEATURES.md). The previous
 pipeline is `make train-unified` ([research/gesture/PIPELINE.md](research/gesture/PIPELINE.md)).

@@ -1,5 +1,9 @@
 # Tap on hand: the jolt of a tap without the muscle (2026-11-29)
 
+> **2026-11-30:** tested again with the `golden` labels and the 13 ms tap rule: tap on hand + fist ×3 still pays
+> (+2.1 points of taps at 2 false taps per minute, tap on hand −2.7 per minute where the back test picks), so it
+> stays. The edge weight `NEGW=0.5` is off now. [TAP_GOLDEN_RECIPE.md](TAP_GOLDEN_RECIPE.md).
+
 **Question.** On the device, tap on hand (the band hand taps the other hand) is the movement that still fires taps.
 Why, and what fixes it?
 
