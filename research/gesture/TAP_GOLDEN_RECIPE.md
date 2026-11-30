@@ -13,7 +13,7 @@ itself. Results are read at the same false-tap rate, so a recipe cannot win just
 
 | Setting | Before (11-29) | Now | Why (held-out recordings, same false-tap rate) |
 |---|---|---|---|
-| `LABELS` | `legacy` | **`golden`** | No real tap is taught as "not a tap" any more. With weights 1: +6.6 points of taps at 2 false taps/min (7 of 8 settings better) |
+| `LABELS` | `legacy` | **`golden`** | No real tap is taught as "not a tap" any more. With weights 1, fold 0: +6.6 points of taps at 2 false taps/min (7 of 8 settings better) |
 | `HANDW` / `FISTW` | 3 / 3 | 3 / 3 (kept) | Still needed with the new labels: +2.1 points of taps; tap on hand −2.7/min at the back test's pick (fold 1: −3.0) |
 | `NEGW` | 0.5 (edge) | **1** | No gain on top of the new labels (−0.2 points, 4 better / 4 worse): the labels now do its job |
 | `FINGERW` | 1 | 1 (kept) | 2: finger false taps −0.4/min, but fist +0.3/min and taps −0.2 |
@@ -21,26 +21,25 @@ itself. Results are read at the same false-tap rate, so a recipe cannot win just
 | Back test FIRE | 0.60–0.95 | **0.60–1.00** | Models trained on the new labels give taps higher scores |
 | 2nd tap threshold, gap | FIRE − 0.15, 150 ms | kept | Every change lost double taps (below) |
 
-**Before vs after.** Today's `make train` against the final recipe. Same 8 trainer settings, retrained on the same
-recordings. Mean of the settings; in brackets, how many settings got better / worse:
+**Before vs after.** Today's `make train` against the final recipe, on each of the 5 folds held out in turn (2,883
+recordings; folds by file, never by person). The same 8 trainer settings, retrained for each fold on the other
+folds' recordings. Mean of the 40 runs; in brackets, how many runs got better / worse:
 
 | | Before | After | Change |
 |---|---|---|---|
-| Taps at 1 false tap/min | 63.8% | 68.4% | **+4.6** (8 / 0) |
-| Taps at 2 false taps/min | 71.8% | 75.9% | **+4.1** (8 / 0) |
-| Back test's own pick (rule `u`): score U | 70.1 | 74.5 | **+4.4** (8 / 0) |
-| ... its taps | 75.6% | 80.3% | +4.7 (8 / 0) |
-| ... its false taps/min (weighted) | 2.7 | 2.9 | +0.2 |
+| Taps at 1 false tap/min | 62.8% | 66.3% | **+3.4** (36 / 4) |
+| Taps at 2 false taps/min | 72.3% | 75.1% | **+2.8** (38 / 2) |
+| Back test's own pick (rule `u`): score U | 71.0 | 74.5 | **+3.4** (38 / 2) |
+| ... its taps | 77.1% | 80.7% | +3.6 |
+| ... its false taps/min (weighted) | 3.03 | 3.13 | +0.1 |
 
-The class weight was set to the balance of `make train`'s rows (×0.23 of what the trainer tuned). Read with the
-class weight as tuned (×1), the gain is smaller but on the same side: +2.8 points at 2 false taps/min (8 / 0), +6.2
-at 1/min (6 / 0, two settings do not get down to 1/min), U +1.7 at the back test's pick (8 / 0).
+Better on all 5 folds. Folds 1–4 were not used to choose anything: on them the gain is +2.5 points at 2 false
+taps/min and +3.1 at 1/min (section 5). The class weight was set to the balance of `make train`'s rows (×0.23 of
+what the trainer tuned). With the class weight as tuned (×1), the gain is smaller but on the same side: +1.8 points
+at 2 false taps/min (29 / 11), U +1.5 at the back test's pick (36 / 4).
 
-Per tap kind, at 2 false taps/min: soft +6.5, slow pinch +4.5, 240 bpm +3.9, normal +3.6, double taps +3.5 points.
-
-Fold 0 is where the variants were chosen, which flatters them a little. On fold 1, held out in a second run and used
-for nothing else, the gain is smaller but on the same side: +1.4 points of taps at 1 and at 2 false taps/min (6 and
-7 of 8 settings better), U +2.1 at the back test's pick (section 5).
+At 2 false taps/min, by kind: soft taps +4.2, slow pinch +3.8, 240 bpm +2.8, double taps +2.5 points; tap on hand
+−0.3, fist 0.0, finger +0.4 false taps/min.
 
 ## 1. Labels: real taps were taught as "not a tap"
 
@@ -137,44 +136,77 @@ best taps − 2 × false taps/min, one standard error to the cautious side) stay
 
 ## 4. What to watch on the device
 
-- **Finger and fist false taps:** at the same overall false-tap rate, finger +0.6 per minute on fold 0 and fist +0.7
-  to +0.9 on fold 1; tap on hand goes down (−0.2 to −0.8). The labels now teach weak jolts as taps, and some finger
-  and fist movements make weak jolts. `FINGERW=2` lowers finger by 0.4/min but raises fist and band by 0.3/min each.
-- **A single tap that clicks twice:** 0.6% → 0.9% of single taps (×0.23), 1.2% → 1.5% (×1). The 2nd click comes
-  at the release of the press. If you see double clicks, a 180 ms minimum gap (`TG_MIN_GAP_MS 180u` in
-  `tap_gestures.h`) removes about a quarter of them; with the `golden` models it cost 0.3 points of double taps.
-- **Clicks while tapping that no press explains:** +0.7 to +0.9 per minute. Some may be real taps the pointer
-  missed: 1.8 of them per minute sit on a jolt with the tap signature (contact + muscle burst) and no press.
+- **Where the back test picks:** at the class weight `make train`'s objective chooses, rule `u` takes part of the
+  gain as false taps: 3.4 → 3.8 false taps/min (weighted), for +2.7 points of taps (section 5). Compare the server's
+  chosen line with today's model before you flash; `RULE=budget` holds the false-tap rate instead.
+- **Finger false taps:** +0.4 per minute at the same overall false-tap rate (mean of the 5 folds; 0.0 to +0.6 per
+  fold). Fist is unchanged on average (−0.4 to +0.9 per fold), tap on hand goes down (−0.3). The labels now teach weak
+  jolts as taps, and some finger movements make weak jolts. `FINGERW=2` lowers finger by 0.4/min but raises fist and
+  band by 0.3/min each.
+- **A single tap that clicks twice:** 0.74% → 0.86% of single taps at 2 false taps/min (5 folds); 1.1% → 1.3% where
+  the back test picks. The 2nd click comes at the release of the press. If you see double clicks, a 180 ms minimum
+  gap (`TG_MIN_GAP_MS 180u` in `tap_gestures.h`) removes about a quarter of them; with the `golden` models it cost
+  0.3 points of double taps.
+- **Clicks while tapping that no press explains:** +0.5 per minute. Some may be real taps the pointer missed: on
+  fold 0, 1.8 of them per minute sit on a jolt with the tap signature (contact + muscle burst) and no press.
 
-## 5. Cross-check on fold 1
+## 5. Cross-checks: five folds, the class weight, the score steps
 
-The variants above were chosen on fold 0. To see how much of the gain holds, the two recipes ran again with fold 1
-held out: trained on half of the recordings of folds 0, 2, 3 and 4, measured on all 574 recordings of fold 1. Points
-of taps (final recipe − today's `make train`), settings better / worse:
+The variants above were chosen on fold 0, which flatters fold 0. So the two recipes ran again with each other fold
+held out: trained on half of the recordings of the other four folds, measured on all ~575 recordings of the held-out
+fold. Folds 1–4 were not used to choose anything. Points of taps (final recipe − the 11-29 recipe) at the same
+false-tap rate, and U at the back test's own pick; settings better / worse:
 
-| Held out, class weight | 2 false taps/min | 1 false tap/min | Back test's pick: U |
-|---|---|---|---|
-| fold 0, ×0.23 | +4.1 (8 / 0) | +4.6 (8 / 0) | +4.4 (8 / 0) |
-| fold 0, ×1 | +2.8 (8 / 0) | +6.2 (6 / 0)\* | +1.7 (8 / 0) |
-| fold 1, ×0.23 | +1.4 (7 / 1) | +1.4 (6 / 2) | +2.1 (7 / 1) |
-| fold 1, ×1 | +2.3 (5 / 3) | 0.0 (3 / 1)\* | +0.6 (5 / 3) |
+| Held out | ×0.23: 2 false taps/min | ×0.23: 1 /min | ×0.23: pick, U | ×1: 2 /min | ×1: 1 /min | ×1: pick, U |
+|---|---|---|---|---|---|---|
+| fold 0 | +4.1 (8 / 0) | +4.6 (8 / 0) | +4.4 (8 / 0) | +2.8 (8 / 0) | +6.2 (6 / 0)\* | +1.7 (8 / 0) |
+| fold 1 | +1.4 (7 / 1) | +1.4 (6 / 2) | +2.1 (7 / 1) | +2.3 (5 / 3) | 0.0 (3 / 1)\* | +0.6 (5 / 3) |
+| fold 2 | +4.4 (8 / 0) | +4.9 (8 / 0) | +5.1 (8 / 0) | +2.1 (6 / 2) | +4.4 (5 / 2)\* | +2.3 (8 / 0) |
+| fold 3 | +1.8 (8 / 0) | +2.4 (7 / 1) | +2.5 (7 / 1) | +1.1 (5 / 3) | +2.5 (7 / 1) | +0.9 (7 / 1) |
+| fold 4 | +2.4 (7 / 1) | +3.8 (7 / 1) | +3.1 (8 / 0) | +0.5 (5 / 3) | +2.6 (5 / 3) | +2.0 (8 / 0) |
+| **all 5** | **+2.8 (38 / 2)** | **+3.4 (36 / 4)** | **+3.4 (38 / 2)** | **+1.8 (29 / 11)** | **+3.1 (26 / 7)** | **+1.5 (36 / 4)** |
+| folds 1–4 | +2.5 | +3.1 | +3.2 | +1.5 | +2.4 | +1.5 |
 
 \* only the settings that get down to 1 false tap/min at FIRE 1.00.
 
-No setup is worse. On fold 1 the gain is smaller: with the class weight ×0.23, about a third of fold 0's. Tap on
-hand + fist ×3 on the `golden` labels, on fold 1: tap on hand −3.0 and fist −2.1 false taps/min at the back test's
-pick, U better for 8 of 8 settings.
+Better on every fold at both class weights; never worse on any fold (fold 1, ×1, 1/min: a tie). The honest size is
+the folds 1–4 row: about +1.5 to +3 points of taps at the same false-tap rate, not fold 0's +4. With the class weight
+×0.23, 38 of 40 settings are better at 2 false taps/min.
 
-With the class weight as tuned (×1), the `golden` models give higher scores and the top of the Q20 score gets
-crowded: on fold 1, half of the settings without the tap-on-hand / fist weight cannot get down to 2 false taps/min
-even at FIRE 1.00. With the weights all of them can. In `make train`, Optuna tunes the class weight on the new
-labels, and the back test now goes up to FIRE 1.00.
+What it costs, at 2 false taps/min, mean of the 5 folds (×0.23): finger +0.4 false taps/min (0.0 to +0.6 per fold),
+fist 0.0 (−0.4 to +0.9), tap on hand −0.3 (−0.8 to +0.1); a single tap that clicks twice +0.1 points (−0.0 to +0.3);
+clicks while tapping that no press explains +0.5/min.
+
+Tap on hand + fist ×3 on the `golden` labels, on fold 1: tap on hand −3.0 and fist −2.1 false taps/min at the back
+test's pick, U better for 8 of 8 settings.
+
+**The class weight `make train` will pick.** Optuna tunes the class weight for F1 at 0.85 on held-out training
+folds. Emulated here: each setting refit with its class weight ×0.1 / ×0.23 / ×0.5 / ×1, F1 at 0.85 on training
+fold 1 and fold 4 held out in turn. The objective picks ×0.5 or ×1 for the old recipe (4 settings each) and ×1 for
+the new one (7 of 8): the new labels push the class weight up. Each recipe at its own picked class weight, back test
+on fold 0: +2.1 points of taps at 2 false taps/min (8 / 0), +4.7 at 1/min (6 / 0), U +1.8 at the back test's pick
+(8 / 0). There, rule `u` takes the gain partly as taps and partly as false taps: its pick goes from 3.4 to 3.8 false
+taps/min (finger 2.7 → 4.0).
+
+The gain does not hang on the class weight (fold 0, at 2 false taps/min, new − old at the same class weight): +3.9
+(×0.1), +4.1 (×0.23), +2.9 (×0.5), +2.9 (×1). What the class weight moves is where rule `u` picks: a higher class
+weight picks more taps and more false taps, for both recipes. If the server's pick has more false taps than you
+want, `RULE=budget BUDGET=<false taps/min>` takes the most taps under that rate instead (weighted rate: fist,
+finger and tap on hand ×2).
+
+**The score's 0.05 steps cost nothing.** The same models with a score in 0.01 steps (the back test with FIRE 0.60 to
+1.00 in 0.01 steps): at the back test's pick, U −0.4 to −0.9 (the one-standard-error rule leans further to fewer
+false taps), and new − old the same as with 0.05 steps (+1.8 / +4.5 instead of +1.7 / +4.4). No reason to change
+the device's Q20 score.
 
 ## 6. Limits
 
 - The models are stand-ins: the trainer's 8 XGBoost settings, retrained on half of the training recordings with 40
-  inputs. In `make train`, Optuna also tunes the class weight and the model size on the new labels. Judge the result
-  on the server's `backtest.md` against today's model (88.2% taps, 2.02 false taps/min at FIRE 0.85 held 13 ms).
+  inputs. In `make train`, Optuna tunes every setting on the new labels (the class weight is emulated above; the
+  input selection, the model size and LightGBM are not). Judge the result on the server's `backtest.md` against
+  today's model (88.2% taps, 2.02 false taps/min at FIRE 0.85 held 13 ms).
+- The 8 settings and the 40 inputs were chosen by the trainer on folds 1–4, so folds 1–4 are not fully unseen for
+  them; that touches both recipes the same way.
 - Folds are by file, gesture-balanced, never by person. Fold 0 is the fold `make train` holds out.
 
 ## Reproduce
@@ -187,8 +219,10 @@ $S eval  --labels legacy --weights handfist_edge --spw-scale 0.2256 $W
 $S train --labels presstap_sig_edgeunk2 --weights handfist --spw-scale 0.2256 $W       # the final recipe
 $S eval  --labels presstap_sig_edgeunk2 --weights handfist --spw-scale 0.2256 $W
 $S report --base "legacy:handfist_edge@0.2256" $W
-$S figure $W
 $S cache --test-fold 1 --nw /tmp/nw_fold1         # fold 1 held out: the same steps with --test-fold 1 --nw /tmp/nw_fold1
+$S classweight --labels presstap_sig_edgeunk2 --weights handfist $W   # the class weight make train's objective picks
+$S eval --labels presstap_sig_edgeunk2 --weights handfist --q 100 $W  # a score in 0.01 steps (curves_q100.csv)
+$S figure $W --more-work /tmp/tap_golden_f1 /tmp/tap_golden_f2 /tmp/tap_golden_f3 /tmp/tap_golden_f4
 ```
 
 `presstap_sig_edgeunk2` is the study's name for `golden`. The held-out rows of fold 0 and the 8 settings come from

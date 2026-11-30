@@ -238,11 +238,19 @@ KEYS = ("taps", "normal", "soft", "fast240", "slowpinch", "double_pairs", "singl
         "false_band_pm", "false_nothing_pm", "extra_taprec_pm", "U", "U_se")
 
 
-def evaluate(nw, work, variant, wkind, confirm, spw_scale=1.0):
+def evaluate(nw, work, variant, wkind, confirm, spw_scale=1.0, q=20):
+    """the back test's replay of every model on the held-out rows, FIRE 0.40..1.00. q: the score's steps (20 = the
+    device's Q20; 100: what a score in 0.01 steps would do, FIRE 0.60..1.00, dip / 2nd tap at the same
+    probabilities) -> curves.csv (q 20) or curves_q<q>.csv"""
     import joblib
     import backtest_tap_f1 as BT
     import evaluate_tap_f1 as EV
     BT.CONFIRM_MS = float(confirm)
+    fires = FIRES
+    if q != 20:
+        BT.levels = lambda p: np.clip(np.floor(np.asarray(p, np.float64) * q + 0.5 + 1e-9), 0, q).astype(np.int16)
+        BT.DIP, BT.SECOND_BELOW_FIRE = int(round(4 * q / 20)), int(round(3 * q / 20))
+        fires = tuple(range(int(round(0.60 * q)), q + 1))
     meta = json.loads((nw / "eval_meta.json").read_text()); files = meta["files"]
     z = np.load(nw / "eval.npz"); X, t_all, ptr = z["X"], z["t"], z["ptr"]
     st = np.r_[0, np.cumsum([f["rows"] for f in files])]
@@ -253,12 +261,12 @@ def evaluate(nw, work, variant, wkind, confirm, spw_scale=1.0):
         tot = {}
         for j, f in enumerate(files):
             s = slice(st[j], st[j + 1])
-            BT.add(tot, BT.replay(f["folder"], f["rel"], t_all[s], ptr[s], q_all[s], FIRES))
-        for fire in FIRES:
+            BT.add(tot, BT.replay(f["folder"], f["rel"], t_all[s], ptr[s], q_all[s], fires))
+        for fire in fires:
             m = BT.summarize(tot.get(fire, {}))
-            rows_.append(dict(cfg=mp.stem, labels=variant, weights=wkind, confirm=float(confirm), fire=fire / 20,
+            rows_.append(dict(cfg=mp.stem, labels=variant, weights=wkind, confirm=float(confirm), fire=fire / q,
                               **{k: m[k] for k in KEYS}))
-    out = work / "curves.csv"
+    out = work / ("curves.csv" if q == 20 else f"curves_q{q}.csv")
     d = pd.DataFrame(rows_)
     if out.exists():
         old = pd.read_csv(out)
@@ -266,6 +274,43 @@ def evaluate(nw, work, variant, wkind, confirm, spw_scale=1.0):
         d = pd.concat([old, d], ignore_index=True)
     d.to_csv(out, index=False)
     log(f"eval {variant}_{wkind} hold {confirm} ms: {len(rows_)} rows -> {out}")
+
+
+def classweight(nw, work, variant, wkind, scales=(0.1, 0.2256, 0.5, 1.0), val_folds=(1, 4)):
+    """the class weight make train's Optuna objective would pick for these labels: every setting refit with its
+    class weight x each scale on the training rows of all but one training fold, F1 at 0.85 (train_tap_f1's
+    DEFAULT_THRESHOLD; unweighted, as Optuna) on the rows of that fold -> classweight.csv"""
+    import joblib
+    from sklearn.base import clone
+    from sklearn.metrics import f1_score
+    import tap_metric_study as S
+    z = np.load(work / f"rows_{variant}.npz"); rels = json.loads((work / f"rows_{variant}.json").read_text())
+    X, y = z["X"], z["y"]
+    w = weights_of(wkind, y, z["cid"], z["t"], z["fi"], rels, z["release"] if "release" in z.files else None)
+    fold_of = {f["rel"]: k for k in (0, 1, 2, 3, 4) for f in S.fold_files(k)}
+    fold = np.array([fold_of.get(r, -1) for r in rels])[z["fi"]]
+    out = []
+    for base in sorted((nw / "models").glob("*_w1.joblib")):
+        c = joblib.load(base)
+        for v in val_folds:
+            tr, va = fold != v, fold == v
+            Xtr, Xva = X[tr][:, c["indices"]], X[va][:, c["indices"]]
+            for sc in scales:
+                est = clone(c["model"]); est.set_params(n_jobs=2)
+                est.set_params(scale_pos_weight=float(est.get_params()["scale_pos_weight"]) * sc)
+                est.fit(Xtr, y[tr], sample_weight=None if wkind == "w1" else w[tr])
+                p = est.predict_proba(Xva)[:, 1]
+                out.append(dict(labels=variant, weights=wkind, cfg=base.stem.replace("_w1", ""), val_fold=v, scale=sc,
+                                spw=float(est.get_params()["scale_pos_weight"]), f1=f1_score(y[va], p >= 0.85),
+                                above=float((p >= 0.85).mean()), taprows=float(y[va].mean())))
+        log(f"classweight {variant}_{wkind} {base.stem}: " + ", ".join(
+            f"x{r['scale']:g} F1 {r['f1']:.3f}" for r in out[-len(scales):]))
+    p_ = work / "classweight.csv"
+    d = pd.DataFrame(out)
+    if p_.exists():
+        old = pd.read_csv(p_)
+        d = pd.concat([old[~((old["labels"] == variant) & (old["weights"] == wkind))], d], ignore_index=True)
+    d.to_csv(p_, index=False)
 
 
 # ================================================================================================ report
@@ -329,13 +374,16 @@ def _taps_at(g, xs):
     return np.where((xs >= x.min()) & (xs <= x.max()), np.interp(xs, x, y), np.nan)
 
 
-def figure(work, out=ROOT / "research" / "gesture" / "figures" / "tap_golden_recipe.png", confirm=13.0):
-    """taps against false taps per minute, mean over the 8 settings (paired: only rates every setting of both
-    recipes reaches), make train before / after, at the two class weights"""
+def figure(works, out=ROOT / "research" / "gesture" / "figures" / "tap_golden_recipe.png", confirm=13.0):
+    """taps against false taps per minute, mean over the 8 settings of every held-out fold (works: one study
+    folder per fold; paired: only rates every setting of both recipes reaches), make train before / after, at the
+    two class weights"""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    d = pd.read_csv(work / "curves.csv"); d = d[d.confirm == float(confirm)]
+    d = pd.concat([pd.read_csv(Path(w) / "curves.csv").assign(cfg=lambda x, i=i: f"{i}:" + x["cfg"])
+                   for i, w in enumerate(works)], ignore_index=True)
+    d = d[d.confirm == float(confirm)]
     panels = (("class weight as in make train's mix (x0.23)", "@0.2256"), ("class weight as the trainer tuned it (x1)", ""))
     series = (("legacy", "handfist_edge", "before: legacy labels, weights of 11-29", "#257de0"),
               ("presstap_sig_edgeunk2", "handfist", "after: golden labels, hand / fist x3", "#f47230"))
@@ -347,11 +395,14 @@ def figure(work, out=ROOT / "research" / "gesture" / "figures" / "tap_golden_rec
             g = d[(d["labels"] == lab) & (d["weights"] == w + sfx)]
             curves.append(np.array([_taps_at(gc, xs) for _, gc in g.groupby("cfg")]))
         ok = np.all([~np.isnan(c).any(0) for c in curves], 0)
-        for (lab, w, name, col), c in zip(series, curves):
+        j = np.flatnonzero(ok)[-1]
+        ends = [c.mean(0)[j] for c in curves]
+        gap = 1.8 - abs(ends[1] - ends[0])                                # end labels at least 1.8 points apart
+        lab_y = [ends[0] - max(gap, 0) / 2, ends[1] + max(gap, 0) / 2] if ends[1] >= ends[0] else ends
+        for (lab, w, name, col), c, yl in zip(series, curves, lab_y):
             m = c.mean(0)
             ax.plot(xs[ok], m[ok], color=col, lw=2, solid_capstyle="round")
-            j = np.flatnonzero(ok)[-1]
-            ax.annotate(name.split(":")[0], (xs[j], m[j]), xytext=(6, 0), textcoords="offset points", va="center",
+            ax.annotate(name.split(":")[0], (xs[j], yl), xytext=(6, 0), textcoords="offset points", va="center",
                         fontsize=9, color="#191919")
         gaps = []
         for x0 in (1.0, 2.0):
@@ -371,9 +422,9 @@ def figure(work, out=ROOT / "research" / "gesture" / "figures" / "tap_golden_rec
     axes[0].set_ylabel("taps found (% of pointer presses)", fontsize=9, color="#666666")
     handles = [plt.Line2D([], [], color=c, lw=2) for *_, c in series]
     fig.legend(handles, [n for _, _, n, _ in series], loc="upper center", ncol=2, frameon=False, fontsize=9)
-    fig.text(0.01, 0.005, "Held-out fold 0 (584 recordings), tap rule held 13 ms; mean of the trainer's 8 XGBoost settings, "
-             "each retrained on half of the training recordings; the bars: the gap at the same false-tap rate.",
-             fontsize=7.5, color="#666666")
+    fig.text(0.01, 0.005, f"{len(works)} held-out fold(s), each in turn, tap rule held 13 ms; mean of the trainer's 8 "
+             "XGBoost settings, each retrained on half of the other folds' recordings; the bars: the gap at the same "
+             "false-tap rate.", fontsize=7.5, color="#666666")
     fig.tight_layout(rect=(0, 0.03, 1, 0.93))
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=150); plt.close(fig)
@@ -382,11 +433,14 @@ def figure(work, out=ROOT / "research" / "gesture" / "figures" / "tap_golden_rec
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=("rows", "train", "eval", "report", "cache", "figure"))
+    ap.add_argument("step", choices=("rows", "train", "eval", "report", "cache", "figure", "classweight"))
     ap.add_argument("--labels", choices=LABELS, default="legacy")
     ap.add_argument("--weights", choices=WEIGHTS, default="w1")
     ap.add_argument("--confirm", type=float, default=13.0)
     ap.add_argument("--spw-scale", type=float, default=1.0, help="train / eval: the settings' class weight x this")
+    ap.add_argument("--q", type=int, default=20, help="eval: score steps (20: the device's Q20; 100: 0.01 steps)")
+    ap.add_argument("--more-work", type=Path, nargs="*", default=[],
+                    help="figure: the study folders of the other held-out folds (their curves.csv)")
     ap.add_argument("--base", default="legacy:w1")
     ap.add_argument("--nw", type=Path, default=Path("/tmp/work/negweight_full"))
     ap.add_argument("--work", type=Path, default=Path("/tmp/tap_golden_study"))
@@ -398,13 +452,15 @@ def main(argv=None):
     if a.step == "cache":
         cache(a.nw, a.test_fold, a.names_from)
     elif a.step == "figure":
-        figure(a.work, confirm=a.confirm)
+        figure([a.work] + list(a.more_work), confirm=a.confirm)
     elif a.step == "rows":
         rows(a.nw, a.work, a.labels, a.test_fold)
     elif a.step == "train":
         train(a.nw, a.work, a.labels, a.weights, a.spw_scale)
     elif a.step == "eval":
-        evaluate(a.nw, a.work, a.labels, a.weights, a.confirm, a.spw_scale)
+        evaluate(a.nw, a.work, a.labels, a.weights, a.confirm, a.spw_scale, a.q)
+    elif a.step == "classweight":
+        classweight(a.nw, a.work, a.labels, a.weights)
     else:
         report(a.work, a.base, a.confirm)
     return 0
