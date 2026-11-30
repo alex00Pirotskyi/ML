@@ -24,8 +24,8 @@ Measured without any label (the pointer is the reference):
             fist, tap on hand, wrist, arm, band, nothing)
 
 Choice (written to backtest_choice.json, read by export_tap_bundle.py):
-  1. per model, FIRE in 0.60..1.00 (0.05 steps; 1.00 fires from p >= 0.975) maximizing  U = taps (%) - LAMBDA x
-     false events per minute, the false rate being the mean over the movement kinds (fist, finger, tap on hand,
+  1. per model, FIRE in 0.60..0.95 (0.05 steps; BACKTEST_FIRE_MAX=1.00: up to p >= 0.975) maximizing
+     U = taps (%) - LAMBDA x false events per minute, the false rate being the mean over the movement kinds (fist, finger, tap on hand,
      wrist, arm, band, nothing), fist, finger and tap on hand counting twice (the top priority; tap on hand is the
      same jolt as a tap without the muscle burst, research/gesture/TAP_ON_HAND.md), so a kind counts the same
      however long it was recorded.
@@ -70,8 +70,9 @@ BUDGET = float(os.environ.get("BACKTEST_BUDGET", "1.0"))  # per minute: mean ove
 if RULE not in ("u", "budget"):
     raise SystemExit(f"BACKTEST_RULE={RULE!r}: u or budget")
 FIRE_MIN = float(os.environ.get("BACKTEST_FIRE_MIN", "0.25" if RULE == "budget" else "0.60"))
-FIRES = tuple(range(max(2, int(round(FIRE_MIN * 20))), 21))      # Q20: FIRE_MIN .. 1.00 (q 20: p >= 0.975; models
-                                       # trained on the golden labels score taps higher, research/gesture/TAP_GOLDEN_RECIPE.md)
+FIRE_MAX = float(os.environ.get("BACKTEST_FIRE_MAX", "0.95"))  # 1.00: q 20, p >= 0.975 (models trained on the golden
+                                       # labels score taps higher, research/gesture/TAP_GOLDEN_RECIPE.md)
+FIRES = tuple(range(max(2, int(round(FIRE_MIN * 20))), min(20, int(round(FIRE_MAX * 20))) + 1))   # Q20 FIRE_MIN..FIRE_MAX
 SECOND_BELOW_FIRE = 3                  # SECOND = FIRE - 0.15 (TAP_GESTURES.md: 0.90 / 0.75)
 DIP, MIN_GAP_MS, WINDOW_MS, LOCKOUT_MS = 4, 150.0, 400.0, 300.0
 CONFIRM_MS = float(os.environ.get("BACKTEST_CONFIRM_MS", "13"))   # TG_CONFIRM_MS: the score holds the threshold this

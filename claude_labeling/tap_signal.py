@@ -253,7 +253,8 @@ POS_FOLDERS = {"TAP", "SWIPE"}
 #           jolt with the tap signature (contact gate + EMG ch1 >= 2 dB) under no press, are left out (-100..+150 ms);
 #           the rows just around each taught block (60 ms before it, 120 ms after it) are left out. Measured on held-out
 #           recordings at the same false-tap rate: +6.6 points of taps against legacy (weights 1, fold 0); the final
-#           recipe against the 11-29 one: +1.4 to +4.6 (folds 0 and 1).
+#           recipe against the 11-29 one: +1.5 to +3 (5 folds). On the device (2026-11-30) its model was too strict:
+#           make train's default is legacy again.
 PRESETS = dict(
     hybrid=dict(weak="unknown", lp_start="unknown", recover=True, second=True, rise="unknown", context="unknown",
                 release="zero"),

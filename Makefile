@@ -21,15 +21,14 @@
 #                   and LABELS; copies of other recordings left out (export_tap_labels.py ->
 #                   TAP_LABELED_<labels>_<date>.zip; ZIP=out.zip to name it)
 #
-# Settings (the final recipe of 2026-11-30, every default measured on held-out recordings:
-# research/gesture/TAP_GOLDEN_RECIPE.md):
-#   LABELS=golden      signal labels: the top of every tap is 1; pointer repaired (late / early pointer, bounces, the
-#                      2nd tap of a double, taps the pointer missed); broken recordings left out; no real tap taught
-#                      as "not a tap": a press whose jolt is weak is a tap, a press with no jolt and a jolt with the tap
-#                      signature (jolt + muscle burst) under no press are left out (-1), and so are the rows just
-#                      around each tap (60 ms before, 120 ms after). With the weights below: +1.4 to +4.6 points of
-#                      taps over the 11-29 recipe at the same false-tap rate, on two held-out folds
-#   LABELS=legacy      the labels before 2026-11-30: every row but the taps 0 (weak presses too)
+# Settings (the 2026-11-29 recipe, the one that works on the device):
+#   LABELS=legacy      signal labels: the top of every tap is 1, every other row 0; pointer repaired (late / early
+#                      pointer, bounces, the 2nd tap of a double, taps the pointer missed); broken recordings left out
+#   LABELS=golden      no real tap taught as "not a tap": weak presses are taps, presses with no jolt, jolts with the
+#                      tap signature under no press and the rows just around each tap left out (-1). Better on every
+#                      held-out fold of the recordings (+1.5 to +3 points of taps at the same false-tap rate), but too
+#                      strict on the device on 2026-11-30 (research/gesture/TAP_GOLDEN_RECIPE.md). To try it:
+#                      make train LABELS=golden NEGW=1
 #   LABELS=v10rescue   your old labeller, unchanged, on the repaired pointer
 #   LABELS=v10         your old labeller exactly
 #   FEATURES=rfe       the inputs the feature elimination keeps (default): candidates are the raw ACC fields, every
@@ -58,18 +57,19 @@
 #                      counterweight (HANDW alone trades fist false taps for tap-on-hand ones). FISTW=1: none
 #   FINGERW=1          training weight of the rows of the other FINGER recordings (2: finger false taps down, fist
 #                      and tap on hand up, no net gain)
-#   NEGW=1             training weight of the not-a-tap rows of TAP / SWIPE recordings ...
+#   NEGW=0.5           training weight of the not-a-tap rows of TAP / SWIPE recordings ...
 #   NEGROWS=edge       ... only those from 200 ms before to 300 ms after a labelled tap top (the rise and the tail;
-#                      the rows between taps keep 1); NEGROWS=all: every one of them. NEGW=0.5 was the default with
-#                      LABELS=legacy (TAP_NEG_WEIGHT.md); the golden labels leave the rows next to a tap out, which
-#                      does its job (0.5 on top: no gain). The CSVs carry the weight column; the trainer fits with it
+#                      the rows between taps keep 1); NEGROWS=all: every one of them. NEGW=1: as before
+#                      (research/gesture/TAP_NEG_WEIGHT.md; with LABELS=golden use 1: its labels leave those rows out).
+#                      The CSVs carry the weight column; the trainer fits with it
 #   TRIALS=100         Optuna trials per model family
 #   OBJECTIVE=f1       Optuna's first objective (the second is the model size): f1 = F1 at 0.85 (default),
 #                      brier = Brier skill, logloss = log-loss skill of the validation rows (research/gesture/
 #                      TAP_METRICS.md, TAP_BRIER_BUDGET.md)
 #   RULE=u             how the back test picks the model and FIRE: u = the best taps - 2 x false taps per minute
-#                      (default, FIRE 0.60-1.00); budget = the most taps whose false taps + 1 SE stay under BUDGET
-#                      per minute (mean over the movement kinds, fist, finger and tap on hand twice; FIRE 0.25-1.00)
+#                      (default, FIRE 0.60-0.95); budget = the most taps whose false taps + 1 SE stay under BUDGET
+#                      per minute (mean over the movement kinds, fist, finger and tap on hand twice; FIRE 0.25-0.95;
+#                      BACKTEST_FIRE_MAX=1.00 in the environment: up to 1.00)
 #   CONFIRM=13         ms the score must stay >= the threshold before a tap counts (tap_gestures.h TG_CONFIRM_MS):
 #                      13 = 4 model runs in a row at 225 Hz, ~18 ms of signal, never one sample (like the labels);
 #                      the back test picks FIRE for it. 17 = 5 runs (stricter), 0 = one run (the rule before 11-30)
@@ -101,7 +101,7 @@ LOG    := $(LOGDIR)/tap_$(RECIPE)_split$(SPLIT)_$(shell date +%Y%m%d_%H%M%S).log
 PIDFILE := $(LOGDIR)/train.pid
 # a python process running the trainer (anchored, so shells and editors that mention the file do not match)
 TRAIN_RE := ^[^ ]*python[0-9.]* .*(train_unified|train_tap_f1|build_tap_f1_dataset|evaluate_tap_f1|backtest_tap_f1|export_tap_bundle)\.py|^(ba)?sh [^ ]*train_tap_f1\.sh
-LABELS   ?= golden
+LABELS   ?= legacy
 FEATURES ?= rfe
 TAPROWS  ?= 0.5
 WL       ?= 0
@@ -111,7 +111,7 @@ AUG      ?= 1
 HANDW    ?= 3
 FISTW    ?= 3
 FINGERW  ?= 1
-NEGW     ?= 1
+NEGW     ?= 0.5
 NEGROWS  ?= edge
 RFE_ROWS ?= 400000
 TRIALS   ?= 100

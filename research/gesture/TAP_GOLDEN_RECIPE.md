@@ -1,4 +1,11 @@
-# TAP: the final recipe (2026-11-30)
+# TAP: the golden recipe (2026-11-30)
+
+> **Device test, 2026-11-30: too strict.** The model of this recipe (`TAP_testfold0_xgb_rank3_20261130_100734`,
+> FIRE 0.90, held 13 ms) hardly took taps on the device and gave no false taps, although on the recorded held-out
+> fold it found 90.4% of taps (the 11-29 model on the device: 88.2%). It reads the same kind of Lean-lite inputs as
+> the 11-29 model, so a missing Lean-lite update on the device does not explain it. The recordings miss something
+> about live use. Until that is understood, `make train` is back to the 11-29 recipe (`LABELS=legacy NEGW=0.5`,
+> FIRE up to 0.95). To try this one: `make train LABELS=golden NEGW=1` (`BACKTEST_FIRE_MAX=1.00` for FIRE 1.00).
 
 The labels, the training weights, the tap rule and the back test of `make train` were tested again on held-out
 recordings. A choice stays only if it wins there. That includes the choices we liked: one we wanted gone stays, one
@@ -9,7 +16,7 @@ itself. Results are read at the same false-tap rate, so a recipe cannot win just
 
 ![taps against false taps, before and after](figures/tap_golden_recipe.png)
 
-## What changed in `make train`
+## The recipe (opt-in since the device test)
 
 | Setting | Before (11-29) | Now | Why (held-out recordings, same false-tap rate) |
 |---|---|---|---|

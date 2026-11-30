@@ -4,13 +4,11 @@
 Three passes over the recordings the file-level fold roadmap lists as trainable (DATA/fold_roadmap_files.json):
 
   1. labels   every recording is labelled once into _build/labels/ (kept while the labeller and the recording do not
-              change). --labels golden (default): claude_labeling/tap_signal.py, 1 = the top of each tap's contact
-              jolt, 0 = not a tap, -1 = left out; the pointer is repaired (per-recording delay, bounces, the 2nd tap of
-              a double inside one press, taps the pointer missed found on the rhythm); no real tap is taught as "not a
-              tap": a press whose jolt is weak is a tap, a press with no jolt and a jolt with the tap signature under
-              no press are left out, and so are the rows just around each tap (60 ms before, 120 ms after;
-              research/gesture/TAP_GOLDEN_RECIPE.md). A recording whose pointer and signal disagree on most presses is
-              left out. legacy (the labels before 2026-11-30: every row but the taps 0) / v10rescue / v10 / hybrid on
+              change). --labels legacy (default): claude_labeling/tap_signal.py, 1 = the top of each tap's contact
+              jolt, 0 = not a tap; the pointer is repaired (per-recording delay, bounces, the 2nd tap of a double inside
+              one press, taps the pointer missed found on the rhythm). A recording whose pointer and signal disagree on
+              most presses is left out. golden (research/gesture/TAP_GOLDEN_RECIPE.md: no real tap taught as "not a
+              tap"; better on the recordings, too strict on the device on 2026-11-30) / v10rescue / v10 / hybrid on
               request.
   2. inputs   --features rfe (default): select_tap_f1_features.py keeps the useful inputs of ~3,200 candidates (the
               raw ACC fields, every ACC-ACC diff and ratio, EMG PSD only as diffs inside one channel - over time and
@@ -30,10 +28,9 @@ Three passes over the recordings the file-level fold roadmap lists as trainable 
                   without the jolt; without it the model trades fist false taps for the tap-on-hand ones);
                 --finger-weight 1 (default): every row of the other FINGER recordings (2 halves the finger cost of
                   the two above, and their gain);
-                --neg-weight 1 (default; 0.5 --neg-rows edge was the default with the legacy labels): the not-a-tap
-                  rows of TAP / SWIPE recordings from 200 ms before to 300 ms after a labelled tap top (the rise and the
-                  tail; the golden labels leave the rows next to a tap out, which does the same job,
-                  research/gesture/TAP_GOLDEN_RECIPE.md, TAP_NEG_WEIGHT.md); --neg-rows all: every not-a-tap row;
+                --neg-weight 0.5 --neg-rows edge (default): the not-a-tap rows of TAP / SWIPE recordings from 200 ms
+                  before to 300 ms after a labelled tap top (the rise and the tail the narrow labels leave at 0;
+                  research/gesture/TAP_NEG_WEIGHT.md; with --labels golden: 1); --neg-rows all: every not-a-tap row;
                 every other row 1. All 1 trains as before.
               --tap-row-share 0.5 (default): TAP / SWIPE recordings train on every 2nd row only (the others are
               state -1, dropped by the trainer, still scored by the event check): the legacy model's mix, half the rows
@@ -73,7 +70,7 @@ from fold_split import load_roadmap  # noqa: E402
 
 DATA = ROOT / "DATA"
 DEFAULT_OUT = DATA / "DATA_TAP_F1"
-DEFAULT_LABELS = "golden"          # research/gesture/TAP_GOLDEN_RECIPE.md
+DEFAULT_LABELS = "legacy"          # golden: research/gesture/TAP_GOLDEN_RECIPE.md (too strict on the device, 11-30)
 LABELLERS = ("golden", "legacy", "v10rescue", "v10", "hybrid")
 MIN_ROWS = 20                      # a recording with fewer usable rows is not written
 DEFAULT_TAP_ROW_SHARE = 0.5        # share of TAP / SWIPE rows that train (thin_tap_rows): the legacy data mix
@@ -84,7 +81,7 @@ POS_FOLDERS = ("TAP", "SWIPE")
 DEFAULT_HAND_WEIGHT = 3.0          # rows of tap-on-hand recordings (research/gesture/TAP_ON_HAND.md)
 DEFAULT_FIST_WEIGHT = 3.0          # rows of fist recordings (the back test's fist kind), the counterweight
 DEFAULT_FINGER_WEIGHT = 1.0        # rows of the other FINGER recordings (the back test's finger kind)
-DEFAULT_NEG_WEIGHT = 1.0           # not-a-tap rows of TAP / SWIPE recordings (TAP_NEG_WEIGHT.md; 0.5 with legacy) ...
+DEFAULT_NEG_WEIGHT = 0.5           # not-a-tap rows of TAP / SWIPE recordings (TAP_NEG_WEIGHT.md; 1 with golden) ...
 DEFAULT_NEG_ROWS = "edge"          # ... edge: only those around a labelled tap top (EDGE_MS); all: every one
 NEG_ROWS = ("edge", "all")
 EDGE_MS = (200.0, 300.0)           # before / after a labelled tap top

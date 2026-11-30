@@ -295,10 +295,10 @@ def test_builder_writes_labels_inputs_and_passthrough(tmp_path):
     raw = pd.read_csv(src)
     assert len(df) == len(raw) and set(df.state.unique()) <= {0, 1} and (df.state == 1).sum() == r["tap_rows"] > 0
     assert (df.class_id == raw.class_id).all() and (df.timestamp == raw.Timestamp).all()
-    assert set(df.weight.unique()) == {1.0}                       # a TAP recording: every row 1 by default (NEGW=1)
+    assert set(df.weight.unique()) == {0.5, 1.0} and (df.weight[df.state == 1] == 1).all()   # edge0.5 by default
     g_out = tmp_path / "golden" / Path(rel).name
-    g = B.one((rel, str(g_out), "golden", "newacc", 1.0, False))  # the default labels: no tap of legacy lost, the
-    dg = pd.read_csv(g_out)                                        # rows next to every tap left out (-1)
+    g = B.one((rel, str(g_out), "golden", "newacc", 1.0, False))  # golden: no tap of legacy lost, the rows next to
+    dg = pd.read_csv(g_out)                                        # every tap left out (-1)
     assert g["status"] == "written" and set(dg.state.unique()) == {-1, 0, 1}
     assert ((df.state == 1) <= (dg.state == 1)).all() and (dg.state == 1).sum() == g["tap_rows"] >= r["tap_rows"]
     names = F.pool("newacc", raw.columns)
@@ -544,8 +544,7 @@ def test_training_weights_tap_on_hand_and_the_rows_around_a_tap():
     import build_tap_f1_dataset as B
     t = np.arange(0, 2000, 10.0)
     y = np.zeros(len(t), np.int8); y[100:104] = 1; y[150] = -1                    # tap top at 1000..1030 ms
-    assert (B.row_weights(y, t, "TAP", "a_MidTap_Horizontal.csv") == 1).all()    # default NEGW=1 (golden labels)
-    w = B.row_weights(y, t, "TAP", "a_MidTap_Horizontal.csv", neg=0.5)
+    w = B.row_weights(y, t, "TAP", "a_MidTap_Horizontal.csv")                     # default NEGW=0.5, NEGROWS=edge
     edge = (t >= 800) & (t <= 1330) & (y == 0)
     assert (w[edge] == 0.5).all() and (w[~edge] == 1).all()                      # 200 ms before .. 300 ms after
     assert (B.row_weights(y, t, "SWIPE", "a.csv", 3, 0.5, "all")[y == 0] == 0.5).all()

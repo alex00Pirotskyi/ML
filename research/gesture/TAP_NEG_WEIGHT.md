@@ -1,8 +1,8 @@
 # Lower sample weight for the not-a-tap rows of TAP / SWIPE recordings (2026-11-29)
 
-> **2026-11-30: off by default (`NEGW=1`).** The `golden` labels leave the rows just around each tap out of
-> training, which is the job this weight did; on top of them it gains nothing (−0.2 points of taps at 2 false taps
-> per minute, 4 settings better / 4 worse). [TAP_GOLDEN_RECIPE.md](TAP_GOLDEN_RECIPE.md). `NEGW=0.5` still works.
+> **2026-11-30:** with the `golden` labels this weight gains nothing (they leave the rows just around each tap out of
+> training, which is its job): use `NEGW=1` with them. With the default `legacy` labels it stays on (`NEGW=0.5`): the
+> `golden` model was too strict on the device. [TAP_GOLDEN_RECIPE.md](TAP_GOLDEN_RECIPE.md).
 
 **Question.** What happens if the rows of TAP / SWIPE recordings that are not labeled a tap (class_id 1, label 0)
 train with weight 0.5 instead of 1?
