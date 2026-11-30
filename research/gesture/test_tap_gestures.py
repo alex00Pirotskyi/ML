@@ -1,6 +1,7 @@
-"""firmware/tap_gestures.h vs tap_gestures.py: compiles the C (both reporting modes) and checks that the C,
-the Python step-by-step port and the event-driven twin give identical events on synthetic score streams
-(bursts, wobbles, irregular timing, uint32 clock wrap) in all three modes, plus a few hand cases that pin the rule.
+"""firmware/tap_gestures.h vs tap_gestures.py: compiles the C (both reporting modes, TG_CONFIRM_MS 0 / 9 / 13 / 22)
+and checks that the C, the Python step-by-step port and the event-driven twin give identical events on synthetic
+score streams (bursts, wobbles, irregular timing, uint32 clock wrap) in all three modes, plus hand cases that pin
+the rule (the evidence: the score held TG_CONFIRM_MS, never one sample).
 
     python research/gesture/test_tap_gestures.py
 """
@@ -34,16 +35,17 @@ int main(void) {
 
 MODES = {"deferred": TG.FIRMWARE, "immediate": TG.Config(immediate=True),
          "immediate+chain": TG.Config(immediate=True, chain=True)}
+CONFIRMS = (0, 9, 13, 22)                     # TG_CONFIRM_MS built and compared (13: the default)
 
 
 def build(tmp, cfg):
     cc = shutil.which("gcc") or shutil.which("clang") or shutil.which("cc")
     assert cc, "no C compiler"
     src = tmp / "harness.c"; src.write_text(HARNESS)
-    exe = tmp / f"h{int(cfg.immediate)}{int(cfg.chain)}"
+    exe = tmp / f"h{int(cfg.immediate)}{int(cfg.chain)}_{int(cfg.confirm_ms)}"
     subprocess.run([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic", f"-I{HERE / 'firmware'}",
                     f"-DTG_REPORT_TAP_IMMEDIATELY={int(cfg.immediate)}", f"-DTG_CHAIN_TAPS={int(cfg.chain)}",
-                    str(src), "-o", str(exe)], check=True)
+                    f"-DTG_CONFIRM_MS={int(cfg.confirm_ms)}u", str(src), "-o", str(exe)], check=True)
     return exe
 
 
@@ -86,13 +88,31 @@ def hand_cases():
     q, t = stream([(20, 0)] + [x for k in range(5) for x in ((10, 20 if k % 2 == 0 else 16), (40, 0))] + [(200, 0)])
     assert [e for _, e in TG.step_all(q, t.astype(float), TG.Config(immediate=True))] == [T, D, T]
     assert [e for _, e in TG.step_all(q, t.astype(float), TG.Config(immediate=True, chain=True))] == [T, D, D, D, D]
+    # the evidence (TG_CONFIRM_MS 13), a model run every 4.4 ms as on the device (225 Hz)
+    def dev(spec):
+        q = np.concatenate([np.full(n, v, int) for n, v in spec]); return q, 1000 + np.floor(4.444 * np.arange(len(q)))
+    imm = TG.Config(immediate=True, chain=True)
+    for n_hi, taps in ((1, 0), (2, 0), (3, 0), (4, 1), (8, 1)):    # 4 runs in a row (13 ms) is the least evidence
+        q, t = dev([(20, 0), (n_hi, 20), (100, 0)])
+        assert len(TG.step_all(q, t, imm)) == taps, n_hi
+    q, t = dev([(20, 0), (4, 20), (100, 0)])
+    assert TG.step_all(q, t, imm) == [(23, T)]                     # reported on the 4th run, 13 ms after the 1st
+    assert TG.step_all(q, t, TG.Config(immediate=True, chain=True, confirm_ms=0)) == [(20, T)]   # before: the 1st
+    q, t = dev([(20, 0), (3, 20), (1, 15), (3, 20), (100, 0)])     # one run below the threshold breaks the evidence
+    assert TG.step_all(q, t, imm) == []
+    q, t = dev([(20, 0), (6, 20), (40, 0), (3, 16), (100, 0)])     # the 2nd tap needs it as well: 3 runs are not
+    assert [e for _, e in TG.step_all(q, t, imm)] == [T]
+    q, t = dev([(20, 0), (6, 20), (40, 0), (4, 16), (100, 0)])
+    assert [e for _, e in TG.step_all(q, t, imm)] == [T, D]
 
 
 def main():
     hand_cases()
     rng = np.random.default_rng(0)
     with tempfile.TemporaryDirectory() as d:
-        tmp = Path(d); exes = {m: build(tmp, cfg) for m, cfg in MODES.items()}
+        tmp = Path(d)
+        exes = {(m, c): build(tmp, TG.Config(immediate=cfg.immediate, chain=cfg.chain, confirm_ms=c))
+                for m, cfg in MODES.items() for c in CONFIRMS}
         n_ev = 0
         for k in range(200):
             n = int(rng.integers(50, 3000)); t = 5 + np.cumsum(rng.integers(1, 12, n)); q = np.zeros(n, int)
@@ -102,12 +122,14 @@ def main():
             if k % 3 == 0:
                 t = t + 2**32 - 3000                       # uint32 ms clock wraps inside the stream
             tf = t.astype(float)
-            for m, cfg in MODES.items():
+            for (m, c), exe in exes.items():
+                cfg = TG.Config(immediate=MODES[m].immediate, chain=MODES[m].chain, confirm_ms=c)
                 ref = TG.step_all(q, tf, cfg)
-                assert c_events(exes[m], q, t) == ref, f"C vs Python ({m}) case {k}"
-                assert TG.simulate(q, tf, cfg)[1] == ref, f"event-driven twin ({m}) case {k}"
+                assert c_events(exe, q, t) == ref, f"C vs Python ({m}, confirm {c}) case {k}"
+                assert TG.simulate(q, tf, cfg)[1] == ref, f"event-driven twin ({m}, confirm {c}) case {k}"
                 n_ev += len(ref)
-    print(f"TAP_GESTURES_OK hand cases + 200 random streams x {len(MODES)} modes, {n_ev} events identical in C and Python")
+    print(f"TAP_GESTURES_OK hand cases + 200 random streams x {len(MODES)} modes x TG_CONFIRM_MS {CONFIRMS}, "
+          f"{n_ev} events identical in C and Python")
 
 
 if __name__ == "__main__":

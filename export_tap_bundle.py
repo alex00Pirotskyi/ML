@@ -27,6 +27,7 @@ import argparse
 import ctypes
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -137,6 +138,11 @@ def _define(code, name):
     return int(m.group(1)) if m else None
 
 
+def _runs(confirm_ms):
+    """model runs in a row at 225 Hz (one every 4.44 ms) that complete TG_CONFIRM_MS"""
+    return "1 run" if confirm_ms <= 0 else f"{math.ceil(confirm_ms / (1000 / 225) - 1e-9) + 1} runs in a row"
+
+
 def _mode_text(mode):
     return ("model_execution.c's HID clicks (TG_REPORT_TAP_IMMEDIATELY 1, TG_CHAIN_TAPS 1)" if mode == "hid" else
             "deferred mode (TG_REPORT_TAP_IMMEDIATELY 0, TG_CHAIN_TAPS 0)")
@@ -148,9 +154,12 @@ def tap_gestures_h(tpl, choice, facts, tag, model_file, stamp):
     tail, code = tpl[cut:body], tpl[body:]
     old = _define(code, "TG_FIRE_Q20"), _define(code, "TG_SECOND_Q20")
     fire, second, dip = choice["fire_q20"], choice["second_q20"], choice["dip_q20"]
-    code = _set_define(code, "TG_FIRE_Q20", fire, f"{fire / 20:.2f}: tap onset (rising edge), from the back test")
+    code = _set_define(code, "TG_FIRE_Q20", fire, f"{fire / 20:.2f}: tap (held TG_CONFIRM_MS), from the back test")
     code = _set_define(code, "TG_SECOND_Q20", second, f"{second / 20:.2f}: 2nd tap of a double, inside the window, "
                        "after a dip")
+    confirm = int(round(choice.get("confirm_ms", 0)))               # a back test from before 2026-11-30: one run
+    code = _set_define(code, "TG_CONFIRM_MS", confirm, f"evidence: q holds the threshold {confirm} ms "
+                       f"({_runs(confirm)} at 225 Hz), from the back test")
     for name, key in (("TG_DIP_Q20", "dip_q20"), ("TG_MIN_GAP_MS", "min_gap_ms"), ("TG_WINDOW_MS", "window_ms"),
                       ("TG_LOCKOUT_MS", "lockout_ms")):
         if _define(code, name) != int(choice[key]):          # the back test ran with other windows: use them
@@ -179,17 +188,18 @@ def tap_gestures_h(tpl, choice, facts, tag, model_file, stamp):
  * Call tg_update() once per model run with the Q20 TAP score (0..20, {facts['prefix']}_probability_q20()) and a
  * millisecond clock. It returns TG_TAP, TG_DOUBLE_TAP or TG_NONE.
  *
- *   - A tap starts on a rising edge of the score to >= TG_FIRE_Q20 ({fire / 20:.2f}).
- *   - The 2nd tap of a double needs TG_SECOND_Q20 ({second / 20:.2f}), but only inside the double-tap window
- *     (TG_MIN_GAP_MS..TG_WINDOW_MS after the 1st) and only after the score fell below TG_DIP_Q20 ({dip / 20:.2f})
- *     since the 1st tap, so the release of one tap cannot count as a 2nd tap.
- *   - TG_FIRE_Q20 / TG_SECOND_Q20 from the back test (backtest_tap_f1.py, {stamp}) for
+ *   - A tap counts once the score has stayed >= TG_FIRE_Q20 ({fire / 20:.2f}) on every model run for TG_CONFIRM_MS
+ *     ({confirm} ms: {_runs(confirm)} at 225 Hz; evidence like the labels, never one sample).
+ *   - The 2nd tap of a double needs TG_SECOND_Q20 ({second / 20:.2f}), held for TG_CONFIRM_MS too, but only inside the
+ *     double-tap window (TG_MIN_GAP_MS..TG_WINDOW_MS after the 1st) and only after the score fell below
+ *     TG_DIP_Q20 ({dip / 20:.2f}) since the 1st tap, so the release of one tap cannot count as a 2nd tap.
+ *   - TG_FIRE_Q20 / TG_SECOND_Q20 / TG_CONFIRM_MS from the back test (backtest_tap_f1.py, {stamp}) for
  *     {model_file}, held-out fold {choice['fold']}, {choice['recordings']} recordings,
  *     {_mode_text(choice.get('mode', 'deferred'))}:
  *     taps {100 * n['taps']:.1f}%, false {n['false_pm']:.2f}/min (fist {n['false_fist_pm']:.2f}, finger {n['false_finger_pm']:.2f}, tap on hand {_hand(n)},
  *     wrist {n['false_wrist_pm']:.2f}, arm {n['false_arm_pm']:.2f},
  *     band {n['false_band_pm']:.2f}){stress}.{rule}
- *     Before: TG_FIRE_Q20 {old[0]}, TG_SECOND_Q20 {old[1]} (0.90 / 0.75, the 2026-11-26 strict defaults).
+ *     Before: TG_FIRE_Q20 {old[0]}, TG_SECOND_Q20 {old[1]} (0.90 / 0.75, the 2026-11-26 strict defaults), one run.
 """
     return head + tail + code
 
@@ -430,7 +440,7 @@ def parity(so, choice, model, fields, names, pick, log):
     hid = choice.get("mode", "deferred") == "hid"
     cfg = TG.Config(fire=choice["fire_q20"], second=choice["second_q20"], dip=choice["dip_q20"],
                     min_gap_ms=choice["min_gap_ms"], window_ms=choice["window_ms"], lockout_ms=choice["lockout_ms"],
-                    immediate=hid, chain=hid)
+                    immediate=hid, chain=hid, confirm_ms=int(round(choice.get("confirm_ms", 0))))
     same = rows = q_same = n_c = n_py = 0
     differ, nodes_all = [], []
     for p in pick:
@@ -544,8 +554,10 @@ def bundle_md(rep):
           "## Files", "",
           "- `core_type_def.h`: the firmware's core header (t_core, Lean-lite), unchanged. Every field the model reads "
           "is in it, and the model reads no WL, WL_head or WL_tail.",
-          f"- `tap_gestures.h`: the tap rule, unchanged except TG_FIRE_Q20 = {c['fire_q20']} ({c['fire_q20'] / 20:.2f}) "
-          f"and TG_SECOND_Q20 = {c['second_q20']} ({c['second_q20'] / 20:.2f}), set by the back test.",
+          f"- `tap_gestures.h`: the tap rule with TG_FIRE_Q20 = {c['fire_q20']} ({c['fire_q20'] / 20:.2f}), "
+          f"TG_SECOND_Q20 = {c['second_q20']} ({c['second_q20'] / 20:.2f}) and TG_CONFIRM_MS = "
+          f"{int(round(c.get('confirm_ms', 0)))} ({_runs(int(round(c.get('confirm_ms', 0))))} at 225 Hz: a tap needs the "
+          "score held that long, never one sample), set by the back test.",
           f"- `{rep['model_file']}`: the model as the trainer exported it ({f.get('platform')}, {f.get('n_trees')} trees, "
           f"{f.get('n_inputs')} inputs, {f.get('static_bytes')} bytes of model data). Include it in your model file in "
           "place of the TAP_SWIPE model.",

@@ -5,6 +5,42 @@
 `tap_gestures.py` is its host twin. `test_tap_gestures.py` (run in CI) checks that the C and Python give
 identical events in both reporting modes on 200 random streams, including a wrap of the uint32 clock.
 
+## Evidence: a tap needs the score held 13 ms, never one sample (2026-11-30)
+
+**Rule** (`tap_gestures.h` `TG_CONFIRM_MS`, `make train CONFIRM=13`):
+- A tap counts once the score has stayed >= `TG_FIRE_Q20` on every model run for 13 ms: 4 runs in a row at 225 Hz
+  (one run every 4.44 ms), about 18 ms of signal. One run above the threshold, or three, is no tap.
+- The 2nd tap of a double needs `TG_SECOND_Q20` held as long.
+- The dip, the windows and the refractory work as before, on the moments the evidence is complete. The click comes
+  about 13 ms after the score first reached the threshold.
+- `TG_CONFIRM_MS 0` is the one-run rising edge of before, exactly (tested against the old code on random score streams).
+- Like the labels: a tap is a block of rows at the tap's top, so a tap is declared on a block of runs too.
+
+**Why.** False spikes are short. In the movement recordings, 41% of the times the score reached 0.85 it stayed
+there under 9 ms; at real taps 13%. The median stretch above 0.85 lasted 12 ms in movements and 31 ms at taps.
+
+**Held-out replay** (fold 0, 584 recordings; 8 XGBoost stand-ins trained with `make train`'s new weights; HID
+clicks; mean over the models):
+
+| FIRE, rule | Taps | Soft | 240 bpm | Double taps | False taps/min, weighted | Tap on hand | Fist | Finger |
+|---|---|---|---|---|---|---|---|---|
+| 0.95, one run (the device's header of 2026-11-29) | 47.0% | 42.4% | 46.0% | 41.2% | 0.49 | 1.02 | 0.18 | 0.40 |
+| 0.90, 4 runs | 48.0% | 43.6% | 41.3% | 38.9% | **0.37** | **0.85** | **0.13** | **0.36** |
+| 0.85, 4 runs | 55.6% | 52.1% | 47.5% | 47.3% | 0.76 | 1.73 | 0.36 | 0.71 |
+
+- **At the same false-tap rate** (1 per minute), 4 runs gives +0.6 points of taps (soft +1.3), but 240 bpm taps
+  −3.2 and double taps −1.6: short taps are the ones that lose the evidence.
+- **Longer holds cost more.** 5 runs (17 ms): −0.3 points of taps, double taps −5.2. 6 runs (22 ms): −2.0 points of
+  taps, double taps −7.8.
+- **At the back test's own FIRE** (rule `u`), 4 runs: U −1.5 and false taps 2.82 → 2.73 per minute. The FIRE it
+  picks drops from 0.78 to 0.66, because holding the threshold replaces some of its height.
+- The stand-ins are weaker than `make train`'s models (the device's model had 91% taps at 0.95, one run), so the
+  server's back test sets the FIRE for its own models.
+
+`CONFIRM=17` (5 runs) is stricter; `CONFIRM=0` is the one-run rule. Checks: `research/gesture/test_tap_gestures.py`
+(C vs Python, 3 modes x TG_CONFIRM_MS 0 / 9 / 13 / 22, uint32 clock wrap) and tests/test_tap_f1.py (the exported
+firmware files click on the same rows as the back test).
+
 ## Stricter defaults: 0.90 / 0.75 (2026-11-26)
 
 `TG_FIRE_Q20` 17 → **18** (tap onset 0.85 → 0.90) and `TG_SECOND_Q20` 12 → **15** (2nd tap 0.60 → 0.75). Nothing
