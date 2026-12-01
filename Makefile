@@ -70,9 +70,10 @@
 #                      (default, FIRE 0.60-0.95); budget = the most taps whose false taps + 1 SE stay under BUDGET
 #                      per minute (mean over the movement kinds, fist, finger and tap on hand twice; FIRE 0.25-0.95;
 #                      BACKTEST_FIRE_MAX=1.00 in the environment: up to 1.00)
-#   CONFIRM=13         ms the score must stay >= the threshold before a tap counts (tap_gestures.h TG_CONFIRM_MS):
-#                      13 = 4 model runs in a row at 225 Hz, ~18 ms of signal, never one sample (like the labels);
-#                      the back test picks FIRE for it. 17 = 5 runs (stricter), 0 = one run (the rule before 11-30)
+#   RUNS=4             model runs in a row the score must be >= the threshold before a tap counts (tap_gestures.h
+#                      TG_CONFIRM_RUNS), ~18 ms of signal, never one sample (like the labels); counted in runs, not
+#                      ms (the 13 ms hold of 11-30 never completed on the device). The back test picks FIRE for it.
+#                      5 = stricter, 1 = one run (the rule before 11-30)
 #   BUDGET=1           false taps per minute for RULE=budget
 #   make train LABELS=v10 FEATURES=leg TAPROWS=1    exactly the old pipeline's labels, inputs and mix, on file folds
 #
@@ -118,9 +119,9 @@ TRIALS   ?= 100
 OBJECTIVE ?= f1
 RULE     ?= u
 BUDGET   ?= 1
-CONFIRM  ?= 13
+RUNS     ?= 4
 ZIP      ?=
-F1_LOG   := $(LOGDIR)/tap_f1_$(LABELS)_$(FEATURES)_rows$(TAPROWS)_wl$(WL)_lite$(LITE)_emg$(EMG)_aug$(AUG)_hand$(HANDW)_fist$(FISTW)_finger$(FINGERW)_neg$(NEGW)$(NEGROWS)_$(OBJECTIVE)_$(RULE)_confirm$(CONFIRM)_$(shell date +%Y%m%d_%H%M%S).log
+F1_LOG   := $(LOGDIR)/tap_f1_$(LABELS)_$(FEATURES)_rows$(TAPROWS)_wl$(WL)_lite$(LITE)_emg$(EMG)_aug$(AUG)_hand$(HANDW)_fist$(FISTW)_finger$(FINGERW)_neg$(NEGW)$(NEGROWS)_$(OBJECTIVE)_$(RULE)_runs$(RUNS)_$(shell date +%Y%m%d_%H%M%S).log
 
 .PHONY: train train-unified status stop smoke labels-zip
 
@@ -133,10 +134,10 @@ train:
 	@mkdir -p $(LOGDIR)
 	@TAP_F1_LABELS=$(LABELS) TAP_F1_FEATURES=$(FEATURES) TAP_F1_TAP_ROW_SHARE=$(TAPROWS) TAP_F1_WL=$(WL) TAP_F1_LITE=$(LITE) TAP_F1_EMG=$(EMG) TAP_F1_AUG=$(AUG) \
 	  TAP_F1_HAND_WEIGHT=$(HANDW) TAP_F1_FIST_WEIGHT=$(FISTW) TAP_F1_FINGER_WEIGHT=$(FINGERW) TAP_F1_NEG_WEIGHT=$(NEGW) TAP_F1_NEG_ROWS=$(NEGROWS) \
-	  TAP_F1_RFE_ROWS=$(RFE_ROWS) LEGACY_N_TRIALS=$(TRIALS) TAP_F1_OBJECTIVE=$(OBJECTIVE) BACKTEST_RULE=$(RULE) BACKTEST_BUDGET=$(BUDGET) BACKTEST_CONFIRM_MS=$(CONFIRM) PYTHON=$(PYTHON) \
+	  TAP_F1_RFE_ROWS=$(RFE_ROWS) LEGACY_N_TRIALS=$(TRIALS) TAP_F1_OBJECTIVE=$(OBJECTIVE) BACKTEST_RULE=$(RULE) BACKTEST_BUDGET=$(BUDGET) BACKTEST_CONFIRM_RUNS=$(RUNS) PYTHON=$(PYTHON) \
 	  nohup bash scripts/train_tap_f1.sh > $(F1_LOG) 2>&1 & echo $$! > $(PIDFILE)
 	@ln -sfn $(notdir $(F1_LOG)) $(LOGDIR)/latest.log
-	@echo "Started: TAP F1 pipeline labels=$(LABELS) features=$(FEATURES) tap_rows=$(TAPROWS) wl=$(WL) lite=$(LITE) emg=$(EMG) aug=$(AUG) hand_weight=$(HANDW) fist_weight=$(FISTW) finger_weight=$(FINGERW) neg_weight=$(NEGW) ($(NEGROWS)) trials=$(TRIALS) objective=$(OBJECTIVE) rule=$(RULE) budget=$(BUDGET) confirm=$(CONFIRM)ms"
+	@echo "Started: TAP F1 pipeline labels=$(LABELS) features=$(FEATURES) tap_rows=$(TAPROWS) wl=$(WL) lite=$(LITE) emg=$(EMG) aug=$(AUG) hand_weight=$(HANDW) fist_weight=$(FISTW) finger_weight=$(FINGERW) neg_weight=$(NEGW) ($(NEGROWS)) trials=$(TRIALS) objective=$(OBJECTIVE) rule=$(RULE) budget=$(BUDGET) runs=$(RUNS)"
 	@echo "PID $$(cat $(PIDFILE)), log $(F1_LOG)"
 	@sleep 20; \
 	if kill -0 $$(cat $(PIDFILE)) 2>/dev/null; then \
@@ -151,7 +152,7 @@ smoke:
 	$(if $(filter 0,$(LITE)),,$(PYTHON) -u -c "import sys; sys.path.insert(0, 'research/gesture'); import generate_lean8_features as G; G.generate_tree(G.RAW_TAP, G.OUT_TAP)")
 	$(PYTHON) build_tap_f1_dataset.py --out /tmp/tap_f1_smoke/DATA/DATA_TAP_F1 --limit 2 --labels $(LABELS) --features $(FEATURES) --tap-row-share $(TAPROWS) --wl $(WL) --emg $(EMG) --aug $(AUG) --hand-weight $(HANDW) --fist-weight $(FISTW) --finger-weight $(FINGERW) --neg-weight $(NEGW) --neg-rows $(NEGROWS) $(if $(filter 0,$(LITE)),--no-lite,)
 	cd /tmp/tap_f1_smoke && LEGACY_N_TRIALS=8 TAP_F1_OBJECTIVE=$(OBJECTIVE) $(PYTHON) -u $(CURDIR)/train_tap_f1.py
-	BACKTEST_RULE=$(RULE) BACKTEST_BUDGET=$(BUDGET) BACKTEST_CONFIRM_MS=$(CONFIRM) $(PYTHON) backtest_tap_f1.py /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS --data /tmp/tap_f1_smoke/DATA/DATA_TAP_F1
+	BACKTEST_RULE=$(RULE) BACKTEST_BUDGET=$(BUDGET) BACKTEST_CONFIRM_RUNS=$(RUNS) $(PYTHON) backtest_tap_f1.py /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS --data /tmp/tap_f1_smoke/DATA/DATA_TAP_F1
 	$(PYTHON) export_tap_bundle.py /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS --data /tmp/tap_f1_smoke/DATA/DATA_TAP_F1
 	@$(PYTHON) -c "import json,sys; p=json.load(open('/tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS/firmware/bundle.json'))['parity']; sys.exit(0 if p['identical_files'] == p['files'] else 'C replay differs from the back test')"
 	@echo "smoke OK: /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS/firmware"

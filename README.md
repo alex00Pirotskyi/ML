@@ -96,8 +96,9 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
    the firmware tap / double-tap logic, clean and with band changes (placement, power-grid hum in each zone,
    rotation). Score U = taps (% of presses) - 2 x false taps per minute, averaged over the movement kinds with fist,
    finger and tap on hand (its own kind) counted twice, then averaged over clean and the band changes. A tap counts
-   only once the score has stayed above the threshold for 13 ms (`CONFIRM=13`, `TG_CONFIRM_MS`: 4 model runs in a
-   row at 225 Hz, ~18 ms of signal, never one sample; the 2nd tap of a double too). The model with the best U wins; models
+   only once the score has been above the threshold on 4 model runs in a row (`RUNS=4`, `TG_CONFIRM_RUNS`, ~18 ms
+   of signal, never one sample; counted in runs, not ms, so the device clock cannot break it; the 2nd tap of a
+   double too). The model with the best U wins; models
    within one standard error of it are as good, and among those XGBoost goes first, then the smallest. Its FIRE is
    the highest within one standard error of its best U, so a thin held-out fold leans to fewer false taps.
 7. **Firmware files** (`export_tap_bundle.py` -> `TAP_MODELS_F1_FILEFOLDS/firmware/`), in the firmware's own layout
@@ -110,7 +111,7 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
    `BACKTEST_MODE=deferred` for TAP / DOUBLE_TAP exclusive).
 
 Settings: `LABELS=legacy|golden|v10rescue|v10`, `FEATURES=rfe|newacc|leg|new|lite`, `EMG=within|robust|all`, `AUG=1|0`,
-`LITE=1`, `RFE_ROWS=400000`, `TAPROWS=0.5`, `WL=0`, `HANDW=3`, `FISTW=3`, `FINGERW=1`, `NEGW=0.5`, `CONFIRM=13`, `NEGROWS=edge|all`, `TRIALS=100`; back test `BACKTEST_LAMBDA=2` (points of taps per
+`LITE=1`, `RFE_ROWS=400000`, `TAPROWS=0.5`, `WL=0`, `HANDW=3`, `FISTW=3`, `FINGERW=1`, `NEGW=0.5`, `RUNS=4`, `NEGROWS=edge|all`, `TRIALS=100`; back test `BACKTEST_LAMBDA=2` (points of taps per
 false tap per minute), `BACKTEST_SE=1` (0: the best U as is), `BACKTEST_PREFER=XGBoost` (empty: no type first),
 `BACKTEST_STRESS_TOP=all`, `BACKTEST_MODE=hid` (`deferred`: TAP / DOUBLE_TAP exclusive); `OBJECTIVE=f1|brier|logloss` (Optuna's first objective), `RULE=u|budget` and `BUDGET=1` (the back test: the best U, or the most taps under BUDGET false taps per minute, FIRE 0.25-0.95, `BACKTEST_FIRE_MAX=1.00` up to 1.00; research/gesture/TAP_BRIER_BUDGET.md). The 2026-11-27 setup: `make train EMG=all
 AUG=0`. Evidence: [research/gesture/TAP_F1_LEGACY.md](research/gesture/TAP_F1_LEGACY.md),

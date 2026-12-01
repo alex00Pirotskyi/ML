@@ -245,7 +245,7 @@ def evaluate(nw, work, variant, wkind, confirm, spw_scale=1.0, q=20):
     import joblib
     import backtest_tap_f1 as BT
     import evaluate_tap_f1 as EV
-    BT.CONFIRM_MS = float(confirm)
+    BT.CONFIRM_RUNS = 1 if confirm <= 0 else int(np.ceil(confirm / (1000 / 225) - 1e-9)) + 1   # 13 ms: 4 runs (11-30)
     fires = FIRES
     if q != 20:
         BT.levels = lambda p: np.clip(np.floor(np.asarray(p, np.float64) * q + 0.5 + 1e-9), 0, q).astype(np.int16)

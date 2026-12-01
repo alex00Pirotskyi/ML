@@ -5,6 +5,31 @@
 `tap_gestures.py` is its host twin. `test_tap_gestures.py` (run in CI) checks that the C and Python give
 identical events in both reporting modes on 200 random streams, including a wrap of the uint32 clock.
 
+## The hold counts model runs, not ms (2026-12-01)
+
+On the device the 13 ms hold below never completed: with `TG_CONFIRM_MS 13` nothing fired (no taps, no false taps),
+with 0 everything did, although the scores the device logged (`model_test_*.csv`: about 20 taps, 68 s of finger /
+fist) hold 0.90-1.00 for 10-18 runs at nearly every tap. Replayed through the same rule with a working clock they
+give 15 taps and 13 finger / fist clicks. The clock the rule got did not move between model runs. Now the evidence
+is counted in `tg_update()` calls: `TG_CONFIRM_RUNS 4` (4 runs in a row at / above the threshold, the same 4 runs the
+13 ms gave at 225 Hz), no clock involved; the windows and the refractory stay in ms. The back test counts runs the
+same way (`BACKTEST_CONFIRM_RUNS`, `make train RUNS=4`), so device and back test run one rule. A clock that stands
+still for 8 runs at a time gives the same clicks on those logs (C, `TG_CONFIRM_RUNS 4`).
+
+The same logs show the gap that remains: the live finger / fist movements score as high and as long as taps. No
+threshold or run count separates them (live logs, clicks):
+
+| FIRE, runs | taps (of about 20) | finger / fist clicks per minute |
+|---|---|---|
+| 0.80, 4 | 19 | 13.3 |
+| 0.90, 4 | 15 | 11.5 |
+| 0.90, 8 | 9 | 7.1 |
+| 0.95, 4 | 13 | 8.8 |
+| 1.00, 8 | 3 | 0.9 |
+
+The back test at 0.90 gives fist 2.5 and finger 3.4 false taps per minute: these live movements are not like the
+recorded ones, or the device's inputs are not. Live recordings of them (the training format) decide which.
+
 ## Evidence: a tap needs the score held 13 ms, never one sample (2026-11-30)
 
 **Rule** (`tap_gestures.h` `TG_CONFIRM_MS`, `make train CONFIRM=13`):

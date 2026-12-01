@@ -379,13 +379,14 @@ def test_backtest_replay_counts_taps_doubles_and_false_events(monkeypatch):
     assert s["taps"] == 0.5 and s["presses"] == 2 and s["single_as_double"] == 0.0
     pair = np.zeros(len(t), bool); qd = np.zeros(len(t), np.int16)
     pair[(t >= 2000) & (t < 2060)] = True; pair[(t >= 2250) & (t < 2310)] = True      # a double tap, 250 ms apart
-    qd[(t >= 2010) & (t < 2050)] = 19; qd[(t >= 2260) & (t < 2290)] = 16             # dip between, 2nd >= SECOND
+    qd[(t >= 2010) & (t < 2050)] = 19; qd[(t >= 2260) & (t < 2300)] = 16             # dip between, 2nd >= SECOND
+    # (every tap here holds its level 4 rows in a row: TG_CONFIRM_RUNS 4)
     for mode in ("hid", "deferred"):
         monkeypatch.setattr(BT, "MODE", mode)
         d = BT.summarize(BT.replay("TAP", "x_DoubleTaps_Vertical_Default_40bpm_x.csv", t, pair, qd, fires=(18,))[18])
         assert d["double_pairs"] == 1.0 and d["taps"] == 1.0, mode
     monkeypatch.setattr(BT, "MODE", "hid")
-    sb = np.zeros(len(t), np.int16); sb[(t >= 1520) & (t < 1560)] = 19; sb[(t >= 1800) & (t < 1830)] = 15
+    sb = np.zeros(len(t), np.int16); sb[(t >= 1520) & (t < 1560)] = 19; sb[(t >= 1800) & (t < 1840)] = 15
     s2 = BT.summarize(BT.replay("TAP", "x_MidTap_Vertical_Default_60bpm_x.csv", t, ptr, sb, fires=(18,))[18])
     assert s2["single_as_double"] == 0.5                     # a bump 280 ms after tap 1: an extra click
     qn = np.zeros(len(t), np.int16); qn[(t >= 3000) & (t < 3050)] = 19            # one false tap in a fist recording
@@ -447,11 +448,11 @@ TAP_FORCE_INLINE uint8_t tap_probability_q20(const t_core* p_core)
 """
 
 
-@pytest.mark.parametrize("mode,confirm", [("hid", 13), ("deferred", 13), ("hid", 0)])
+@pytest.mark.parametrize("mode,confirm", [("hid", 4), ("deferred", 4), ("hid", 1)])
 def test_firmware_files_click_exactly_like_the_back_test(tmp_path, mode, confirm):
     """the exported core_type_def.h + tap_gestures.h + model_execution.c (the firmware's own files with the back
     test's settings), compiled and run, click at the same rows as the back test's Python twin: warm-up, HID or
-    deferred clicks, the evidence (TG_CONFIRM_MS 13; 0 = one run), a clock that wraps"""
+    deferred clicks, the evidence (TG_CONFIRM_RUNS 4; 1 = one run), a clock that wraps"""
     import ctypes
     import shutil
     sys.path.insert(0, str(ROOT / "research" / "gesture"))
@@ -467,7 +468,7 @@ def test_firmware_files_click_exactly_like_the_back_test(tmp_path, mode, confirm
     assert lite == {"rise10", "fall10", "range10", "dev3", "xm"} and not EB.missing_fields(fields, core, lite)
     assert EB.missing_fields(["p_core->cload_lite.min10[CH1]"], core, lite)          # an older Lean-lite model
     choice = dict(fire_q20=14, second_q20=11, dip_q20=4, min_gap_ms=150, window_ms=400, lockout_ms=300, fold=0,
-                  recordings=0, mode=mode, confirm_ms=confirm, nominal={k: 0.0 for k in ("taps", "false_pm", "false_fist_pm",
+                  recordings=0, mode=mode, confirm_runs=confirm, nominal={k: 0.0 for k in ("taps", "false_pm", "false_fist_pm",
                                                                        "false_finger_pm", "false_wrist_pm",
                                                                        "false_arm_pm", "false_band_pm")})
     fw = tmp_path / "fw"; fw.mkdir()
@@ -479,11 +480,11 @@ def test_firmware_files_click_exactly_like_the_back_test(tmp_path, mode, confirm
     EB.write_like(fw / "model_execution.c", EB.model_execution_c(me, choice, facts, "fake", "tap_model.h", fields, "now"), nl)
     text = (fw / "tap_gestures.h").read_text()
     assert "#define TG_FIRE_Q20 (14u)" in text and "#define TG_SECOND_Q20 (11u)" in text
-    assert f"#define TG_CONFIRM_MS ({confirm}u)" in text
+    assert f"#define TG_CONFIRM_RUNS ({confirm}u)" in text
     assert "tap_probability_q20(&m_feat_core)" in (fw / "model_execution.c").read_text()
     so, strict, warn, _ = EB.builds(fw, "tap_model.h", facts, fields, EB.core_dims([]), tmp_path / "build")
     assert strict, warn                                                   # -Wall -Wextra -Werror, as the firmware
-    cfg = BT.config(14, 11, mode, confirm_ms=confirm)
+    cfg = BT.config(14, 11, mode, confirm_runs=confirm)
     rng = np.random.default_rng(1 if mode == "hid" else 2)
     total = 0
     for k in range(30):

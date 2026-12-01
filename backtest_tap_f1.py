@@ -6,10 +6,10 @@ recording of the held-out fold (DATA/DATA_TAP_F1, fold 0, never trained on, neve
 through exactly what the firmware runs (firmware_templates/model_execution.c + tap_gestures.h; host twin of the rule:
 research/gesture/tap_gestures.py):
   - q = <prefix>_probability_q20(): the nearest 0.05 (q >= k exactly when p >= (k - 0.5) / 20);
-  - the tap rule starts 1.1 s after the stream starts (GESTURE_WARMUP_MS); a tap counts once q has stayed >= FIRE
-    on every model run for BACKTEST_CONFIRM_MS (TG_CONFIRM_MS, default 13: 4 runs in a row at 225 Hz, ~18 ms of
-    signal; 0 = the rising edge of one run), 150 ms refractory; a 2nd tap 150..400 ms later, after a dip below
-    0.20, with q >= SECOND (= FIRE - 0.15) held as long is a DOUBLE_TAP;
+  - the tap rule starts 1.1 s after the stream starts (GESTURE_WARMUP_MS); a tap counts once q has been >= FIRE
+    on BACKTEST_CONFIRM_RUNS model runs in a row (TG_CONFIRM_RUNS, default 4, ~18 ms of signal; counted in runs,
+    no clock; 1 = the rising edge of one run), 150 ms refractory; a 2nd tap 150..400 ms later, after a dip below
+    0.20, with q >= SECOND (= FIRE - 0.15) held as many runs is a DOUBLE_TAP;
   - BACKTEST_MODE=hid (default, model_execution.c's TG_REPORT_TAP_IMMEDIATELY 1 / TG_CHAIN_TAPS 1): one click at
     once per tap, every next tap of a double or a fast series one more click, no lockout. BACKTEST_MODE=deferred:
     TAP when the 400 ms window closes, DOUBLE_TAP at the 2nd tap, 300 ms lockout (the export sets
@@ -51,7 +51,6 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 import json
-import math
 import os
 from pathlib import Path
 import sys
@@ -75,8 +74,9 @@ FIRE_MAX = float(os.environ.get("BACKTEST_FIRE_MAX", "0.95"))  # 1.00: q 20, p >
 FIRES = tuple(range(max(2, int(round(FIRE_MIN * 20))), min(20, int(round(FIRE_MAX * 20))) + 1))   # Q20 FIRE_MIN..FIRE_MAX
 SECOND_BELOW_FIRE = 3                  # SECOND = FIRE - 0.15 (TAP_GESTURES.md: 0.90 / 0.75)
 DIP, MIN_GAP_MS, WINDOW_MS, LOCKOUT_MS = 4, 150.0, 400.0, 300.0
-CONFIRM_MS = float(os.environ.get("BACKTEST_CONFIRM_MS", "13"))   # TG_CONFIRM_MS: the score holds the threshold this
-                                       # long before a tap counts (13: 4 model runs in a row at 225 Hz, ~18 ms of signal)
+CONFIRM_RUNS = int(os.environ.get("BACKTEST_CONFIRM_RUNS", "4"))   # TG_CONFIRM_RUNS: model runs in a row at / above
+                                       # the threshold before a tap counts (4: ~18 ms of signal; 1: one run). In runs, not
+                                       # ms: the 13 ms hold of 2026-11-30 never completed on the device
 LAMBDA = float(os.environ.get("BACKTEST_LAMBDA", "2.0"))
 KIND_WEIGHT = dict(fist=2.0, finger=2.0, hand=2.0, wrist=1.0, arm=1.0, band=1.0, nothing=1.0)   # hand: tap on hand
 STRESS_TOP = os.environ.get("BACKTEST_STRESS_TOP", "all")    # models replayed under band changes: all, or the N best
@@ -91,11 +91,11 @@ DBL_COL = "Doubles clicked twice" if MODE == "hid" else "Doubles as DOUBLE_TAP"
 SGL_COL = "Singles with an extra click" if MODE == "hid" else "Singles as DOUBLE_TAP"
 
 
-def config(fire, second=None, mode=None, confirm_ms=None):
+def config(fire, second=None, mode=None, confirm_runs=None):
     hid = (mode or MODE) == "hid"
     return TG.Config(fire=fire, second=max(fire - SECOND_BELOW_FIRE, DIP + 1) if second is None else second, dip=DIP,
                      min_gap_ms=MIN_GAP_MS, window_ms=WINDOW_MS, lockout_ms=LOCKOUT_MS, immediate=hid, chain=hid,
-                     confirm_ms=CONFIRM_MS if confirm_ms is None else float(confirm_ms))
+                     confirm_runs=CONFIRM_RUNS if confirm_runs is None else int(confirm_runs))
 
 
 def levels(p):
@@ -410,7 +410,7 @@ def backtest(train_folder, data=ROOT / "DATA" / "DATA_TAP_F1", fold=0, roadmap=R
     for r in res:
         r["tie"] = r in near
     choice = dict(model=win["tag"], header=win["header"], fire_q20=int(win["fire"]), second_q20=int(win["second"]),
-                  dip_q20=DIP, min_gap_ms=MIN_GAP_MS, window_ms=WINDOW_MS, lockout_ms=LOCKOUT_MS, confirm_ms=CONFIRM_MS,
+                  dip_q20=DIP, min_gap_ms=MIN_GAP_MS, window_ms=WINDOW_MS, lockout_ms=LOCKOUT_MS, confirm_runs=CONFIRM_RUNS,
                   lambda_=LAMBDA,
                   se_rule=SE_RULE, prefer=PREFER, fire_best_u_q20=int(win["fire_best_u"]), U_best=win["U_best"],
                   mode=MODE, warmup_ms=WARMUP_MS, q20="nearest", rule=RULE, budget=BUDGET,
@@ -421,7 +421,7 @@ def backtest(train_folder, data=ROOT / "DATA" / "DATA_TAP_F1", fold=0, roadmap=R
     (train_folder / "backtest.json").write_text(json.dumps(dict(choice=choice, models=res), indent=1, default=float))
     (train_folder / "backtest.md").write_text(report(res, win, len(files), fold))
     log(f"[backtest] chosen {win['tag']}: FIRE {win['fire'] / 20:.2f} / SECOND {win['second'] / 20:.2f} held "
-        f"{CONFIRM_MS:g} ms, taps "
+        f"{CONFIRM_RUNS} run{'s' if CONFIRM_RUNS > 1 else ''}, taps "
         f"{100 * win['nominal']['taps']:.1f}%, false {win['nominal']['false_pm']:.2f}/min "
         f"(fist {win['nominal']['false_fist_pm']:.2f}, finger {win['nominal']['false_finger_pm']:.2f}, tap on hand "
         f"{win['nominal']['false_hand_pm']:.2f}) in "
@@ -436,10 +436,10 @@ def report(res, win, n_files, fold):
     md = [f"# TAP back test: held-out fold {fold}, {n_files} recordings", "",
           "Every row scored, then what the firmware runs (model_execution.c + tap_gestures.h): q = the model's "
           "nearest-0.05 Q20 (FIRE 0.70 fires from p >= 0.675), the tap rule from 1.1 s after the stream start, "
-          + (f"a tap once q has stayed >= FIRE on every model run for {CONFIRM_MS:g} ms (TG_CONFIRM_MS; at 225 Hz "
-             f"{math.ceil(CONFIRM_MS / (1000 / 225) - 1e-9) + 1} runs in a row), " if CONFIRM_MS > 0 else "FIRE rising edge (one run), ")
+          + (f"a tap once q has been >= FIRE on {CONFIRM_RUNS} model runs in a row (TG_CONFIRM_RUNS, no clock), "
+             if CONFIRM_RUNS > 1 else "FIRE rising edge (one run), ")
           + "150 ms refractory, the next tap 150..400 ms later after a dip below 0.20 with "
-          + (f"q >= SECOND (FIRE - 0.15) held {CONFIRM_MS:g} ms too; " if CONFIRM_MS > 0 else "q >= SECOND (FIRE - 0.15); ")
+          + (f"q >= SECOND (FIRE - 0.15) held {CONFIRM_RUNS} runs too; " if CONFIRM_RUNS > 1 else "q >= SECOND (FIRE - 0.15); ")
           + ("HID clicks (TG_REPORT_TAP_IMMEDIATELY 1, TG_CHAIN_TAPS 1): one click per tap at once. "
              if MODE == "hid" else "deferred (TAP when the window closes, DOUBLE_TAP at the 2nd tap, 300 ms lockout). ")
           + f"taps = pointer presses matched by a {'click' if MODE == 'hid' else 'tap onset'} -100..+250 ms; false = "
