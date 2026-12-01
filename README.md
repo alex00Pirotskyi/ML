@@ -73,10 +73,11 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
 1. **Folds** are recording files, stratified by gesture (`fold_split.py` -> `DATA/fold_roadmap_files.json`); never a
    person split or fold. Fold 0 is held out from everything below.
 2. **Labels** once per recording: signal labels with a repaired pointer (`claude_labeling/tap_signal.py`, preset
-   `pressed`: every press the signal backs is a tap, weak presses too; a press with no jolt is left out; jolts that
-   look like a tap under no press stay "not a tap"). `LABELS=pressed_wide`: a wider taught block (try it on the
-   device); `LABELS=verified`: + taps the pointer missed that the beat and the tap teacher both confirm; `LABELS=legacy`:
-   the 11-29 labels; `LABELS=golden NEGW=1`: the 11-30 labels that failed on the device
+   `tight`): a tap is taught only when two votes agree, the pointer or the beat (when) and the tap teacher (what it
+   looks like); one they do not both back is left out, neither tap nor "not a tap"; a short taught block; jolts that
+   look like a tap under no press stay "not a tap". `LABELS=confident`: the usual taught block; `LABELS=pressed`: every
+   press the signal backs is a tap, no teacher; `LABELS=legacy`: the 11-29 labels; `LABELS=golden NEGW=1`: the 11-30
+   labels that failed on the device
    ([research/gesture/TAP_VERIFIED_LABELS.md](research/gesture/TAP_VERIFIED_LABELS.md)).
 3. **Inputs** (`build_tap_f1_dataset.py` -> `DATA/DATA_TAP_F1/`): WL, WL_head and WL_tail removed (`WL=0`: none of
    the 9 fields `p_core->wl` / `wl_head` / `wl_tail` on the 3 channels, nor their ratios; the bundle refuses a model
@@ -117,7 +118,7 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
    click with the back test (which scores what this code does: nearest-0.05 Q20, 1.1 s warm-up, HID clicks;
    `BACKTEST_MODE=deferred` for TAP / DOUBLE_TAP exclusive).
 
-Settings: `LABELS=pressed|pressed_wide|verified|legacy|golden|v10rescue|v10`, `FEATURES=rfe|newacc|leg|new|lite`, `EMG=within|robust|all`, `AUG=1|0`,
+Settings: `LABELS=tight|confident|pressed|pressed_wide|verified|legacy|golden|v10rescue|v10`, `FEATURES=rfe|newacc|leg|new|lite`, `EMG=within|robust|all`, `AUG=1|0`,
 `LITE=1`, `RFE_ROWS=400000`, `TAPROWS=0.5`, `WL=0`, `HANDW=3`, `FISTW=3`, `FINGERW=1`, `NEGW=0.5`, `RUNS=4`, `HOLD=device|rows`, `LIKEW=2`, `NEGROWS=edge|all`, `TRIALS=100`; back test `BACKTEST_LAMBDA=2` (points of taps per
 false tap per minute), `BACKTEST_SE=1` (0: the best U as is), `BACKTEST_PREFER=XGBoost` (empty: no type first),
 `BACKTEST_STRESS_TOP=all`, `BACKTEST_MODE=hid` (`deferred`: TAP / DOUBLE_TAP exclusive); `OBJECTIVE=f1|brier|logloss` (Optuna's first objective), `RULE=u|budget` and `BUDGET=1` (the back test: the best U, or the most taps under BUDGET false taps per minute, FIRE 0.25-0.95, `BACKTEST_FIRE_MAX=1.00` up to 1.00; research/gesture/TAP_BRIER_BUDGET.md). The 2026-11-27 setup: `make train EMG=all

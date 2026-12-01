@@ -71,8 +71,8 @@ from fold_split import load_roadmap  # noqa: E402
 
 DATA = ROOT / "DATA"
 DEFAULT_OUT = DATA / "DATA_TAP_F1"
-DEFAULT_LABELS = "pressed"         # research/gesture/TAP_VERIFIED_LABELS.md (2026-12-01); golden failed on the device
-LABELLERS = ("pressed", "pressed_wide", "verified", "golden", "legacy", "v10rescue", "v10", "hybrid")
+DEFAULT_LABELS = "tight"           # research/gesture/TAP_VERIFIED_LABELS.md (2026-12-02); golden failed on the device
+LABELLERS = ("tight", "confident", "pressed", "pressed_wide", "verified", "golden", "legacy", "v10rescue", "v10", "hybrid")
 MIN_ROWS = 20                      # a recording with fewer usable rows is not written
 DEFAULT_TAP_ROW_SHARE = 0.5        # share of TAP / SWIPE rows that train (thin_tap_rows): the legacy data mix
 DEFAULT_RFE_ROWS = 400_000         # rows of the training folds the feature elimination looks at

@@ -21,16 +21,19 @@
 #                   and LABELS; copies of other recordings left out (export_tap_labels.py ->
 #                   TAP_LABELED_<labels>_<date>.zip; ZIP=out.zip to name it)
 #
-# Settings (the 2026-12-01 recipe: the 11-29 one, which worked on the device, with the pressed labels and the back test
-# that counts tap-like movement; research/gesture/TAP_VERIFIED_LABELS.md):
-#   LABELS=pressed     signal labels: the top of every tap is 1, every other row 0; pointer repaired (late / early
-#                      pointer, bounces, the 2nd tap of a double, taps the pointer missed on the beat); every press the
-#                      signal backs is a tap (weak presses too); a press with no jolt is left out; broken recordings
-#                      left out. On the 5 held-out folds as good as or a little better than legacy on scripted and on
-#                      tap-like movement
+# Settings (the 2026-12-02 recipe: the 11-29 one, which worked on the device, with tight labels and the back test that
+# counts tap-like movement; research/gesture/TAP_VERIFIED_LABELS.md):
+#   LABELS=tight       signal labels, only taps two votes back: the pointer or the beat says when, the tap teacher says
+#                      it looks like a tap (each recording scored by the teacher's file fold that never saw it); a press
+#                      or rhythm tap the teacher does not back is left out, neither tap nor "not a tap" (~6% of the taps
+#                      pressed teaches: 4 in 10 weak presses, 1 in 6 second taps, 3 in 100 crisp presses); a short taught
+#                      block (0.3 decades, 40 ms); jolts that look like a tap under no press stay "not a tap". 5 held-out
+#                      folds: as many taps as the 11-29 labels at the same false-tap rate, +1.3 points where 10% of the
+#                      tap-like movement clicks, and no more of it held at 1.00 (2.0% vs 2.1%)
+#   LABELS=confident   tight with the usual taught block (0.4 decades, 50 ms): +0.6 points of taps, 4.2% held at 1.00
+#   LABELS=pressed     every press the signal backs is a tap (weak presses too), without the teacher's vote
 #   LABELS=pressed_wide  pressed with a wider taught block (0.8 decades, 80 ms): +1.6 points of taps at 1 false
-#                      tap/min, the same on tap-like movement, but 6% of it held at 1.00 (pressed 3.9%, legacy 2.1%):
-#                      try it on the device against pressed
+#                      tap/min, the same on tap-like movement, but 6% of it held at 1.00 (legacy 2.1%)
 #   LABELS=verified    pressed + a tap-like jolt on an empty beat that the tap teacher also calls a tap (~25 taps more)
 #   LABELS=legacy      the 11-29 labels (weak presses taught as "not a tap")
 #   LABELS=golden      the 11-30 labels that failed on the device: tap-like jolts and the rows around each tap left out
@@ -116,7 +119,7 @@ LOG    := $(LOGDIR)/tap_$(RECIPE)_split$(SPLIT)_$(shell date +%Y%m%d_%H%M%S).log
 PIDFILE := $(LOGDIR)/train.pid
 # a python process running the trainer (anchored, so shells and editors that mention the file do not match)
 TRAIN_RE := ^[^ ]*python[0-9.]* .*(train_unified|train_tap_f1|build_tap_f1_dataset|evaluate_tap_f1|backtest_tap_f1|export_tap_bundle)\.py|^(ba)?sh [^ ]*train_tap_f1\.sh
-LABELS   ?= pressed
+LABELS   ?= tight
 FEATURES ?= rfe
 TAPROWS  ?= 0.5
 WL       ?= 0

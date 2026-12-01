@@ -265,6 +265,13 @@ POS_FOLDERS = {"TAP", "SWIPE"}
 #           as in legacy: the tap-like jolts under no press and the rows around each tap are "not a tap".
 #   pressed_wide  pressed with a wider taught block: while the contact axis stays within 0.8 decades of the peak (not
 #           0.4), up to 80 ms after it (not 50), so the tap's own tail is a tap too.
+#   confident verified + confirm: every taught tap needs the tap teacher's vote as well (two votes: the pointer or the
+#           beat says when, the teacher says it looks like a tap); a press, weak press or recovered tap it does not
+#           back is left out, neither a tap nor "not a tap". Fewer taps, each one surer.
+#   tight   confident with a shorter taught block: while the contact axis stays within 0.3 decades of the peak (not
+#           0.4), up to 40 ms after it (not 50). make train's default (2026-12-02, TAP_VERIFIED_LABELS.md): on the 5
+#           held-out folds as many taps as the 11-29 labels at the same false-tap rate, +1.3 points where 10% of the
+#           tap-like movement clicks, and no more of it held at 1.00 (2.0% vs 2.1%; pressed 3.9%, golden 20.6%).
 #   verified  pressed + verify: a tap-like jolt under no press on an empty beat of a recording that follows its
 #           metronome is a tap when the tap teacher also calls it one (two votes: when it happened, what it looks like).
 #           Needs the teacher's scores (teacher_scores). Adds ~25 taps to the 13,600 of the TAP recordings.
@@ -280,6 +287,10 @@ PRESETS = dict(
                   nojolt="unknown", verify=True),
     pressed_wide=dict(weak="tap", lp_start="tap", recover=True, second=True, rise="zero", context="zero", release="zero",
                       nojolt="unknown", top=(0.8, 80.0)),
+    confident=dict(weak="tap", lp_start="tap", recover=True, second=True, rise="zero", context="zero", release="zero",
+                   nojolt="unknown", verify=True, confirm=True),
+    tight=dict(weak="tap", lp_start="tap", recover=True, second=True, rise="zero", context="zero", release="zero",
+               nojolt="unknown", verify=True, confirm=True, top=(0.3, 40.0)),
 )
 SIG_EMG_DB = 2.0                   # golden: a jolt under no press with this much EMG (ch1, dB above rest) may be a tap
 UNKNOWN_MS = (100.0, 150.0)        # golden: left out from this long before a press / jolt to this long after it
@@ -296,9 +307,9 @@ _TEACHER = {}
 
 
 def needs_teacher(opts):
-    """does this preset / options dict ask the tap teacher (verify)?"""
+    """does this preset / options dict ask the tap teacher (verify, confirm)?"""
     o = PRESETS.get(opts, {}) if isinstance(opts, str) else (opts or {})
-    return bool(o.get("verify"))
+    return bool(o.get("verify") or o.get("confirm"))
 
 
 def teacher_scores(df, sha):
@@ -526,6 +537,18 @@ def label(s, folder, name, opts=None, guard=True, teacher=None):
                     role[j] = "verified"; taken[k] = True; n_verified += 1
     if o.get("verify") and teacher is None and steady:
         raise ValueError("verify needs the tap teacher's scores of the recording (tap_signal.teacher_scores)")
+    # 3c) confirm (preset confident): a tap is taught only when the tap teacher calls it a tap too - a press with a
+    #     crisp contact, a weak press, the second tap inside one press, a tap the rhythm recovered. One it does not is
+    #     "unconfirmed": left out (-100..+150 ms), neither a tap nor "not a tap". Every taught tap then has two votes:
+    #     the pointer or the beat (when), and the teacher (what it looks like) next to the labeller's own jolt gate.
+    n_unconfirmed = 0
+    if o.get("confirm") and pos_kind == "tap" and len(tj):
+        if teacher is None:
+            raise ValueError("confirm needs the tap teacher's scores of the recording (tap_signal.teacher_scores)")
+        thr_c = teacher_threshold()
+        for j in np.flatnonzero(np.isin(role, ["contact", "second", "recovered"] + (["weak"] if o["weak"] == "tap" else []))):
+            if teacher_peak(teacher, tj[j]) < thr_c:
+                role[j] = "unconfirmed"; n_unconfirmed += 1
     J["role"] = role; J["press"] = press; J["beat"] = beat_pos
     # 4) labels: the top of every tap's contact jolt is 1, every other row 0
     pos_roles = {"contact", "second", "recovered", "verified"} | ({"weak"} if o["weak"] == "tap" else set())
@@ -561,6 +584,8 @@ def label(s, folder, name, opts=None, guard=True, teacher=None):
         m1 = np.asarray(J.m1, dtype=float)                             # press - maybe a tap the pointer missed
         for j in np.flatnonzero((role == "other") & crisp & (m1 >= SIG_EMG_DB)):
             unk[window(t, tj[j] - UNKNOWN_MS[0], tj[j] + UNKNOWN_MS[1])] = True; n_sig += 1
+    for j in np.flatnonzero(role == "unconfirmed"):                   # confirm: a tap the teacher does not back
+        unk[window(t, tj[j] - UNKNOWN_MS[0], tj[j] + UNKNOWN_MS[1])] = True
     if pos_kind == "tap" and o.get("edge"):                           # golden: the rows just around each taught block -
         before, after = o["edge"]                                      # where a tap starts and ends is not sharp
         e = np.diff(np.r_[0, (y == 1).astype(np.int8), 0])
@@ -574,8 +599,8 @@ def label(s, folder, name, opts=None, guard=True, teacher=None):
             y[a:b + 1] = np.where(y[a:b + 1] == 1, 1, 0)
     roles = pd.Series(role).value_counts().to_dict()
     q.update(delay=delay, jitter=jitter, period=period, beats=int(len(bt)), beat_lag=lag, beat_spread=spread,
-             **{f"n_{r}": int(roles.get(r, 0)) for r in ("contact", "weak", "second", "recovered", "verified", "release",
-                                                          "inpress", "other")},
+             **{f"n_{r}": int(roles.get(r, 0)) for r in ("contact", "weak", "second", "recovered", "verified",
+                                                          "unconfirmed", "release", "inpress", "other")},
              no_jolt=int(sum(1 for i in range(len(down)) if contact[i] < 0 and not no_edge[i])),
              taps=taps, tap_rows=int((y == 1).sum()), nojolt_left_out=n_nojolt, sig_left_out=n_sig, steady=steady,
              **{f"like_{b}": int((beat_pos == b).sum()) for b in ("on_empty", "off", "next")})

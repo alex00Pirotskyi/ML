@@ -1,9 +1,10 @@
-# TAP labels and back test for the device (2026-12-01)
+# TAP labels and back test for the device (2026-12-01, tightened 12-02)
 
 **Question.** The golden model (11-30) clicked on fists on the device: they scored 1.00, like taps. What is the best
 possible way to label and train? Ideas on the table: teach the real taps the labels still miss, a bit wider tap
 windows, verify the labels (rhythm, a teacher, self-learning), pick models by a score that does not depend on a
-threshold, and let the back test find how to use the model.
+threshold, and let the back test find how to use the model. Then (12-02): "a little bit more tight - we should be
+more confident about the taps we are labeling".
 
 **Answer.**
 
@@ -13,7 +14,7 @@ threshold, and let the back test find how to use the model.
   1.00, against 2.1% with the 11-29 labels: the fists on the device. The back test could not see it. Its no-tap
   recordings are scripted movements at 60 bpm, which never look like a tap, so golden won there (+2.4 points of taps
   at 1 false click per minute).
-- **Few taps are missing from the labels.** The rhythm step already recovers 761 taps the pointer missed in the TAP
+- **Few taps are missing from the labels.** The rhythm step already recovers 929 taps the pointer missed in the TAP
   recordings. A tap-like jolt under no press on an empty beat is rare (38 in all 1,339 TAP recordings); most of them
   (399) are off the beat, and 72% of those come before the recording's first press. The real gap is the 1,434
   pressed taps whose jolt fails the contact gate (weak presses): the 11-29 labels teach them as "not a tap".
@@ -22,15 +23,19 @@ threshold, and let the back test find how to use the model.
   failed on the device. Self-learning would teach those as taps, golden's mistake made stronger. A jolt counts as a
   tap the pointer missed only when the beat and the teacher agree (`verify`). That adds 25 taps to ~13,600: too few
   to change a model (+0.0 points of taps at 1 false click/min, fold 0).
-- **The labels now: `pressed`.** The 11-29 labels with every press the signal backs taught as a tap: weak presses
-  are taps (the top of their jolt), presses with no jolt are left out. The tap-like jolts and the rows around each
-  tap stay "not a tap". On all 5 held-out folds it is as good as or a little better than the 11-29 labels against
-  both scripted and tap-like movement (+0.4 to +0.9 points of taps), and few of its tap-like scores sit at 1.00
-  (3.9% against 2.1%).
-- **A wider tap window (`pressed_wide`, your "a bit wider") is opt-in.** +1.6 points of taps at 1 false click per
-  minute, the same as the 11-29 labels where tap-like clicks match; but 6.0% of the tap-like movement is held at
-  1.00, three times the 11-29 labels: a small dose of golden's failure. Worth a device test against `pressed`, not
-  the default before it.
+- **The labels now: `tight`** (12-02, make train's default). Only taps two votes back: the pointer or the beat says
+  when, the tap teacher says it looks like a tap. A press or rhythm tap the teacher does not back is left out, neither
+  "tap" nor "not a tap": ~6% of the taps `pressed` teaches (4 in 10 weak presses, 1 in 6 second taps inside one
+  press, 3 in 100 presses with a crisp contact). And a shorter taught block (0.3 decades, 40 ms after the peak, not
+  0.4 / 50). On the 5 held-out folds: as many taps as the 11-29 labels at the same false-tap rate (+0.1), +1.3 points
+  where 10% of the tap-like movement clicks (25 / 11 settings), and no more of it held at 1.00 (2.0% vs 2.1%). The
+  section below has the census.
+- **`confident`** is `tight` with the usual taught block: +0.6 points of taps, +1.6 where 10% of the tap-like
+  movement clicks, but 4.2% of it held at 1.00. **`pressed`** (12-01) teaches every press the signal backs, with no
+  teacher: +0.4, +0.9, 3.9%.
+- **A wider tap window (`pressed_wide`) is opt-in.** +1.6 points of taps at 1 false click per minute, the same as the
+  11-29 labels where tap-like clicks match; but 6.0% of the tap-like movement is held at 1.00, three times the 11-29
+  labels: a small dose of golden's failure.
 - **The back test counts what failed on the device** (`backtest_tap_f1.py`):
   - **Tap-like movement** is scored: jolts with the tap signature under no press, off the beat, in the TAP
     recordings that follow their metronome. The share of them that gets a click is added to the false rate in U
@@ -60,21 +65,45 @@ share of the tap-like movement whose score is held at 1.00, where no FIRE can st
 | Labels | Folds | Taps at 1 false click/min of the movement recordings | at 2/min | Back test's own pick: taps / tap-like clicked | Taps where 10% of the tap-like movement clicks | where 20% | Tap-like movement held at 1.00 |
 |---|---|---|---|---|---|---|---|
 | `golden` (11-30) | 5 | +2.4 (34/6) | +2.1 (34/6) | +3.7 / +2.7 | -0.6 (3/7, 10 of 40 settings get there) | -0.8 (9/14, 23 of 40 settings get there) | 20.6% (11-29: 2.1%) |
-| **`pressed`** (make train) | 5 | +0.4 (23/17) | +0.7 (27/13) | +1.4 / +1.0 | +0.9 (23/12) | +0.9 (24/14) | 3.9% (11-29: 2.1%) |
+| **`tight`** (make train) | 5 | +0.1 (19/21) | +0.1 (18/22) | +0.2 / +0.3 | +1.3 (25/11) | +0.4 (25/15) | 2.0% (11-29: 2.1%) |
+| `confident` | 5 | +0.6 (25/15) | +0.5 (26/14) | +0.7 / +0.0 | +1.6 (25/10) | +1.1 (24/14) | 4.2% (11-29: 2.1%) |
+| `pressed` | 5 | +0.4 (23/17) | +0.7 (27/13) | +1.4 / +1.0 | +0.9 (23/12) | +0.9 (24/14) | 3.9% (11-29: 2.1%) |
 | `pressed` + the rows around each tap left out | 5 | +1.7 (30/10) | +1.8 (36/4) | +3.3 / +1.8 | +0.8 (7/9, 16 of 40 settings get there) | -0.0 (15/15) | 12.8% (11-29: 2.1%) |
-| `pressed_wide` (opt-in) | 5 | +1.6 (28/12) | +1.3 (31/9) | +2.3 / +0.5 | -0.3 (16/15) | -0.2 (19/17) | 6.0% (11-29: 2.1%) |
+| `pressed_wide` | 5 | +1.6 (28/12) | +1.3 (31/9) | +2.3 / +0.5 | -0.3 (16/15) | -0.2 (19/17) | 6.0% (11-29: 2.1%) |
 
 ![taps against false clicks on scripted movement and on tap-like movement](figures/tap_verified_labels.png)
 
 - **Scripted movement (left):** the recipes are within ~2 points; golden is on top, which is why it looked good.
 - **Tap-like movement (right):** each line starts where the fewest tap-like clicks any FIRE gives (in 3 of 4
   settings). Golden's starts at ~29%: below that no FIRE gets it, because its scores on tap-like movement sit at 1.00,
-  as on the device (median over its 40 settings: 18.8%; the 11-29 labels: 0%). `pressed` gets down to ~5% like the
-  11-29 labels; `pressed_wide` to ~9%.
+  as on the device (median over its 40 settings: 18.8%; the 11-29 labels: 0%). `tight` and `pressed` get down to
+  ~5% like the 11-29 labels (`pressed_wide`: ~9%).
 - Leaving out only the rows around each tap (`pressed` + rows left out: golden without the tap-like jolts left out)
   already holds 12.8% of the tap-like movement at 1.00: both of golden's changes fed it.
 - Training weights on the tap-like rows (x3, like tap on hand and fist) changed nothing (fold 0: −0.7 points at 1
   false click/min, 4 / 4): there are too few of them (3,114 rows of 1.5 million).
+
+## Tighter: only taps two votes back (`tight`, 12-02)
+
+Every taught tap of the TAP and SWIPE recordings and whether the tap teacher backs it (its highest score within
+±60 ms, at its level of 1 false event per minute of the movement recordings; at 0.5 per minute in brackets):
+
+| Taught tap | TAP | Teacher backs | SWIPE | Teacher backs |
+|---|---|---|---|---|
+| A press with a crisp contact | 13,630 | 97.1% (95.1%) | 8,185 | 96.7% (95.0%) |
+| A weak press (its jolt fails the contact gate) | 1,434 | 62.6% (57.3%) | 905 | 59.0% (53.0%) |
+| A tap the rhythm recovered (no press) | 929 | 93.6% (92.0%) | 308 | 94.2% (90.9%) |
+| The second tap inside one press (doubles, 240 bpm) | 678 | 83.0% (77.6%) | – | – |
+| A tap the beat and the teacher found (verify) | 25 | 100% | 13 | 100% |
+
+`confident` / `tight` teach only the backed ones; the rest are left out (−100..+150 ms around the jolt). The
+training half of fold 0: 8,988 taps instead of 9,579, 538 left out. The weak presses are the doubtful group: the
+teacher backs only 6 in 10. Left out rather than "not a tap" (the 11-29 labels) or "tap" (`pressed`): a press
+happened, the signal is not sure it was a tap.
+
+The shorter taught block is the other half of "tight": the rows taught as a tap stop closer to the peak. With it the
+share of tap-like movement held at 1.00 drops from 4.2% (`confident`) to 2.0%, the 11-29 labels' level, for about
+half a point of taps.
 
 ## The census: where the taps the labels miss are
 
@@ -83,7 +112,7 @@ All 1,339 TAP recordings, preset legacy (`claude_labeling/tap_signal.py`, `J.bea
 | | Count | Taught by the 11-29 labels as |
 |---|---|---|
 | Pressed taps (a crisp contact under a press) | 13,630 | tap |
-| Taps the pointer missed, recovered by the rhythm (strict jolt on an empty beat) | 761 | tap |
+| Taps the pointer missed, recovered by the rhythm (strict jolt on an empty beat) | 929 | tap |
 | Weak presses (a press, its jolt fails the contact gate) | 1,434 | not a tap (`pressed`: tap) |
 | Tap-like jolt under no press on an empty beat (recordings that follow their metronome) | 38 | not a tap (`verify`: tap if the teacher agrees: 25) |
 | ... off the beat | 399 | not a tap (kept) |

@@ -21,6 +21,9 @@ the training recordings with make train's mix (augmentation, every 2nd TAP / SWI
   presstap_edge         presstap + the rows just around each taught block left out (60 ms before / 120 after): golden
                         without the tap-like jolts left out
   presstap_edge_verify  presstap_edge + verify
+  presstap_verify_confirm  presstap_verify + confirm: every taught tap needs the teacher's vote too, the rest left out
+                        (preset confident)
+  ..._narrow            the taught block shorter: within 0.3 decades of the peak (not 0.4), up to 40 ms after (not 50)
   ..._wide              the taught block longer: while the contact axis stays within 0.8 decades of the peak (not 0.4),
                         up to 80 ms after it (not 50)
 
@@ -48,7 +51,8 @@ sys.path[:0] = [str(ROOT), str(ROOT / "research" / "gesture"), str(ROOT / "claud
 import tap_golden_study as G  # noqa: E402
 
 LABELS = ("legacy", "golden", "legacy_verify", "presstap", "presstap_verify", "presstap_edge", "presstap_edge_verify",
-          "presstap_wide", "presstap_verify_wide", "presstap_edge_verify_wide")
+          "presstap_wide", "presstap_verify_wide", "presstap_edge_verify_wide", "presstap_verify_confirm",
+          "presstap_verify_confirm_narrow")
 FIRES = tuple(range(8, 21))                 # 0.40 .. 1.00
 QUANT = (0.01, 0.02, 0.05)                  # event score: taps above the top 1% / 2% / 5% of the non-tap movements
 log = G.log
@@ -59,8 +63,8 @@ def variant_opts(variant):
     import tap_signal as TS
     if variant == "golden":
         return "golden"
-    base = variant.replace("_verify", "").replace("_wide", "")
-    o = dict(TS.PRESETS["legacy"], verify="_verify" in variant)
+    base = variant.replace("_verify", "").replace("_wide", "").replace("_confirm", "").replace("_narrow", "")
+    o = dict(TS.PRESETS["legacy"], verify="_verify" in variant, confirm="_confirm" in variant)
     if base.startswith("presstap"):
         o.update(weak="tap", nojolt="unknown")
     if base == "presstap_edge":
@@ -71,7 +75,7 @@ def variant_opts(variant):
 def variant_labels(df, folder, name, variant, teacher=None):
     """(y, quality, events) of one recording under a label variant"""
     import tap_signal as TS
-    TS.TOP_DROP, TS.TOP_AFTER_MS = (0.8, 80.0) if "_wide" in variant else (0.4, 50.0)
+    TS.TOP_DROP, TS.TOP_AFTER_MS = (0.8, 80.0) if "_wide" in variant else (0.3, 40.0) if "_narrow" in variant else (0.4, 50.0)
     y, J, q = TS.label(TS.signals(df), folder, name, variant_opts(variant), teacher=teacher)
     return y, q, J
 
@@ -98,7 +102,8 @@ def _rows_one(job):
     import tap_signal as TS
     src = BUILD._source(rec["rel"])
     df = pd.read_csv(src, low_memory=False)
-    teacher = (teacher_of(src, df, cache_dir) if ("_verify" in variant and rec["folder"] in TS.POS_FOLDERS) else None)
+    teacher = (teacher_of(src, df, cache_dir) if (("_verify" in variant or "_confirm" in variant)
+                                                  and rec["folder"] in TS.POS_FOLDERS) else None)
     y, q, J = variant_labels(df, rec["folder"], src.name, variant, teacher)
     y = np.asarray(y, np.int8)
     like = np.zeros(len(y), bool)                                          # the rows of the tap-like movement (weights
@@ -118,6 +123,7 @@ def _rows_one(job):
     return dict(X=X[keep], y=((y > 0) & (cid == 1)).astype(np.int8)[keep], cid=cid[keep],
                 t=df["Timestamp"].to_numpy(np.float64)[keep], rel=rec["rel"], left_out=int((y < 0).sum()),
                 taps=int(q.get("taps", 0) or 0), verified=int(q.get("n_verified", 0) or 0),
+                unconfirmed=int(q.get("n_unconfirmed", 0) or 0),
                 weak=int(q.get("n_weak", 0) or 0), release=np.zeros(int(keep.sum()), bool), like=like[keep])
 
 
@@ -142,7 +148,8 @@ def rows(nw, work, variant, test_fold=0):
     y = np.concatenate([r["y"] for r in out])
     log(f"rows {variant}: {len(out)} recordings, {len(y):,} rows, {int(y.sum()):,} tap rows, "
         f"{sum(r['left_out'] for r in out):,} rows left out (-1), {sum(r['taps'] for r in out):,} taps "
-        f"({sum(r['verified'] for r in out)} verified, {sum(r['weak'] for r in out)} weak presses)")
+        f"({sum(r['verified'] for r in out)} verified, {sum(r['weak'] for r in out)} weak presses, "
+        f"{sum(r['unconfirmed'] for r in out)} left out unconfirmed)")
 
 
 # ================================================================================================ train

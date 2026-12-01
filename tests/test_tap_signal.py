@@ -149,6 +149,31 @@ def test_pressed_teaches_pressed_taps_and_keeps_the_tap_like_jolts_as_not_a_tap(
     assert np.array_equal(yw == -1, yp == -1)
 
 
+def test_confident_teaches_only_taps_the_teacher_backs_too():
+    """confident: a tap needs the tap teacher's vote as well; a pressed tap (crisp or weak) it does not back is left
+    out (-100..+150 ms), neither a tap nor "not a tap"; the rest is pressed's labels"""
+    tt = np.arange(1000.0, 8001.0, 1000.0)
+    s = recording([(x, 5000.0) for x in tt], [(x - 20, x + 110) for x in tt])
+    s["acc"][np.abs(s["t"] - 3000.0) < 80, :, 3:5] = 3.0          # 3000: a weak press
+    t = s["t"]; name = "p_MidTap_Horizontal_Default_60bpm_x.csv.gz"
+    win = lambda a, b: (t >= a) & (t <= b)
+    teacher = np.full(int(t[-1] // 10) + 1, 0.99)
+    for x in (5000.0, 3000.0):                                      # the teacher does not see a tap at 5000 / 3000
+        teacher[int((x - 100) // 10):int((x + 100) // 10) + 1] = 0.1
+    yp, _, qp = TS.label(s, "TAP", name, "pressed")
+    yc, Jc, qc = TS.label(s, "TAP", name, "confident", teacher=teacher)
+    assert qc["n_unconfirmed"] == 2 and qc["taps"] == qp["taps"] - 2
+    for x in (5000.0, 3000.0):
+        assert (yc[win(x - 80, x + 120)] == -1).all() and (yp[win(x - 10, x + 40)] == 1).any()
+    assert np.array_equal(yc[win(0, 2500)], yp[win(0, 2500)]) and ((yc == 1) <= (yp == 1)).all()
+    assert set(Jc.role) >= {"contact", "unconfirmed"} and TS.needs_teacher("confident")
+    with pytest.raises(ValueError):
+        TS.label(s, "TAP", name, "confident")
+    yt, _, qt = TS.label(s, "TAP", name, "tight", teacher=teacher)  # the same taps, a shorter taught block
+    assert qt["taps"] == qc["taps"] and ((yt == 1) <= (yc == 1)).all() and (yt == 1).sum() < (yc == 1).sum()
+    assert np.array_equal(yt == -1, yc == -1) and TS.needs_teacher("tight")
+
+
 def test_tap_like_jolts_against_the_beat_and_verify():
     """a tap-like jolt (contact gate + EMG ch1 burst) under no press: on an empty beat it is a tap when the tap
     teacher agrees (verify, two votes), off the beat it stays "not a tap" whatever the teacher says; a strict one on
