@@ -397,6 +397,45 @@ def test_backtest_replay_counts_taps_doubles_and_false_events(monkeypatch):
     assert BT.levels([0.0, 0.0249, 0.025, 0.8749, 0.875, 1.0]).tolist() == [0, 0, 1, 17, 18, 20]   # nearest 0.05
 
 
+def test_backtest_hold_lasts_as_long_as_on_the_device(monkeypatch):
+    """a recording that lost rows over BLE: CONFIRM_RUNS device runs (225 a second) are fewer of its rows"""
+    import backtest_tap_f1 as BT
+    monkeypatch.setattr(BT, "CONFIRM_RUNS", 4)
+    monkeypatch.setattr(BT, "DEVICE_RUNS_PER_S", 225.0)
+    at = lambda rate: np.arange(0, 10000, 1000.0 / rate)
+    monkeypatch.setattr(BT, "HOLD", "device")
+    assert [BT.hold_rows(at(r)) for r in (225, 174, 130, 60, 400)] == [4, 3, 2, 1, 4]
+    t = at(130); q = np.zeros(len(t), np.int16); q[np.flatnonzero(t >= 3000)[:3]] = 19   # 3 rows: 23 ms of signal
+    fist = lambda: BT.summarize(BT.replay("FINGER", "x_Fist&Stretch_Horizontal_x.csv", t, np.zeros(len(t), bool), q,
+                                          fires=(18,))[18])["false_fist_pm"]
+    assert fist() > 0                                              # longer than 4 device runs: a click on the device
+    monkeypatch.setattr(BT, "HOLD", "rows")
+    assert BT.hold_rows(at(130)) == 4 and fist() == 0.0            # 4 recorded rows: the replay before 2026-12-01
+
+
+def test_backtest_counts_clicks_on_tap_like_movement(monkeypatch):
+    """tap-like movement (off-beat tap-signature jolts under no press): the share that got a click, added to the false
+    rate in U (weight 2 of the movement kinds' 10), without diluting the movement kinds"""
+    import backtest_tap_f1 as BT
+    t = np.arange(0, 7000, 10.0); q = np.zeros(len(t), np.int16); ptr = np.zeros(len(t), bool)
+    for on in (1500, 3500):
+        ptr[(t >= on) & (t < on + 80)] = True
+        q[(t >= on + 10) & (t < on + 60)] = 19                     # both presses clicked
+    q[(t >= 2010) & (t < 2060)] = 19                               # a click on the first tap-like movement only
+    like = np.array([500.0, 2000.0, 4500.0])                       # 500: in the warm-up, not counted
+    r = BT.replay("TAP", "x_MidTap_Vertical_Default_60bpm_x.csv", t, ptr, q, fires=(18,), like=like)
+    monkeypatch.setattr(BT, "TAPLIKE_WEIGHT", 2.0)
+    s = BT.summarize(r[18])
+    assert s["taplike_n"] == 2 and s["taplike"] == 0.5 and s["taps"] == 1.0
+    assert s["false_taplike_pm"] == pytest.approx(0.5 * BT.TAPLIKE_PER_MIN)
+    assert s["taplike_term"] == pytest.approx(2.0 / BT.KIND_WEIGHT_SUM * s["false_taplike_pm"])
+    assert s["false_weighted_pm"] == 0.0                           # the movement kinds' mean is unchanged
+    assert s["U"] == pytest.approx(100.0 - BT.LAMBDA * s["taplike_term"]) and s["U_se"] > 0
+    monkeypatch.setattr(BT, "TAPLIKE_WEIGHT", 0.0)                 # reported, not counted
+    assert BT.summarize(r[18])["U"] == pytest.approx(100.0)
+    assert BT.summarize(BT.replay("TAP", "x.csv", t, ptr, q, fires=(18,))[18])["taplike_n"] == 0
+
+
 def test_backtest_fire_is_the_highest_within_one_standard_error_of_the_best():
     import backtest_tap_f1 as BT
     curve = {12: dict(U=75.0, U_se=4.0), 13: dict(U=74.0, U_se=4.0), 14: dict(U=71.5, U_se=4.0),

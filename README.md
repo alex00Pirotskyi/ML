@@ -73,9 +73,11 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
 1. **Folds** are recording files, stratified by gesture (`fold_split.py` -> `DATA/fold_roadmap_files.json`); never a
    person split or fold. Fold 0 is held out from everything below.
 2. **Labels** once per recording: signal labels with a repaired pointer (`claude_labeling/tap_signal.py`, preset
-   `legacy`). `LABELS=golden NEGW=1`: no real tap taught as "not a tap"; better on every held-out fold of the
-   recordings, but too strict on the device on 2026-11-30
-   ([research/gesture/TAP_GOLDEN_RECIPE.md](research/gesture/TAP_GOLDEN_RECIPE.md)).
+   `pressed`: every press the signal backs is a tap, weak presses too; a press with no jolt is left out; jolts that
+   look like a tap under no press stay "not a tap"). `LABELS=pressed_wide`: a wider taught block (try it on the
+   device); `LABELS=verified`: + taps the pointer missed that the beat and the tap teacher both confirm; `LABELS=legacy`:
+   the 11-29 labels; `LABELS=golden NEGW=1`: the 11-30 labels that failed on the device
+   ([research/gesture/TAP_VERIFIED_LABELS.md](research/gesture/TAP_VERIFIED_LABELS.md)).
 3. **Inputs** (`build_tap_f1_dataset.py` -> `DATA/DATA_TAP_F1/`): WL, WL_head and WL_tail removed (`WL=0`: none of
    the 9 fields `p_core->wl` / `wl_head` / `wl_tail` on the 3 channels, nor their ratios; the bundle refuses a model
    that reads one; Lean-lite, relative to its own recent WL, stays, `LITE=0` drops it too); candidates are the raw
@@ -98,7 +100,12 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
    finger and tap on hand (its own kind) counted twice, then averaged over clean and the band changes. A tap counts
    only once the score has been above the threshold on 4 model runs in a row (`RUNS=4`, `TG_CONFIRM_RUNS`, ~18 ms
    of signal, never one sample; counted in runs, not ms, so the device clock cannot break it; the 2nd tap of a
-   double too). The model with the best U wins; models
+   double too). The replay holds it as long as the device does (`HOLD=device`): a recording lost ~20% of its rows
+   over BLE, so 4 device runs are about 3 of its rows (`HOLD=rows`: 4 rows, stricter than the device). Tap-like
+   movement counts too (`LIKEW=2`): jolts with the tap signature under no press, off the beat, in the TAP recordings
+   that follow their metronome, the kind the device clicked on; the share that gets a click is added to the false
+   rate in U ([research/gesture/TAP_VERIFIED_LABELS.md](research/gesture/TAP_VERIFIED_LABELS.md)). The model with the
+   best U wins; models
    within one standard error of it are as good, and among those XGBoost goes first, then the smallest. Its FIRE is
    the highest within one standard error of its best U, so a thin held-out fold leans to fewer false taps.
 7. **Firmware files** (`export_tap_bundle.py` -> `TAP_MODELS_F1_FILEFOLDS/firmware/`), in the firmware's own layout
@@ -110,8 +117,8 @@ make labels-zip  # TAP + SWIPE recordings, each + a tap_label column (1 tap / 0 
    click with the back test (which scores what this code does: nearest-0.05 Q20, 1.1 s warm-up, HID clicks;
    `BACKTEST_MODE=deferred` for TAP / DOUBLE_TAP exclusive).
 
-Settings: `LABELS=legacy|golden|v10rescue|v10`, `FEATURES=rfe|newacc|leg|new|lite`, `EMG=within|robust|all`, `AUG=1|0`,
-`LITE=1`, `RFE_ROWS=400000`, `TAPROWS=0.5`, `WL=0`, `HANDW=3`, `FISTW=3`, `FINGERW=1`, `NEGW=0.5`, `RUNS=4`, `NEGROWS=edge|all`, `TRIALS=100`; back test `BACKTEST_LAMBDA=2` (points of taps per
+Settings: `LABELS=pressed|pressed_wide|verified|legacy|golden|v10rescue|v10`, `FEATURES=rfe|newacc|leg|new|lite`, `EMG=within|robust|all`, `AUG=1|0`,
+`LITE=1`, `RFE_ROWS=400000`, `TAPROWS=0.5`, `WL=0`, `HANDW=3`, `FISTW=3`, `FINGERW=1`, `NEGW=0.5`, `RUNS=4`, `HOLD=device|rows`, `LIKEW=2`, `NEGROWS=edge|all`, `TRIALS=100`; back test `BACKTEST_LAMBDA=2` (points of taps per
 false tap per minute), `BACKTEST_SE=1` (0: the best U as is), `BACKTEST_PREFER=XGBoost` (empty: no type first),
 `BACKTEST_STRESS_TOP=all`, `BACKTEST_MODE=hid` (`deferred`: TAP / DOUBLE_TAP exclusive); `OBJECTIVE=f1|brier|logloss` (Optuna's first objective), `RULE=u|budget` and `BUDGET=1` (the back test: the best U, or the most taps under BUDGET false taps per minute, FIRE 0.25-0.95, `BACKTEST_FIRE_MAX=1.00` up to 1.00; research/gesture/TAP_BRIER_BUDGET.md). The 2026-11-27 setup: `make train EMG=all
 AUG=0`. Evidence: [research/gesture/TAP_F1_LEGACY.md](research/gesture/TAP_F1_LEGACY.md),

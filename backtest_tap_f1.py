@@ -77,8 +77,27 @@ DIP, MIN_GAP_MS, WINDOW_MS, LOCKOUT_MS = 4, 150.0, 400.0, 300.0
 CONFIRM_RUNS = int(os.environ.get("BACKTEST_CONFIRM_RUNS", "4"))   # TG_CONFIRM_RUNS: model runs in a row at / above
                                        # the threshold before a tap counts (4: ~18 ms of signal; 1: one run). In runs, not
                                        # ms: the 13 ms hold of 2026-11-30 never completed on the device
+HOLD = os.environ.get("BACKTEST_HOLD", "device")   # device: the hold lasts as long as on the device. The device runs the
+                                       # model DEVICE_RUNS_PER_S times a second; a recording lost ~20% of its rows over
+                                       # BLE (median 174 of ~215-225 rows/s, 2026-12-01), so CONFIRM_RUNS of its rows last
+                                       # longer than CONFIRM_RUNS device runs: the replay holds round(CONFIRM_RUNS x the
+                                       # recording's rows/s / DEVICE_RUNS_PER_S) rows (1..CONFIRM_RUNS). rows: CONFIRM_RUNS rows
+DEVICE_RUNS_PER_S = float(os.environ.get("BACKTEST_DEVICE_RUNS_PER_S", "225"))   # MODEL_EXECUTION_PERIOD_US 4444
+if HOLD not in ("device", "rows"):
+    raise SystemExit(f"BACKTEST_HOLD={HOLD!r}: device or rows")
 LAMBDA = float(os.environ.get("BACKTEST_LAMBDA", "2.0"))
 KIND_WEIGHT = dict(fist=2.0, finger=2.0, hand=2.0, wrist=1.0, arm=1.0, band=1.0, nothing=1.0)   # hand: tap on hand
+# Tap-like movement (2026-12-01): in the TAP recordings that follow their metronome, jolts with the tap signature
+# (contact gate + EMG ch1 >= 2 dB) under no pointer press and off the beat (claude_labeling/tap_signal.py, J.beat ==
+# "off"): movement that looks like a tap, the kind the device clicked on (live fists scored 1.00 like taps). The share
+# of them that get a click (-100..+150 ms), at TAPLIKE_PER_MIN of them a minute (the pace of the scripted movement
+# recordings, 60 bpm), is added to the movement kinds' mean false rate with weight TAPLIKE_WEIGHT out of their
+# weights (10): U = taps - LAMBDA x (mean false rate + TAPLIKE_WEIGHT / 10 x tap-like per minute). Added, not one more
+# kind in the mean, so it does not dilute fist / finger / tap on hand. 0: reported, not counted.
+TAPLIKE_PER_MIN = 60.0
+TAPLIKE_WEIGHT = float(os.environ.get("BACKTEST_TAPLIKE_WEIGHT", "2.0"))
+TAPLIKE_WIN = (-100.0, 150.0)
+KIND_WEIGHT_SUM = sum(KIND_WEIGHT.values())
 STRESS_TOP = os.environ.get("BACKTEST_STRESS_TOP", "all")    # models replayed under band changes: all, or the N best
 SE_RULE = float(os.environ.get("BACKTEST_SE", "1.0"))         # FIRE and model: within this many SE of the best U
 PREFER = os.environ.get("BACKTEST_PREFER", "XGBoost")          # model type first among the models as good as the best
@@ -104,6 +123,16 @@ def levels(p):
     return np.clip(np.floor(np.asarray(p, np.float64) * 20.0 + 0.5 + 1e-9), 0, 20).astype(np.int16)
 
 
+def hold_rows(t):
+    """rows of one recording the hold lasts (BACKTEST_HOLD): device: CONFIRM_RUNS device runs in the recording's rows
+    (rows/s x CONFIRM_RUNS / DEVICE_RUNS_PER_S, 1..CONFIRM_RUNS); rows: CONFIRM_RUNS"""
+    t = np.asarray(t, np.float64)
+    if HOLD == "rows" or len(t) < 2 or t[-1] <= t[0]:
+        return CONFIRM_RUNS
+    rows_s = (len(t) - 1) / ((t[-1] - t[0]) / 1000.0)
+    return int(min(CONFIRM_RUNS, max(1, round(CONFIRM_RUNS * rows_s / DEVICE_RUNS_PER_S))))
+
+
 def clicks(q, t, cfg):
     """click times (ms) of model_execution.c + test_air_touch_models() for one recording's score stream: the rule
     from WARMUP_MS after the first row; one click per TG_TAP / TG_DOUBLE_TAP (hid), deferred: 1 per TAP, 2 per
@@ -118,13 +147,28 @@ def clicks(q, t, cfg):
 
 
 # ================================================================================================ one recording
-def replay(folder, rel, t, ptr, q, fires=FIRES):
-    """counts of one recording for every FIRE: dict fire -> {name: number}"""
+def tap_like(df, folder, name):
+    """times (ms from the first row) of the tap-like movement of one TAP recording (tap_signal.py, preset legacy:
+    J.beat == "off"), empty for every other recording"""
+    if folder != "TAP":
+        return np.zeros(0)
+    if str(ROOT / "claude_labeling") not in sys.path:
+        sys.path.insert(0, str(ROOT / "claude_labeling"))
+    import tap_signal as TS
+    _, J, _ = TS.label(TS.signals(df), folder, name, "legacy")
+    return np.sort(J.t[J.beat == "off"].to_numpy(np.float64)) if len(J) and "beat" in J else np.zeros(0)
+
+
+def replay(folder, rel, t, ptr, q, fires=FIRES, like=None):
+    """counts of one recording for every FIRE: dict fire -> {name: number}. like: tap_like() of the recording"""
     t = np.asarray(t, np.float64); t = t - t[0]
     kind = EV.rec_kind(folder, rel)
     run = t >= WARMUP_MS                       # model_execution.c: no tap rule in the first 1.1 s of the stream
     tq, qq = t[run], np.asarray(q)[run]
     minutes = max(float(t[-1]) - WARMUP_MS, 0.0) / 6e4 if len(t) > 1 else 0.0
+    hold = hold_rows(t)
+    like = np.zeros(0) if like is None else np.asarray(like, np.float64)
+    like = like[(like >= WARMUP_MS + 100.0) & (like <= t[-1] - TAPLIKE_WIN[1])] if len(t) else like[:0]
     out = {}
     if folder in ("TAP", "SWIPE"):
         pr = EV.presses(t, ptr)
@@ -132,9 +176,14 @@ def replay(folder, rel, t, ptr, q, fires=FIRES):
         gap = np.diff(np.r_[-1e18, pr])
         kinds = np.array([(("double_2nd" if g < EV.PAIR_MS else "double_1st") if kind == "double" else kind) for g in gap])
     for f in fires:
-        cfg = config(f)
+        cfg = config(f, confirm_runs=hold)
         gestures, _ = TG.simulate(qq, tq, cfg)
         c = {}
+        if len(like):                                             # tap-like movement: clicked or not
+            ct = np.sort(np.array([g[1] for g in gestures] + [g[2] for g in gestures if g[0] == TG.DOUBLE_TAP
+                                                              and not cfg.immediate], np.float64))
+            c["n|taplike"] = int(len(like))
+            c["hit|taplike"] = int(sum(bool(np.any((ct >= x + TAPLIKE_WIN[0]) & (ct <= x + TAPLIKE_WIN[1]))) for x in like))
         if folder in ("TAP", "SWIPE") and cfg.immediate:          # hid: every gesture is one click
             ot = np.array([g[1] for g in gestures], np.float64)
             dbl_click = np.array([g[0] == TG.DOUBLE_TAP for g in gestures], bool)
@@ -197,20 +246,29 @@ def summarize(c):
     m["false_double_pm"] = sum(g(f"falsedbl|{k}") for k in EV.NEG_KINDS) / max(mins, 1e-9)
     for k in EV.NEG_KINDS:
         m[f"false_{k}_pm"] = g(f"false|{k}") / max(g(f"min|{k}"), 1e-9)
+    m["taplike_n"] = int(g("n|taplike"))                            # tap-like movement: the share clicked, and
+    m["taplike"] = g("hit|taplike") / max(g("n|taplike"), 1)       # at TAPLIKE_PER_MIN movements a minute
+    m["false_taplike_pm"] = TAPLIKE_PER_MIN * m["taplike"]
     seen = [k for k in EV.NEG_KINDS if g(f"min|{k}") > 0]          # every movement kind counts by its weight, not
     m["false_weighted_pm"] = (sum(KIND_WEIGHT[k] * m[f"false_{k}_pm"] for k in seen) /   # by how long it was recorded
                               max(sum(KIND_WEIGHT[k] for k in seen), 1e-9))
+    w_like = TAPLIKE_WEIGHT / KIND_WEIGHT_SUM if g("n|taplike") > 0 else 0.0
+    m["taplike_term"] = w_like * m["false_taplike_pm"]              # added to the false rate in U
     m["minutes_no_tap"] = mins
     m["double_pairs_n"] = int(g("n|pair")); m["singles_n"] = int(g("n|single"))
     for k in ("fist", "finger", "hand"):
         m[f"minutes_{k}"] = g(f"min|{k}")
-    m["U"] = 100.0 * m["taps"] - LAMBDA * m["false_weighted_pm"]
+    m["U"] = 100.0 * m["taps"] - LAMBDA * (m["false_weighted_pm"] + m["taplike_term"])
     hits = sum(g(f"hit|{k}") for k in TAP_KINDS)
     pt = (hits + 1.0) / (tap_n + 2.0)                                  # binomial presses (add-one: never 0 or 1)
     var_taps = 1e4 * pt * (1.0 - pt) / max(tap_n, 1)
     w_all = max(sum(KIND_WEIGHT[k] for k in seen), 1e-9)               # Poisson false events, >= 1 event per kind
     var_false = sum((KIND_WEIGHT[k] / w_all) ** 2 * max(g(f"false|{k}"), 1) / g(f"min|{k}") ** 2 for k in seen)
-    m["U_se"] = float(np.sqrt(var_taps + LAMBDA ** 2 * var_false))
+    var_like = 0.0
+    if w_like > 0:                                                     # binomial share (add-one), at TAPLIKE_PER_MIN
+        n_l = g("n|taplike"); pl = (g("hit|taplike") + 1.0) / (n_l + 2.0)
+        var_like = (w_like * TAPLIKE_PER_MIN) ** 2 * pl * (1.0 - pl) / max(n_l, 1)
+    m["U_se"] = float(np.sqrt(var_taps + LAMBDA ** 2 * (var_false + var_like)))
     m["taps_se"] = float(np.sqrt(var_taps) / 100.0)                   # of the share of presses
     m["false_se"] = float(np.sqrt(var_false))                          # of false_weighted_pm
     return m
@@ -281,12 +339,21 @@ def _init(train_folder, names, fires):
     _W["fires"] = fires
 
 
+def _like_of(folder, name):
+    """tap-like movement of a held-out recording, from its raw source (the training data's rows are the same rows)"""
+    if folder != "TAP":
+        return np.zeros(0)
+    import build_tap_f1_dataset as BUILD
+    return tap_like(pd.read_csv(BUILD._source(f"DATA_TAP/{folder}/{name}"), low_memory=False), folder, name)
+
+
 def _nominal_job(path):
     p = Path(path)
     df = pd.read_csv(p, usecols=_W["names"] + ["timestamp", "PointerState"])
     X = df[_W["names"]].to_numpy(np.float32)
     t = df["timestamp"].to_numpy(np.float64); ptr = df["PointerState"].to_numpy() > 0
-    return [replay(p.parent.name, p.name, t, ptr, levels(EV._predict(m["container"], X)), _W["fires"])
+    like = _like_of(p.parent.name, p.name)
+    return [replay(p.parent.name, p.name, t, ptr, levels(EV._predict(m["container"], X)), _W["fires"], like)
             for m in _W["models"]]
 
 
@@ -308,6 +375,7 @@ def _stress_job(job):
         fr = pd.read_csv(lp, usecols=["lean8_frames"]).lean8_frames.to_numpy()
     fm = F.FeatureMaker(raw_cols + (F.LITE_COLUMNS if fr is not None else []), _W["names"])
     t = df["Timestamp"].to_numpy(np.float64); ptr = df["PointerState"].to_numpy() > 0
+    like = tap_like(df, src.parent.name, src.name)
     out = {}
     for kind in AUG.STRESS_KINDS:
         B = AUG.apply(B0, raw_cols, AUG.stress(Path(rel).name, kind), idx)
@@ -315,7 +383,7 @@ def _stress_job(job):
             B = np.hstack([B, F.lite_rows(B, raw_cols, fr)])
         X = fm(B)
         out[kind] = [replay(src.parent.name, src.name, t, ptr, levels(EV._predict(_W["models"][i]["container"], X)),
-                            _W["fires"]) for i in picks]
+                            _W["fires"], like) for i in picks]
     return out
 
 
@@ -411,7 +479,7 @@ def backtest(train_folder, data=ROOT / "DATA" / "DATA_TAP_F1", fold=0, roadmap=R
         r["tie"] = r in near
     choice = dict(model=win["tag"], header=win["header"], fire_q20=int(win["fire"]), second_q20=int(win["second"]),
                   dip_q20=DIP, min_gap_ms=MIN_GAP_MS, window_ms=WINDOW_MS, lockout_ms=LOCKOUT_MS, confirm_runs=CONFIRM_RUNS,
-                  lambda_=LAMBDA,
+                  hold=HOLD, device_runs_per_s=DEVICE_RUNS_PER_S, taplike_weight=TAPLIKE_WEIGHT, lambda_=LAMBDA,
                   se_rule=SE_RULE, prefer=PREFER, fire_best_u_q20=int(win["fire_best_u"]), U_best=win["U_best"],
                   mode=MODE, warmup_ms=WARMUP_MS, q20="nearest", rule=RULE, budget=BUDGET,
                   fire_min=FIRES[0] / 20, meets_budget=win.get("meets"),
@@ -424,8 +492,8 @@ def backtest(train_folder, data=ROOT / "DATA" / "DATA_TAP_F1", fold=0, roadmap=R
         f"{CONFIRM_RUNS} run{'s' if CONFIRM_RUNS > 1 else ''}, taps "
         f"{100 * win['nominal']['taps']:.1f}%, false {win['nominal']['false_pm']:.2f}/min "
         f"(fist {win['nominal']['false_fist_pm']:.2f}, finger {win['nominal']['false_finger_pm']:.2f}, tap on hand "
-        f"{win['nominal']['false_hand_pm']:.2f}) in "
-        f"{time.time() - t0:.0f} s")
+        f"{win['nominal']['false_hand_pm']:.2f}), tap-like movement clicked {100 * win['nominal']['taplike']:.1f}% of "
+        f"{win['nominal']['taplike_n']} in {time.time() - t0:.0f} s")
     return choice
 
 
@@ -436,7 +504,10 @@ def report(res, win, n_files, fold):
     md = [f"# TAP back test: held-out fold {fold}, {n_files} recordings", "",
           "Every row scored, then what the firmware runs (model_execution.c + tap_gestures.h): q = the model's "
           "nearest-0.05 Q20 (FIRE 0.70 fires from p >= 0.675), the tap rule from 1.1 s after the stream start, "
-          + (f"a tap once q has been >= FIRE on {CONFIRM_RUNS} model runs in a row (TG_CONFIRM_RUNS, no clock), "
+          + (f"a tap once q has been >= FIRE on {CONFIRM_RUNS} model runs in a row (TG_CONFIRM_RUNS, no clock; "
+             + (f"replayed as long as on the device: {CONFIRM_RUNS} of its {DEVICE_RUNS_PER_S:g} runs a second are "
+                f"round({CONFIRM_RUNS} x rows/s / {DEVICE_RUNS_PER_S:g}) rows of a recording that lost rows over BLE), "
+                if HOLD == "device" else f"{CONFIRM_RUNS} recorded rows), ")
              if CONFIRM_RUNS > 1 else "FIRE rising edge (one run), ")
           + "150 ms refractory, the next tap 150..400 ms later after a dip below 0.20 with "
           + (f"q >= SECOND (FIRE - 0.15) held {CONFIRM_RUNS} runs too; " if CONFIRM_RUNS > 1 else "q >= SECOND (FIRE - 0.15); ")
@@ -444,10 +515,15 @@ def report(res, win, n_files, fold):
              if MODE == "hid" else "deferred (TAP when the window closes, DOUBLE_TAP at the 2nd tap, 300 ms lockout). ")
           + f"taps = pointer presses matched by a {'click' if MODE == 'hid' else 'tap onset'} -100..+250 ms; false = "
           f"{'clicks' if MODE == 'hid' else 'TAP / DOUBLE_TAP events'} per minute of the no-tap recordings. "
-          f"U = taps (%) - {LAMBDA:g} x the mean false rate over the "
-          f"movement kinds (fist, finger and tap on hand count twice); U with band changes = the mean of U over clean, "
-          f"placement, "
-          f"hum (mean of the zones) and rotation. "
+          f"Tap-like = jolts with the tap signature under no pointer press, off the beat, in the TAP recordings that "
+          f"follow their metronome (claude_labeling/tap_signal.py J.beat off): the share that got a click "
+          f"{TAPLIKE_WIN[0]:+.0f}..{TAPLIKE_WIN[1]:+.0f} ms"
+          + (f", at {TAPLIKE_PER_MIN:g} of them a minute (the scripted recordings' pace) added to the false rate with "
+             f"weight {TAPLIKE_WEIGHT:g} of {KIND_WEIGHT_SUM:g}. " if TAPLIKE_WEIGHT > 0 else " (reported, not counted). ")
+          + f"U = taps (%) - {LAMBDA:g} x (the mean false rate over the "
+          f"movement kinds, fist, finger and tap on hand counting twice"
+          + (f", + {TAPLIKE_WEIGHT:g} / {KIND_WEIGHT_SUM:g} x tap-like per minute" if TAPLIKE_WEIGHT > 0 else "")
+          + "); U with band changes = the mean of U over clean, placement, hum (mean of the zones) and rotation. "
           + (f"Rule `budget`: FIRE per model ({FIRES[0] / 20:.2f}..{FIRES[-1] / 20:.2f}) is the lowest whose false taps with band "
              f"changes (the mean over clean, placement, hum and rotation; per minute, the mean over the movement kinds, "
              f"fist, finger and tap on hand twice) + {SE_RULE:g} standard error stay under {BUDGET:g} per minute. Model: the most "
@@ -463,11 +539,11 @@ def report(res, win, n_files, fold):
           f"Held-out exposure: {n0['presses']} tap presses, {n0['double_pairs_n']} double-tap pairs, {n0['singles_n']} "
           f"single taps, {n0['minutes_no_tap']:.1f} minutes of no-tap recordings (fist {n0['minutes_fist']:.1f}, finger "
           f"{n0['minutes_finger']:.1f}, tap on hand {n0['minutes_hand']:.1f}); one false event in the fist recordings is "
-          f"{1 / max(n0['minutes_fist'], 1e-9):.2f} per minute.", "",
+          f"{1 / max(n0['minutes_fist'], 1e-9):.2f} per minute; {n0['taplike_n']} tap-like movements.", "",
           f"| Model | Type | Bytes | FIRE | U | Taps | Soft | 240 bpm | {DBL_COL} | {SGL_COL} | "
-          "False/min | Fist/min | Finger/min | Tap on hand/min | Wrist/min | Arm/min | Band/min | U with band changes | "
-          "Best of it (FIRE) |" + (" Taps / false with band changes |" if RULE == "budget" else ""),
-          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|" + ("---|" if RULE == "budget" else "")]
+          "False/min | Fist/min | Finger/min | Tap on hand/min | Tap-like clicked | Wrist/min | Arm/min | Band/min | "
+          "U with band changes | Best of it (FIRE) |" + (" Taps / false with band changes |" if RULE == "budget" else ""),
+          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|" + ("---|" if RULE == "budget" else "")]
     ranked = (sorted(res, key=lambda r: (not r.get("meets"), -(r.get("taps_sel") or 0), r["bytes"] or 1e12))
               if RULE == "budget" else sorted(res, key=lambda r: (-r["U_best"], r["bytes"] or 1e12)))
     for r in ranked:
@@ -476,7 +552,8 @@ def report(res, win, n_files, fold):
         md.append(f"| {name}{' *' if r.get('tie') else ''} | {r['model_type']} | {r['bytes']} | {r['fire'] / 20:.2f} | "
                   f"{n['U']:.1f} | {p(n['taps'])} | {p(n['soft'])} | {p(n['fast240'])} | {p(n['double_pairs'])} | "
                   f"{p(n['single_as_double'])} | {f2(n['false_pm'])} | {f2(n['false_fist_pm'])} | "
-                  f"{f2(n['false_finger_pm'])} | {f2(n['false_hand_pm'])} | {f2(n['false_wrist_pm'])} | {f2(n['false_arm_pm'])} | "
+                  f"{f2(n['false_finger_pm'])} | {f2(n['false_hand_pm'])} | {p(n['taplike'])} | "
+                  f"{f2(n['false_wrist_pm'])} | {f2(n['false_arm_pm'])} | "
                   f"{f2(n['false_band_pm'])} | {'' if r['U_final'] is None else f'{r_final(r):.1f}'} | "
                   f"{r['U_best']:.1f} ({r['fire_best_u'] / 20:.2f}) |"
                   + (f" {p(r['taps_sel'])} / {f2(r['false_sel'])}"
@@ -485,16 +562,17 @@ def report(res, win, n_files, fold):
     rb = win["robust"]
     md += ["", "Chosen model, every FIRE (SECOND = FIRE - 0.15; +- one standard error):", "",
            f"| FIRE | U | Taps | {DBL_COL} | {SGL_COL} | False/min | Fist/min | Finger/min | Tap on hand/min | "
-           f"{'Next-tap clicks' if MODE == 'hid' else 'False DOUBLE_TAP'}/min | Clicks no press explains in tap "
-           f"recordings/min | U with band changes |"
+           f"Tap-like clicked | {'Next-tap clicks' if MODE == 'hid' else 'False DOUBLE_TAP'}/min | Clicks no press "
+           f"explains in tap recordings/min | U with band changes |"
            + (" Taps / false with band changes |" if RULE == "budget" and rb else ""),
-           "|---|---|---|---|---|---|---|---|---|---|---|---|" + ("---|" if RULE == "budget" and rb else "")]
+           "|---|---|---|---|---|---|---|---|---|---|---|---|---|" + ("---|" if RULE == "budget" and rb else "")]
     for f in FIRES:
         n = win["curve"][f]
         mark = " (chosen)" if f == win["fire"] else " (best)" if f == win["fire_best_u"] else ""
         md.append(f"| {f / 20:.2f}{mark} | {n['U']:.1f} +- {n['U_se']:.1f} | {p(n['taps'])} | {p(n['double_pairs'])} | "
                   f"{p(n['single_as_double'])} | {f2(n['false_pm'])} | {f2(n['false_fist_pm'])} | "
-                  f"{f2(n['false_finger_pm'])} | {f2(n['false_hand_pm'])} | {f2(n['false_double_pm'])} | "
+                  f"{f2(n['false_finger_pm'])} | {f2(n['false_hand_pm'])} | {p(n['taplike'])} | "
+                  f"{f2(n['false_double_pm'])} | "
                   f"{f2(n.get('extra_taprec_pm', 0.0))} | "
                   f"{robust_cell(rb, f)} |"
                   + (f" {p(rb[f]['taps'])} / {f2(rb[f]['false'])} +- {f2(rb[f]['false_se'])} |"
@@ -504,12 +582,13 @@ def report(res, win, n_files, fold):
     if shown:
         md += ["", "Band changes (tap_f1_augment.stress, each held-out recording its own random draw), at each model's "
                "FIRE, the best models:", "",
-               "| Model | Change | U | Taps | False/min | Fist/min | Finger/min | Tap on hand/min |",
-               "|---|---|---|---|---|---|---|---|"]
+               "| Model | Change | U | Taps | False/min | Fist/min | Finger/min | Tap on hand/min | Tap-like clicked |",
+               "|---|---|---|---|---|---|---|---|---|"]
         for r in shown:
             for k, n in [("clean", r["nominal"])] + list(r["stress"].items()):
                 md.append(f"| {r['tag']} | {k} | {n['U']:.1f} | {p(n['taps'])} | {f2(n['false_pm'])} | "
-                          f"{f2(n['false_fist_pm'])} | {f2(n['false_finger_pm'])} | {f2(n['false_hand_pm'])} |")
+                          f"{f2(n['false_fist_pm'])} | {f2(n['false_finger_pm'])} | {f2(n['false_hand_pm'])} | "
+                          f"{p(n.get('taplike', 0.0))} |")
     return "\n".join(md) + "\n"
 
 

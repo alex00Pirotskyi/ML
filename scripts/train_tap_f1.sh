@@ -10,7 +10,7 @@
 #   5. firmware bundle of the chosen model, compiled and replayed against the back test
 #                                               export_tap_bundle.py         -> TAP_MODELS_F1_FILEFOLDS/firmware/
 #                                               (core_type_def.h, tap_gestures.h, <tag>_model.h, model_execution.c)
-# Settings (environment): TAP_F1_LABELS (legacy | golden | v10rescue | v10 | hybrid), TAP_F1_FEATURES (rfe | newacc | leg | new |
+# Settings (environment): TAP_F1_LABELS (pressed | pressed_wide | verified | legacy | golden | v10rescue | v10 | hybrid), TAP_F1_FEATURES (rfe | newacc | leg | new |
 # lite), TAP_F1_TAP_ROW_SHARE (0.5: TAP / SWIPE recordings train on every 2nd row), TAP_F1_WL (0: no absolute-WL input),
 # TAP_F1_LITE (1: Lean-lite candidates), TAP_F1_EMG (within | robust | all), TAP_F1_AUG (1: training augmentation),
 # TAP_F1_HAND_WEIGHT (3: tap-on-hand rows), TAP_F1_FIST_WEIGHT (3: fist rows),
@@ -33,8 +33,8 @@ if [ -z "$LITE_ARG" ]; then     # Lean-lite needs every recording's Lean-8 frame
   echo "[$(stamp)] TAP_F1 1/5 Lean-8 frame counters of new recordings -> DATA/DATA_TAP_LEAN8 (incremental)"
   $PY -u -c "import sys; sys.path.insert(0, 'research/gesture'); import generate_lean8_features as G; G.generate_tree(G.RAW_TAP, G.OUT_TAP)"
 fi
-echo "[$(stamp)] TAP_F1 2/5 labels (${TAP_F1_LABELS:-legacy}), inputs (${TAP_F1_FEATURES:-rfe}, WL ${TAP_F1_WL:-0}, EMG ${TAP_F1_EMG:-within}, Lean-lite ${TAP_F1_LITE:-1}, augmentation ${TAP_F1_AUG:-1}), TAP/SWIPE rows ${TAP_F1_TAP_ROW_SHARE:-0.5}, weights: tap on hand x${TAP_F1_HAND_WEIGHT:-3}, fist x${TAP_F1_FIST_WEIGHT:-3}, finger x${TAP_F1_FINGER_WEIGHT:-1}, not-a-tap rows of TAP/SWIPE x${TAP_F1_NEG_WEIGHT:-0.5} (${TAP_F1_NEG_ROWS:-edge}) -> DATA/DATA_TAP_F1"
-$PY -u build_tap_f1_dataset.py --labels "${TAP_F1_LABELS:-legacy}" --features "${TAP_F1_FEATURES:-rfe}" --tap-row-share "${TAP_F1_TAP_ROW_SHARE:-0.5}" --wl "${TAP_F1_WL:-0}" --emg "${TAP_F1_EMG:-within}" --aug "${TAP_F1_AUG:-1}" --rfe-rows "${TAP_F1_RFE_ROWS:-400000}" --hand-weight "${TAP_F1_HAND_WEIGHT:-3}" --fist-weight "${TAP_F1_FIST_WEIGHT:-3}" --finger-weight "${TAP_F1_FINGER_WEIGHT:-1}" --neg-weight "${TAP_F1_NEG_WEIGHT:-0.5}" --neg-rows "${TAP_F1_NEG_ROWS:-edge}" $LITE_ARG
+echo "[$(stamp)] TAP_F1 2/5 labels (${TAP_F1_LABELS:-pressed}), inputs (${TAP_F1_FEATURES:-rfe}, WL ${TAP_F1_WL:-0}, EMG ${TAP_F1_EMG:-within}, Lean-lite ${TAP_F1_LITE:-1}, augmentation ${TAP_F1_AUG:-1}), TAP/SWIPE rows ${TAP_F1_TAP_ROW_SHARE:-0.5}, weights: tap on hand x${TAP_F1_HAND_WEIGHT:-3}, fist x${TAP_F1_FIST_WEIGHT:-3}, finger x${TAP_F1_FINGER_WEIGHT:-1}, not-a-tap rows of TAP/SWIPE x${TAP_F1_NEG_WEIGHT:-0.5} (${TAP_F1_NEG_ROWS:-edge}) -> DATA/DATA_TAP_F1"
+$PY -u build_tap_f1_dataset.py --labels "${TAP_F1_LABELS:-pressed}" --features "${TAP_F1_FEATURES:-rfe}" --tap-row-share "${TAP_F1_TAP_ROW_SHARE:-0.5}" --wl "${TAP_F1_WL:-0}" --emg "${TAP_F1_EMG:-within}" --aug "${TAP_F1_AUG:-1}" --rfe-rows "${TAP_F1_RFE_ROWS:-400000}" --hand-weight "${TAP_F1_HAND_WEIGHT:-3}" --fist-weight "${TAP_F1_FIST_WEIGHT:-3}" --finger-weight "${TAP_F1_FINGER_WEIGHT:-1}" --neg-weight "${TAP_F1_NEG_WEIGHT:-0.5}" --neg-rows "${TAP_F1_NEG_ROWS:-edge}" $LITE_ARG
 if [ -d "$OUT" ]; then
   old="$OUT.done_$(date +%Y%m%d_%H%M%S)"
   echo "[$(stamp)] previous results moved to $old"

@@ -21,14 +21,20 @@
 #                   and LABELS; copies of other recordings left out (export_tap_labels.py ->
 #                   TAP_LABELED_<labels>_<date>.zip; ZIP=out.zip to name it)
 #
-# Settings (the 2026-11-29 recipe, the one that works on the device):
-#   LABELS=legacy      signal labels: the top of every tap is 1, every other row 0; pointer repaired (late / early
-#                      pointer, bounces, the 2nd tap of a double, taps the pointer missed); broken recordings left out
-#   LABELS=golden      no real tap taught as "not a tap": weak presses are taps, presses with no jolt, jolts with the
-#                      tap signature under no press and the rows just around each tap left out (-1). Better on every
-#                      held-out fold of the recordings (+1.5 to +3 points of taps at the same false-tap rate), but too
-#                      strict on the device on 2026-11-30 (research/gesture/TAP_GOLDEN_RECIPE.md). To try it:
-#                      make train LABELS=golden NEGW=1
+# Settings (the 2026-12-01 recipe: the 11-29 one, which worked on the device, with the pressed labels and the back test
+# that counts tap-like movement; research/gesture/TAP_VERIFIED_LABELS.md):
+#   LABELS=pressed     signal labels: the top of every tap is 1, every other row 0; pointer repaired (late / early
+#                      pointer, bounces, the 2nd tap of a double, taps the pointer missed on the beat); every press the
+#                      signal backs is a tap (weak presses too); a press with no jolt is left out; broken recordings
+#                      left out. On the 5 held-out folds as good as or a little better than legacy on scripted and on
+#                      tap-like movement
+#   LABELS=pressed_wide  pressed with a wider taught block (0.8 decades, 80 ms): +1.6 points of taps at 1 false
+#                      tap/min, the same on tap-like movement, but 6% of it held at 1.00 (pressed 3.9%, legacy 2.1%):
+#                      try it on the device against pressed
+#   LABELS=verified    pressed + a tap-like jolt on an empty beat that the tap teacher also calls a tap (~25 taps more)
+#   LABELS=legacy      the 11-29 labels (weak presses taught as "not a tap")
+#   LABELS=golden      the 11-30 labels that failed on the device: tap-like jolts and the rows around each tap left out
+#                      (research/gesture/TAP_GOLDEN_RECIPE.md); to try it: make train LABELS=golden NEGW=1
 #   LABELS=v10rescue   your old labeller, unchanged, on the repaired pointer
 #   LABELS=v10         your old labeller exactly
 #   FEATURES=rfe       the inputs the feature elimination keeps (default): candidates are the raw ACC fields, every
@@ -75,6 +81,14 @@
 #                      ms (the 13 ms hold of 11-30 never completed on the device). The back test picks FIRE for it.
 #                      5 = stricter, 1 = one run (the rule before 11-30)
 #   BUDGET=1           false taps per minute for RULE=budget
+#   HOLD=device        the back test replays the hold as long as it lasts on the device: RUNS of the device's 225
+#                      model runs a second are fewer rows of a recording, which lost ~20% of its rows over BLE (median
+#                      174 of ~215-225 rows/s): round(RUNS x rows/s / 225) rows. HOLD=rows: RUNS recorded rows (before
+#                      12-01; the paper's hold was stricter than the device's: +20-40% false taps on the device)
+#   LIKEW=2            tap-like movement in the back test: jolts with the tap signature under no press, off the beat,
+#                      in the TAP recordings that follow their metronome (the kind the device clicked on); the share
+#                      that gets a click, at 60 a minute, is added to the false rate in U with weight LIKEW of the
+#                      movement kinds' 10 (research/gesture/TAP_VERIFIED_LABELS.md). LIKEW=0: reported only
 #   make train LABELS=v10 FEATURES=leg TAPROWS=1    exactly the old pipeline's labels, inputs and mix, on file folds
 #
 #   make train-unified RECIPE=final14top KB= ALT_KB= TARGET= FIST= CERTAIN= LIMIT= EXTRA=
@@ -102,7 +116,7 @@ LOG    := $(LOGDIR)/tap_$(RECIPE)_split$(SPLIT)_$(shell date +%Y%m%d_%H%M%S).log
 PIDFILE := $(LOGDIR)/train.pid
 # a python process running the trainer (anchored, so shells and editors that mention the file do not match)
 TRAIN_RE := ^[^ ]*python[0-9.]* .*(train_unified|train_tap_f1|build_tap_f1_dataset|evaluate_tap_f1|backtest_tap_f1|export_tap_bundle)\.py|^(ba)?sh [^ ]*train_tap_f1\.sh
-LABELS   ?= legacy
+LABELS   ?= pressed
 FEATURES ?= rfe
 TAPROWS  ?= 0.5
 WL       ?= 0
@@ -120,8 +134,10 @@ OBJECTIVE ?= f1
 RULE     ?= u
 BUDGET   ?= 1
 RUNS     ?= 4
+HOLD     ?= device
+LIKEW    ?= 2
 ZIP      ?=
-F1_LOG   := $(LOGDIR)/tap_f1_$(LABELS)_$(FEATURES)_rows$(TAPROWS)_wl$(WL)_lite$(LITE)_emg$(EMG)_aug$(AUG)_hand$(HANDW)_fist$(FISTW)_finger$(FINGERW)_neg$(NEGW)$(NEGROWS)_$(OBJECTIVE)_$(RULE)_runs$(RUNS)_$(shell date +%Y%m%d_%H%M%S).log
+F1_LOG   := $(LOGDIR)/tap_f1_$(LABELS)_$(FEATURES)_rows$(TAPROWS)_wl$(WL)_lite$(LITE)_emg$(EMG)_aug$(AUG)_hand$(HANDW)_fist$(FISTW)_finger$(FINGERW)_neg$(NEGW)$(NEGROWS)_$(OBJECTIVE)_$(RULE)_runs$(RUNS)$(HOLD)_like$(LIKEW)_$(shell date +%Y%m%d_%H%M%S).log
 
 .PHONY: train train-unified status stop smoke labels-zip
 
@@ -134,10 +150,10 @@ train:
 	@mkdir -p $(LOGDIR)
 	@TAP_F1_LABELS=$(LABELS) TAP_F1_FEATURES=$(FEATURES) TAP_F1_TAP_ROW_SHARE=$(TAPROWS) TAP_F1_WL=$(WL) TAP_F1_LITE=$(LITE) TAP_F1_EMG=$(EMG) TAP_F1_AUG=$(AUG) \
 	  TAP_F1_HAND_WEIGHT=$(HANDW) TAP_F1_FIST_WEIGHT=$(FISTW) TAP_F1_FINGER_WEIGHT=$(FINGERW) TAP_F1_NEG_WEIGHT=$(NEGW) TAP_F1_NEG_ROWS=$(NEGROWS) \
-	  TAP_F1_RFE_ROWS=$(RFE_ROWS) LEGACY_N_TRIALS=$(TRIALS) TAP_F1_OBJECTIVE=$(OBJECTIVE) BACKTEST_RULE=$(RULE) BACKTEST_BUDGET=$(BUDGET) BACKTEST_CONFIRM_RUNS=$(RUNS) PYTHON=$(PYTHON) \
+	  TAP_F1_RFE_ROWS=$(RFE_ROWS) LEGACY_N_TRIALS=$(TRIALS) TAP_F1_OBJECTIVE=$(OBJECTIVE) BACKTEST_RULE=$(RULE) BACKTEST_BUDGET=$(BUDGET) BACKTEST_CONFIRM_RUNS=$(RUNS) BACKTEST_HOLD=$(HOLD) BACKTEST_TAPLIKE_WEIGHT=$(LIKEW) PYTHON=$(PYTHON) \
 	  nohup bash scripts/train_tap_f1.sh > $(F1_LOG) 2>&1 & echo $$! > $(PIDFILE)
 	@ln -sfn $(notdir $(F1_LOG)) $(LOGDIR)/latest.log
-	@echo "Started: TAP F1 pipeline labels=$(LABELS) features=$(FEATURES) tap_rows=$(TAPROWS) wl=$(WL) lite=$(LITE) emg=$(EMG) aug=$(AUG) hand_weight=$(HANDW) fist_weight=$(FISTW) finger_weight=$(FINGERW) neg_weight=$(NEGW) ($(NEGROWS)) trials=$(TRIALS) objective=$(OBJECTIVE) rule=$(RULE) budget=$(BUDGET) runs=$(RUNS)"
+	@echo "Started: TAP F1 pipeline labels=$(LABELS) features=$(FEATURES) tap_rows=$(TAPROWS) wl=$(WL) lite=$(LITE) emg=$(EMG) aug=$(AUG) hand_weight=$(HANDW) fist_weight=$(FISTW) finger_weight=$(FINGERW) neg_weight=$(NEGW) ($(NEGROWS)) trials=$(TRIALS) objective=$(OBJECTIVE) rule=$(RULE) budget=$(BUDGET) runs=$(RUNS) hold=$(HOLD) tap-like weight=$(LIKEW)"
 	@echo "PID $$(cat $(PIDFILE)), log $(F1_LOG)"
 	@sleep 20; \
 	if kill -0 $$(cat $(PIDFILE)) 2>/dev/null; then \
@@ -152,7 +168,7 @@ smoke:
 	$(if $(filter 0,$(LITE)),,$(PYTHON) -u -c "import sys; sys.path.insert(0, 'research/gesture'); import generate_lean8_features as G; G.generate_tree(G.RAW_TAP, G.OUT_TAP)")
 	$(PYTHON) build_tap_f1_dataset.py --out /tmp/tap_f1_smoke/DATA/DATA_TAP_F1 --limit 2 --labels $(LABELS) --features $(FEATURES) --tap-row-share $(TAPROWS) --wl $(WL) --emg $(EMG) --aug $(AUG) --hand-weight $(HANDW) --fist-weight $(FISTW) --finger-weight $(FINGERW) --neg-weight $(NEGW) --neg-rows $(NEGROWS) $(if $(filter 0,$(LITE)),--no-lite,)
 	cd /tmp/tap_f1_smoke && LEGACY_N_TRIALS=8 TAP_F1_OBJECTIVE=$(OBJECTIVE) $(PYTHON) -u $(CURDIR)/train_tap_f1.py
-	BACKTEST_RULE=$(RULE) BACKTEST_BUDGET=$(BUDGET) BACKTEST_CONFIRM_RUNS=$(RUNS) $(PYTHON) backtest_tap_f1.py /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS --data /tmp/tap_f1_smoke/DATA/DATA_TAP_F1
+	BACKTEST_RULE=$(RULE) BACKTEST_BUDGET=$(BUDGET) BACKTEST_CONFIRM_RUNS=$(RUNS) BACKTEST_HOLD=$(HOLD) BACKTEST_TAPLIKE_WEIGHT=$(LIKEW) $(PYTHON) backtest_tap_f1.py /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS --data /tmp/tap_f1_smoke/DATA/DATA_TAP_F1
 	$(PYTHON) export_tap_bundle.py /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS --data /tmp/tap_f1_smoke/DATA/DATA_TAP_F1
 	@$(PYTHON) -c "import json,sys; p=json.load(open('/tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS/firmware/bundle.json'))['parity']; sys.exit(0 if p['identical_files'] == p['files'] else 'C replay differs from the back test')"
 	@echo "smoke OK: /tmp/tap_f1_smoke/TAP_MODELS_F1_FILEFOLDS/firmware"

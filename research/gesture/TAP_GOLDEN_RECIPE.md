@@ -1,5 +1,12 @@
 # TAP: the golden recipe (2026-11-30)
 
+> **Why it failed (2026-12-01, [TAP_VERIFIED_LABELS.md](TAP_VERIFIED_LABELS.md)).** Two of its label changes, the
+> tap-like jolts under no press left out and the rows around each tap left out, took away the model's examples of
+> "looks like a tap but is not". It learned to hold 1.00 on anything tap-shaped: 20.6% of the tap-like movement of the
+> held-out recordings is held at 1.00 (11-29 labels: 2.1%), and even at FIRE 1.00 it clicks on 21% of it. The back
+> test below could not see it: its no-tap recordings never look like a tap. The back test now counts tap-like
+> movement, and the press-backed half of this recipe (weak presses are taps) is make train's `pressed` labels.
+
 > **Device test, 2026-11-30: too strict.** The model of this recipe (`TAP_testfold0_xgb_rank3_20261130_100734`,
 > FIRE 0.90, held 13 ms) hardly took taps on the device and gave no false taps, although on the recorded held-out
 > fold it found 90.4% of taps (the 11-29 model on the device: 88.2%). It reads the same kind of Lean-lite inputs as

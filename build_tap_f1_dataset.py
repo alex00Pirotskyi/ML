@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+import gzip
 import hashlib
 import json
 import os
@@ -70,8 +71,8 @@ from fold_split import load_roadmap  # noqa: E402
 
 DATA = ROOT / "DATA"
 DEFAULT_OUT = DATA / "DATA_TAP_F1"
-DEFAULT_LABELS = "legacy"          # golden: research/gesture/TAP_GOLDEN_RECIPE.md (too strict on the device, 11-30)
-LABELLERS = ("golden", "legacy", "v10rescue", "v10", "hybrid")
+DEFAULT_LABELS = "pressed"         # research/gesture/TAP_VERIFIED_LABELS.md (2026-12-01); golden failed on the device
+LABELLERS = ("pressed", "pressed_wide", "verified", "golden", "legacy", "v10rescue", "v10", "hybrid")
 MIN_ROWS = 20                      # a recording with fewer usable rows is not written
 DEFAULT_TAP_ROW_SHARE = 0.5        # share of TAP / SWIPE rows that train (thin_tap_rows): the legacy data mix
 DEFAULT_RFE_ROWS = 400_000         # rows of the training folds the feature elimination looks at
@@ -118,13 +119,19 @@ def labels(df, folder, name, preset, src):
             rep, _, _, out = V10.process_positive_file(Path(src), Path(src).parent.parent, Path(src), 1)
         return (out["state"].to_numpy() > 0).astype(np.int8), dict(status=rep.status, cycles=rep.press_cycles,
                                                                     accepted=rep.accepted_events)
-    y, J, q = TS.label(TS.signals(df), folder, name, preset)
+    teacher = None
+    if TS.needs_teacher(preset) and folder in TS.POS_FOLDERS:          # verify: the tap teacher's vote (the model of
+        raw = gzip.open(src, "rb").read() if str(src).endswith(".gz") else Path(src).read_bytes()   # the file fold
+        teacher = TS.teacher_scores(df, hashlib.sha256(raw).hexdigest())                         # that never saw it)
+    y, J, q = TS.label(TS.signals(df), folder, name, preset, teacher=teacher)
     return y, q
 
 
 def label_signature(preset):
     code = {"v10rescue": ["tap_v10_rescue.py", "tap_signal.py", "unified_tap_labeler_deterministic.py"],
             "v10": ["unified_tap_labeler_deterministic.py"]}.get(preset, ["tap_signal.py"])
+    if TS.needs_teacher(preset):                                       # a retrained teacher relabels
+        code += ["label_gestures.py", "models/tap_teacher_file.json"]
     sig = dict(labels=preset, options=dict(TS.PRESETS.get(preset, {})),
                version={"v10rescue": RESCUE.VERSION, "v10": V10.SCRIPT_VERSION}.get(preset, TS.VERSION),
                code=_sha([ROOT / "claude_labeling" / c for c in code]))

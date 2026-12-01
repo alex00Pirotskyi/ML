@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "claude_labeling"))
@@ -121,6 +122,62 @@ def test_golden_teaches_no_real_tap_as_not_a_tap():
     assert ((yl == 1) <= (yg == 1)).all()                          # every legacy tap row is a golden tap row
     yn, _, qn = TS.label(s, "FINGER", "p_Fist&Stretch_Horizontal_Default_60bpm_x.csv.gz", "golden")
     assert (yn == 0).all() and qn["tier"] == "negative"
+
+
+def test_pressed_teaches_pressed_taps_and_keeps_the_tap_like_jolts_as_not_a_tap():
+    """pressed (TAP_VERIFIED_LABELS.md): golden's press-backed changes only - a weak press is a tap, a press with no
+    jolt is left out - while the jolt with the muscle burst under no press and the rows around each tap stay 0"""
+    tt = np.arange(1000.0, 8001.0, 1000.0)
+    presses = [(x - 20, x + 110) for x in tt]
+    s = recording([(x, 5000.0) for x in tt if x != 6000.0] + [(4400.0, 5000.0)], presses)   # 6000: a press, no jolt
+    s["emg"][np.abs(s["t"] - 4400.0) <= 50, 0, :] += 4000.0      # 4400: a jolt under no press, EMG ch1 +4 dB
+    s["acc"][np.abs(s["t"] - 3000.0) < 80, :, 3:5] = 3.0          # 3000: its jolt fails the contact gate (weak)
+    t = s["t"]; name = "p_MidTap_Horizontal_Default_60bpm_x.csv.gz"
+    win = lambda a, b: (t >= a) & (t <= b)
+    yp, _, qp = TS.label(s, "TAP", name, "pressed")
+    yg, _, _ = TS.label(s, "TAP", name, "golden")
+    yl, _, _ = TS.label(s, "TAP", name, "legacy")
+    assert (yp[win(2980, 3060)] == 1).any() and (yp[win(5984 - 100, 6104 + 150)] == -1).all()   # as golden
+    assert (yp[win(4300, 4550)] == 0).all() and (yg[win(4300, 4550)] == -1).all()            # golden leaves it out
+    assert qp["nojolt_left_out"] == 1 and qp["sig_left_out"] == 0
+    blk = np.flatnonzero((yp == 1) & win(940, 1100)); a, b = t[blk[0]], t[blk[-1]]
+    assert (yp[(t >= a - 60) & (t < a)] == 0).all() and (yp[(t > b) & (t <= b + 120)] == 0).all()   # edges stay 0
+    assert ((yl == 1) <= (yp == 1)).all() and np.array_equal(yp == 1, yg == 1)     # golden's taps, legacy's plus weak
+    assert not TS.needs_teacher("pressed") and TS.needs_teacher("verified")
+    yw, _, qw = TS.label(s, "TAP", name, "pressed_wide")              # the wider taught block: the same taps, longer
+    assert qw["taps"] == qp["taps"] and ((yp == 1) <= (yw == 1)).all() and (yw == 1).sum() > (yp == 1).sum()
+    assert np.array_equal(yw == -1, yp == -1)
+
+
+def test_tap_like_jolts_against_the_beat_and_verify():
+    """a tap-like jolt (contact gate + EMG ch1 burst) under no press: on an empty beat it is a tap when the tap
+    teacher agrees (verify, two votes), off the beat it stays "not a tap" whatever the teacher says; a strict one on
+    the beat is recovered by the rhythm alone, as before; legacy teaches the others 0 and marks where they sit"""
+    tt = np.arange(1000.0, 12001.0, 1000.0)
+    presses = [(x - 20, x + 110) for x in tt if x != 6000.0]
+    s = recording([(x, 5000.0) for x in tt if x != 6000.0] + [(6000.0, 80.0), (9400.0, 80.0)], presses, dur_ms=13000.0)
+    for x in (6000.0, 9400.0):
+        s["emg"][np.abs(s["t"] - x) <= 50, 0, :] += 4000.0
+    t = s["t"]; name = "p_MidTap_Horizontal_Default_60bpm_x.csv.gz"
+    win = lambda a, b: (t >= a) & (t <= b)
+    teacher = np.zeros(int(t[-1] // 10) + 1)
+    for x in (6000.0, 9400.0):                                     # the teacher calls both of them taps
+        teacher[int((x - 40) // 10):int((x + 40) // 10) + 1] = 0.99
+    yl, Jl, ql = TS.label(s, "TAP", name, "legacy")
+    assert ql["steady"] and ql["like_on_empty"] == 1 and ql["like_off"] == 1 and ql["n_verified"] == 0
+    beat_at = lambda x: Jl.beat.iloc[int(np.argmin(np.abs(Jl.t.to_numpy() - x)))]
+    assert beat_at(6000.0) == "on_empty" and beat_at(9400.0) == "off" and beat_at(3000.0) == ""
+    assert (yl[win(5900, 6100)] == 0).all() and (yl[win(9300, 9500)] == 0).all()
+    verify = dict(TS.PRESETS["legacy"], verify=True)
+    yv, Jv, qv = TS.label(s, "TAP", name, verify, teacher=teacher)
+    assert qv["n_verified"] == 1 and (yv[win(5950, 6050)] == 1).any() and (yv[win(9300, 9500)] == 0).all()
+    assert ((yl == 1) <= (yv == 1)).all() and qv["tier"] == "repaired"
+    low = teacher.copy(); low[int(5940 // 10):int(6060 // 10) + 1] = 0.2          # the teacher says no: no tap
+    y0, _, q0 = TS.label(s, "TAP", name, verify, teacher=low)
+    assert q0["n_verified"] == 0 and np.array_equal(y0, yl)
+    with pytest.raises(ValueError):                                # verify cannot run without the teacher
+        TS.label(s, "TAP", name, verify)
+    assert TS.needs_teacher(verify) and not TS.needs_teacher("legacy") and not TS.needs_teacher("golden")
 
 
 def test_signal_conditions_are_per_axis():

@@ -17,6 +17,8 @@ from __future__ import annotations
 import io
 import gzip
 import hashlib
+import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -254,18 +256,75 @@ POS_FOLDERS = {"TAP", "SWIPE"}
 #           the rows just around each taught block (60 ms before it, 120 ms after it) are left out. Measured on held-out
 #           recordings at the same false-tap rate: +6.6 points of taps against legacy (weights 1, fold 0); the final
 #           recipe against the 11-29 one: +1.5 to +3 (5 folds). On the device (2026-11-30) its model was too strict:
-#           make train's default is legacy again.
+#           make train's default is legacy again. Why it failed (2026-12-01, TAP_VERIFIED_LABELS.md): leaving out the
+#           tap-like jolts and the rows around each tap took away the model's examples of "looks like a tap but is
+#           not"; it learned to hold 1.00 on anything tap-shaped (11% of the tap-like movement of held-out recordings vs
+#           0% with legacy), the way it held 1.00 on fists on the device.
+#   pressed legacy, but every press the signal backs is a tap: a press whose jolt fails the contact gate (weak) is a
+#           tap (the top of its jolt), a press with no jolt at all is left out (-100..+150 ms). Everything else stays
+#           as in legacy: the tap-like jolts under no press and the rows around each tap are "not a tap".
+#   pressed_wide  pressed with a wider taught block: while the contact axis stays within 0.8 decades of the peak (not
+#           0.4), up to 80 ms after it (not 50), so the tap's own tail is a tap too.
+#   verified  pressed + verify: a tap-like jolt under no press on an empty beat of a recording that follows its
+#           metronome is a tap when the tap teacher also calls it one (two votes: when it happened, what it looks like).
+#           Needs the teacher's scores (teacher_scores). Adds ~25 taps to the 13,600 of the TAP recordings.
 PRESETS = dict(
     hybrid=dict(weak="unknown", lp_start="unknown", recover=True, second=True, rise="unknown", context="unknown",
                 release="zero"),
     legacy=dict(weak="zero", lp_start="tap", recover=True, second=True, rise="zero", context="zero", release="zero"),
     golden=dict(weak="tap", lp_start="tap", recover=True, second=True, rise="zero", context="zero", release="zero",
                 nojolt="unknown", sig="unknown", edge=(60.0, 120.0)),
+    pressed=dict(weak="tap", lp_start="tap", recover=True, second=True, rise="zero", context="zero", release="zero",
+                 nojolt="unknown"),
+    verified=dict(weak="tap", lp_start="tap", recover=True, second=True, rise="zero", context="zero", release="zero",
+                  nojolt="unknown", verify=True),
+    pressed_wide=dict(weak="tap", lp_start="tap", recover=True, second=True, rise="zero", context="zero", release="zero",
+                      nojolt="unknown", top=(0.8, 80.0)),
 )
 SIG_EMG_DB = 2.0                   # golden: a jolt under no press with this much EMG (ch1, dB above rest) may be a tap
 UNKNOWN_MS = (100.0, 150.0)        # golden: left out from this long before a press / jolt to this long after it
+TEACHER_LEVEL = "1"                # verify: the tap teacher's vote, at its level of 1 false event per minute of the
+                                   # movement recordings (models/tap_teacher_file.json, thr_at_neg_false_per_min)
+VERIFY_WIN_MS = 60.0               # ... its highest score within this many ms of the jolt
+MODELS = Path(__file__).resolve().parent / "models"
 OPTIONS = dict(PRESETS["hybrid"])
-VERSION = "signal-v2"
+VERSION = "signal-v3"
+
+
+# ------------------------------------------------------------------------------------------------ the tap teacher's vote
+_TEACHER = {}
+
+
+def needs_teacher(opts):
+    """does this preset / options dict ask the tap teacher (verify)?"""
+    o = PRESETS.get(opts, {}) if isinstance(opts, str) else (opts or {})
+    return bool(o.get("verify"))
+
+
+def teacher_scores(df, sha):
+    """tap-teacher probability on the 10 ms grid of one recording (frame k at k * 10 ms from the first row), from the
+    cross-fitted model that never saw the recording (sha: SHA-256 of the decompressed CSV; label_gestures.py), or None
+    for a recording too short to score"""
+    import label_gestures as LG                   # claude_labeling/label_gestures.py (LightGBM, gesture-aware file folds)
+    if "model" not in _TEACHER:
+        _TEACHER["model"] = LG.tap_teacher()
+    sc, _ = LG.tap_score(df, _TEACHER["model"], sha)
+    return sc
+
+
+def teacher_threshold(level=TEACHER_LEVEL):
+    if level not in _TEACHER:
+        spec = json.loads((MODELS / "tap_teacher_file.json").read_text())
+        _TEACHER[level] = float(spec["thr_at_neg_false_per_min"][level])
+    return _TEACHER[level]
+
+
+def teacher_peak(scores, t_ms, half=VERIFY_WIN_MS):
+    """the teacher's highest score within +-half ms of t_ms"""
+    if scores is None or not len(scores):
+        return 0.0
+    k0, k1 = max(0, int((t_ms - half) // 10)), min(len(scores) - 1, int((t_ms + half) // 10))
+    return float(np.max(scores[k0:k1 + 1])) if k1 >= k0 else 0.0
 
 
 def passes(J, gate):
@@ -292,23 +351,25 @@ def recording_kind(folder, name):
     return dict(double="doubletap" in name.lower(), bpm=bpm, fast=bpm >= 240)
 
 
-def top_block(t, ed, k, h):
+def top_block(t, ed, k, h, drop=None, after=None):
     """rows taught for a tap peaking at row k: from <= TOP_BEFORE_MS before the peak, while the contact axis stays
-    within TOP_DROP decades of the peak, up to TOP_AFTER_MS after it; at least TOP_MIN_ROWS rows"""
+    within TOP_DROP decades (drop) of the peak, up to TOP_AFTER_MS (after) after it; at least TOP_MIN_ROWS rows"""
+    drop = TOP_DROP if drop is None else drop
+    after = TOP_AFTER_MS if after is None else after
     a = k
-    while a > 0 and t[a - 1] >= t[k] - TOP_BEFORE_MS and ed[a - 1] >= h - TOP_DROP:
+    while a > 0 and t[a - 1] >= t[k] - TOP_BEFORE_MS and ed[a - 1] >= h - drop:
         a -= 1
     b = k
-    while b + 1 < len(t) and t[b + 1] <= t[k] + TOP_AFTER_MS and ed[b + 1] >= h - TOP_DROP:
+    while b + 1 < len(t) and t[b + 1] <= t[k] + after and ed[b + 1] >= h - drop:
         b += 1
     while b - a + 1 < TOP_MIN_ROWS and b + 1 < len(t):
         b += 1
     return a, b
 
 
-def label(s, folder, name, opts=None, guard=True):
+def label(s, folder, name, opts=None, guard=True, teacher=None):
     """(y int8 per row: 1 tap / 0 not a tap / -1 left out, events DataFrame, quality dict). opts: a PRESETS name or a
-    dict of OPTIONS overrides."""
+    dict of OPTIONS overrides. teacher: the tap teacher's scores of this recording (teacher_scores), needed by verify."""
     o = dict(PRESETS[opts]) if isinstance(opts, str) else dict(OPTIONS, **(opts or {}))
     gate = GATE_LOOSE if o.get("gate") == "loose" else GATE
     t = s["t"]; n = len(t)
@@ -429,9 +490,45 @@ def label(s, folder, name, opts=None, guard=True):
                     ok = ok or (round(r) >= 1 and abs(r - round(r)) <= RHYTHM_TOL_NO_BEAT)
             if ok:
                 role[j] = "recovered"
-    J["role"] = role; J["press"] = press
+    # 3b) tap-like jolts under no press, against the beat. In a single-tap recording that follows its metronome (beat
+    #     lag spread <= RECOVER_MAX_SPREAD_MS), a jolt with the tap signature (contact gate + EMG ch1 >= SIG_EMG_DB)
+    #     outside every press sits on an empty beat (no tap or press there), off the beat, or next to a tap already
+    #     there (J.beat: on_empty / off / next; "" elsewhere). Off the beat is movement that looks like a tap: it
+    #     stays "not a tap" (golden left these out, and its model clicked on fists, 2026-12-01). verify: a jolt on an
+    #     empty beat that the tap teacher also calls a tap is a tap the pointer missed - two independent votes, when
+    #     it happened and what it looks like (the teacher alone calls 61% of the off-beat ones taps).
+    beat_pos = np.full(len(tj), "", dtype=object)
+    n_verified = 0
+    steady = bool(pos_kind == "tap" and not rk["double"] and len(bt) > 2 and np.isfinite(lag)
+                  and spread <= RECOVER_MAX_SPREAD_MS)
+    if steady and len(tj):
+        pressed = np.zeros(len(tj), bool)
+        for i in range(len(down)):
+            pressed |= (tj >= down[i] - 150) & (tj <= up[i] + 150)
+        exp = bt + lag
+        tol_b = float(np.clip(1.5 * spread, RECOVER_TOL_MS[0], RECOVER_TOL_MS[1]))
+        taken = np.zeros(len(bt), bool)
+        for x in np.r_[tj[np.isin(role, ["contact", "second", "recovered", "weak"])], down + delay]:
+            k = int(np.argmin(np.abs(exp - x)))
+            if abs(exp[k] - x) <= max(tol_b, 150.0):
+                taken[k] = True
+        m1 = np.asarray(J.m1, dtype=float) if "m1" in J else np.zeros(len(tj))
+        thr = teacher_threshold() if (o.get("verify") and teacher is not None) else None
+        for j in np.flatnonzero((role == "other") & crisp & (m1 >= SIG_EMG_DB) & ~pressed):
+            k = int(np.argmin(np.abs(exp - tj[j])))
+            if abs(tj[j] - exp[k]) > tol_b:
+                beat_pos[j] = "off"
+            elif taken[k]:
+                beat_pos[j] = "next"
+            else:
+                beat_pos[j] = "on_empty"
+                if thr is not None and teacher_peak(teacher, tj[j]) >= thr:
+                    role[j] = "verified"; taken[k] = True; n_verified += 1
+    if o.get("verify") and teacher is None and steady:
+        raise ValueError("verify needs the tap teacher's scores of the recording (tap_signal.teacher_scores)")
+    J["role"] = role; J["press"] = press; J["beat"] = beat_pos
     # 4) labels: the top of every tap's contact jolt is 1, every other row 0
-    pos_roles = {"contact", "second", "recovered"} | ({"weak"} if o["weak"] == "tap" else set())
+    pos_roles = {"contact", "second", "recovered", "verified"} | ({"weak"} if o["weak"] == "tap" else set())
     if pos_kind == "lp":
         pos_roles = {"contact"} if o["lp_start"] == "tap" else set()
     taps = 0
@@ -443,9 +540,10 @@ def label(s, folder, name, opts=None, guard=True):
         for i in range(len(down)):
             if contact[i] >= 0 and role[contact[i]] == "weak":
                 unk[window(t, down[i] - 100, up[i] + 150)] = True
+    drop, after = o.get("top") or (None, None)                         # the taught block (pressed_wide: wider)
     for j in np.flatnonzero(np.isin(role, list(pos_roles))):
         k = int(J.k[j]); d = int(J.axis[j])
-        a, b = top_block(t, p["ex"][:, d], k, float(J.h[j]))
+        a, b = top_block(t, p["ex"][:, d], k, float(J.h[j]), drop, after)
         if o["rise"] == "unknown":                                     # research: the rise before the block left out
             unk[window(t, t[k] - float(J.rise_v[j]), t[a] - 1e-6)] = True
         y[a:b + 1] = 1; J.loc[j, "y"] = 1; taps += 1
@@ -476,9 +574,11 @@ def label(s, folder, name, opts=None, guard=True):
             y[a:b + 1] = np.where(y[a:b + 1] == 1, 1, 0)
     roles = pd.Series(role).value_counts().to_dict()
     q.update(delay=delay, jitter=jitter, period=period, beats=int(len(bt)), beat_lag=lag, beat_spread=spread,
-             **{f"n_{r}": int(roles.get(r, 0)) for r in ("contact", "weak", "second", "recovered", "release", "inpress", "other")},
+             **{f"n_{r}": int(roles.get(r, 0)) for r in ("contact", "weak", "second", "recovered", "verified", "release",
+                                                          "inpress", "other")},
              no_jolt=int(sum(1 for i in range(len(down)) if contact[i] < 0 and not no_edge[i])),
-             taps=taps, tap_rows=int((y == 1).sum()), nojolt_left_out=n_nojolt, sig_left_out=n_sig)
+             taps=taps, tap_rows=int((y == 1).sum()), nojolt_left_out=n_nojolt, sig_left_out=n_sig, steady=steady,
+             **{f"like_{b}": int((beat_pos == b).sum()) for b in ("on_empty", "off", "next")})
     q["agreement"] = q["n_contact"] / max(1, q["presses"] - int(no_edge.sum()))
     q["expected"] = len(bt) * (2 if rk["double"] else 1) if len(bt) > 2 else np.nan
     q["tier"] = tier(q, folder)
@@ -497,4 +597,4 @@ def tier(q, folder):
         return "broken"
     if q["agreement"] < 0.6:
         return "weak"
-    return "repaired" if (q["n_second"] or q["n_recovered"]) else "clean"
+    return "repaired" if (q["n_second"] or q["n_recovered"] or q.get("n_verified")) else "clean"
