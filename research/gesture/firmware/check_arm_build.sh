@@ -79,13 +79,13 @@ check() {  # name dsp_include
 check cmsis5.9.0 "$WORK/cmsis5/CMSIS/DSP"
 check cmsis-dsp1.16.2 "$WORK/cmsisdsp"
 
-# tap_gestures.h: integer only, no calls
-cat > "$WORK/tg.c" <<'EOF'
+# tap_gestures.h: integer only, no calls (the default window of 4 runs, and 6 with the next-tap window off)
+cat > "$WORK/tg.c" <<'EOF2'
 #include "tap_gestures.h"
 tg_state_t g;
-int tg_entry(unsigned char q, unsigned long t) { return (int) tg_update(&g, q, (uint32_t) t); }
-EOF
-for mode in "-DTG_REPORT_TAP_IMMEDIATELY=0" "-DTG_REPORT_TAP_IMMEDIATELY=1 -DTG_CHAIN_TAPS=1"; do
+int tg_entry(unsigned char q) { return (int) tg_update(&g, q); }
+EOF2
+for mode in "" "-DTG_WINDOW_RUNS=6u -DTG_SECOND_RUNS=0u"; do
     # shellcheck disable=SC2086
     "$CC" --target=thumbv7em-none-eabihf -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard -O2 -ffreestanding \
         -std=c99 -Wall -Wextra -Werror $mode -I "$HERE" -c "$WORK/tg.c" -o "$WORK/tg.o"

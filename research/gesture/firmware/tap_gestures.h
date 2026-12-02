@@ -1,203 +1,114 @@
 /*
- * tap_gestures.h - single tap / double tap decision on top of the TAP_SWIPE onset score.
+ * tap_gestures.h - taps from the TAP model's score, counted in model runs only: no clock, no time windows.
  *
- * Call tg_update() once per model run with the Q20 TAP_SWIPE score (0..20) and a millisecond clock.
- * It returns TG_TAP, TG_DOUBLE_TAP or TG_NONE.
+ * Call tg_update() once per model run with the Q20 TAP score (0..20). It returns TG_TAP (send one click) or TG_NONE.
  *
- *   - A tap counts once the score has been >= TG_FIRE_Q20 (0.90; the model is trained at 0.85) on
- *     TG_CONFIRM_RUNS model runs in a row (evidence, like the labels: never one sample).
- *   - The 2nd tap of a double needs TG_SECOND_Q20 (0.75), held TG_CONFIRM_RUNS runs too, but only inside the
- *     double-tap window (TG_MIN_GAP_MS..TG_WINDOW_MS after the 1st) and only after the score fell below
- *     TG_DIP_Q20 (0.20) since the 1st tap, so the release of one tap cannot count as a 2nd tap.
- *   - Strict defaults (2026-11-26): 0.90 / 0.75 instead of 0.85 / 0.60. Held-out replay, top-label model:
- *     24% fewer false taps and 40% fewer false double taps during finger / fist / wrist / band movement, and
- *     single taps read as a double tap 5.7% -> 3.6% (a 0.60-0.70 bump after a tap no longer completes a
- *     double), for about 1 point of double taps and of swipes; single taps unchanged. HID chain: extra clicks
- *     after a single tap 5.5% -> 3.4%, fast taps clicked 95.9% -> 93.6%. Previous (less strict) values:
- *     TG_FIRE_Q20 17, TG_SECOND_Q20 12. Strictest tested: TG_FIRE_Q20 19 (53% fewer movement false taps,
- *     but 3-7 points of taps; test it on the band first).
- *   - TG_CONFIRM_RUNS (4): the score must be at / above the threshold on this many model runs in a row
- *     (counted in calls of tg_update(), so no clock is involved: on 2026-11-30 a hold measured in ms
- *     never completed on the device). 4 runs = the 13 ms of the back test at 225 Hz (~18 ms of signal). A
- *     shorter excursion is no tap. The windows and the refractory count (in ms) from the run that completes
- *     the evidence. 1: one run (the rising edge of before 2026-11-30).
- *   - TG_REPORT_TAP_IMMEDIATELY 0 (default): TAP and DOUBLE_TAP are exclusive. A single tap is reported
- *     when the window closes (TG_WINDOW_MS after its onset); a double tap is reported at the 2nd tap.
- *     TG_REPORT_TAP_IMMEDIATELY 1: TAP at once on every 1st tap, DOUBLE_TAP follows (the app undoes the TAP).
- *   - After a double tap, onsets are ignored for TG_LOCKOUT_MS, so a triple tap is not double + single.
- *   - TG_CHAIN_TAPS 1 (needs TG_REPORT_TAP_IMMEDIATELY 1; HID clicks): no lockout, every accepted tap re-arms
- *     the window, so in a fast series (4-5 taps/s) every tap after the first is TG_DOUBLE_TAP with the
- *     2nd-tap threshold TG_SECOND_Q20. Send one click per TG_TAP and per TG_DOUBLE_TAP; the host forms double clicks.
- *   - tg_cancel() drops a pending (not yet reported) tap, e.g. when a swipe or long press is recognised.
+ *   1. tap:      the mean of the last TG_WINDOW_RUNS (4) scores reaches TG_FIRE_Q20 (0.85).
+ *   2. re-arm:   after a tap the mean must fall below TG_REARM_Q20 (0.50) before the next tap can come,
+ *                so one tap is one click.
+ *   3. next tap: a tap within TG_SECOND_RUNS (120) model runs of the last one (~0.5 s at 225 runs a second)
+ *                needs only TG_SECOND_Q20 (0.70): the 2nd tap of a double and the taps of a fast series score a
+ *                little lower than a first tap. TG_SECOND_RUNS 0: every tap needs TG_FIRE_Q20.
  *
- * Integer only, 16 bytes of state, about 105-112 Cortex-M4 instructions (-O2), no calls. The thresholds and windows were chosen on
- * held-out replay (DoubleTaps / single-tap / swipe / movement recordings) and checked on device logs, see
- * research/gesture/TAP_GESTURES.md. Host twin: research/gesture/tap_gestures.py (bit-exact, tested).
+ * A double tap is two TG_TAP, i.e. two clicks; the host's double-click detection does the rest.
+ *
+ * Replaces the rule used up to 2026-12-02 (the score held 4 runs in a row at FIRE; a 2nd tap only 150-400 ms after
+ * the 1st, after a dip below 0.20, held 4 runs at SECOND; a lockout; a ms clock). Held-out replay at the same
+ * false-tap rate: 1-2 points more taps, 1-3 points more fast taps, as many double taps or more, 1-2 points more
+ * single taps with an extra click (research/gesture/TAP_GESTURES.md).
+ *
+ * Integer only, 8 bytes of state (TG_WINDOW_RUNS 4), no calls. Host twin: research/gesture/tap_gestures.py
+ * (bit-exact, tested).
  */
 #ifndef TAP_GESTURES_H
 #define TAP_GESTURES_H
 
 #include <stdint.h>
 
+#ifndef TG_WINDOW_RUNS
+    #define TG_WINDOW_RUNS (4u) /* the mean of this many model runs decides */
+#endif
 #ifndef TG_FIRE_Q20
-    #define TG_FIRE_Q20 (18u)              /* 0.90: tap (held TG_CONFIRM_RUNS runs); 17 = 0.85, the trained threshold */
+    #define TG_FIRE_Q20 (17u) /* 0.85: a tap (the mean of the last TG_WINDOW_RUNS scores) */
 #endif
 #ifndef TG_SECOND_Q20
-    #define TG_SECOND_Q20 (15u)            /* 0.75: 2nd tap of a double, inside the window, after a dip (was 12) */
+    #define TG_SECOND_Q20 (14u) /* 0.70: a tap within TG_SECOND_RUNS runs of the last one */
 #endif
-#ifndef TG_CONFIRM_RUNS
-    #define TG_CONFIRM_RUNS (4u)           /* evidence: model runs in a row at / above a threshold (1 = one run) */
+#ifndef TG_SECOND_RUNS
+    #define TG_SECOND_RUNS (120u) /* model runs (~0.5 s at 225 a second); 0: every tap needs TG_FIRE_Q20 */
 #endif
-#if (TG_CONFIRM_RUNS < 1) || (TG_CONFIRM_RUNS > 255)
-    #error "TG_CONFIRM_RUNS: 1..255 model runs"
+#ifndef TG_REARM_Q20
+    #define TG_REARM_Q20 (10u) /* 0.50: after a tap the mean must fall below this before the next tap */
 #endif
-#ifndef TG_DIP_Q20
-    #define TG_DIP_Q20 (4u)                /* 0.20: the score must fall below this between the two taps */
+#if (TG_WINDOW_RUNS < 1) || (TG_WINDOW_RUNS > 32)
+    #error "TG_WINDOW_RUNS: 1..32 model runs"
 #endif
-#ifndef TG_MIN_GAP_MS
-    #define TG_MIN_GAP_MS (150u)           /* refractory: onsets closer than this are the same tap */
+#if (TG_REARM_Q20 < 1) || (TG_REARM_Q20 >= TG_SECOND_Q20) || (TG_SECOND_Q20 > TG_FIRE_Q20)
+    #error "1 <= TG_REARM_Q20 < TG_SECOND_Q20 <= TG_FIRE_Q20"
 #endif
-#ifndef TG_WINDOW_MS
-    #define TG_WINDOW_MS (400u)            /* 2nd tap must start within this time of the 1st */
-#endif
-#ifndef TG_LOCKOUT_MS
-    #define TG_LOCKOUT_MS (300u)           /* after a double tap, ignore onsets this long */
-#endif
-#ifndef TG_REPORT_TAP_IMMEDIATELY
-    #define TG_REPORT_TAP_IMMEDIATELY (0)
-#endif
-#ifndef TG_CHAIN_TAPS
-    #define TG_CHAIN_TAPS (0)
-#endif
-#if (TG_CHAIN_TAPS != 0) && (TG_REPORT_TAP_IMMEDIATELY == 0)
-    #error "TG_CHAIN_TAPS needs TG_REPORT_TAP_IMMEDIATELY 1"
+#if (TG_SECOND_RUNS > 65534)
+    #error "TG_SECOND_RUNS: 0..65534 model runs"
 #endif
 
-typedef enum
-{
+typedef enum {
     TG_NONE = 0,
     TG_TAP,
-    TG_DOUBLE_TAP,
+    TG_DOUBLE_TAP, /* not returned any more (a double tap is two TG_TAP); kept so that code naming it compiles */
 } tg_event_t;
 
-enum
-{
-    TG_IDLE = 0,
-    TG_PENDING,                            /* one tap seen, waiting for a 2nd */
-    TG_LOCKOUT,                            /* just reported a double tap */
-};
-
-typedef struct
-{
-    uint32_t t_first;                      /* ms, the pending tap (evidence complete) */
-    uint32_t t_last;                       /* ms, last accepted tap */
-    uint8_t  state;
-    uint8_t  prev_ok;                      /* the tap evidence was complete on the previous run */
-    uint8_t  dipped;
-    uint8_t  n_fire;                       /* runs in a row at / above TG_FIRE_Q20 (stops at TG_CONFIRM_RUNS) */
-    uint8_t  n_second;                     /* runs in a row at / above TG_SECOND_Q20 (stops there too) */
+typedef struct {
+    uint8_t  q[TG_WINDOW_RUNS]; /* the last TG_WINDOW_RUNS scores */
+    uint8_t  i;                 /* where the next score goes */
+    uint8_t  armed;             /* a tap may come: none yet, or the mean fell below TG_REARM_Q20 since the last one */
+    uint16_t since;             /* model runs since the last tap (stops at 0xFFFF) */
 } tg_state_t;
 
 /* Call when the sensor stream (re)starts or the model is gated off. */
-static inline void tg_reset(tg_state_t* s, uint32_t now_ms)
+static inline void tg_reset(tg_state_t* s)
 {
-    s->state     = TG_IDLE;
-    s->prev_ok   = 0u;
-    s->dipped    = 0u;
-    s->n_fire    = 0u;
-    s->n_second  = 0u;
-    s->t_first   = now_ms;
-    s->t_last    = now_ms - TG_LOCKOUT_MS - TG_MIN_GAP_MS; /* no refractory right after a reset */
+    uint8_t k;
+
+    for (k = 0u; k < (uint8_t) TG_WINDOW_RUNS; k++)
+    {
+        s->q[k] = 0u;
+    }
+    s->i     = 0u;
+    s->armed = 1u;
+    s->since = 0xFFFFu; /* no tap yet */
 }
 
-/* Drop a pending tap that was not reported yet (deferred mode), e.g. it turned out to be a swipe. */
-static inline void tg_cancel(tg_state_t* s)
+static inline tg_event_t tg_update(tg_state_t* s, uint8_t q)
 {
-    if (s->state == TG_PENDING)
-    {
-        s->state = TG_IDLE;
-    }
-}
+    uint32_t sum = 0u;
+    uint32_t thr;
+    uint8_t  k;
 
-static inline tg_event_t tg_update(tg_state_t* s, uint8_t q, uint32_t now_ms)
-{
-    tg_event_t ev = TG_NONE;
-    uint8_t    fire_ok, second_ok, rising;
-
-    /* evidence: model runs in a row at / above each threshold (no clock involved) */
-    if (q >= TG_FIRE_Q20)
+    s->q[s->i] = q; /* the last TG_WINDOW_RUNS scores */
+    s->i++;
+    if (s->i >= (uint8_t) TG_WINDOW_RUNS)
     {
-        if (s->n_fire < (uint8_t) TG_CONFIRM_RUNS)
-        {
-            s->n_fire++;
-        }
+        s->i = 0u;
     }
-    else
+    for (k = 0u; k < (uint8_t) TG_WINDOW_RUNS; k++)
     {
-        s->n_fire = 0u;
+        sum += s->q[k];
     }
-    if (q >= TG_SECOND_Q20)
+    if (s->since < 0xFFFFu)
     {
-        if (s->n_second < (uint8_t) TG_CONFIRM_RUNS)
-        {
-            s->n_second++;
-        }
+        s->since++;
     }
-    else
+    if ((s->armed == 0u) && (sum < (uint32_t) (TG_WINDOW_RUNS * TG_REARM_Q20)))
     {
-        s->n_second = 0u;
+        s->armed = 1u; /* the score fell back: ready for the next tap */
     }
-    fire_ok   = (uint8_t) (s->n_fire >= (uint8_t) TG_CONFIRM_RUNS);
-    second_ok = (uint8_t) (s->n_second >= (uint8_t) TG_CONFIRM_RUNS);
-    rising     = (uint8_t) ((fire_ok != 0u) && (s->prev_ok == 0u));
-    s->prev_ok = fire_ok;
-
-    if (s->state == TG_PENDING)
+    thr = ((uint32_t) s->since <= (uint32_t) TG_SECOND_RUNS) ? (uint32_t) TG_SECOND_Q20 : (uint32_t) TG_FIRE_Q20;
+    if ((s->armed != 0u) && (sum >= (uint32_t) TG_WINDOW_RUNS * thr))
     {
-        const uint32_t dt = now_ms - s->t_first;
-        if (q < TG_DIP_Q20)
-        {
-            s->dipped = 1u;
-        }
-        if ((dt >= TG_MIN_GAP_MS) && (dt <= TG_WINDOW_MS) && (s->dipped != 0u) && (second_ok != 0u))
-        {
-#if (TG_CHAIN_TAPS != 0)
-            s->t_first = now_ms;           /* stay pending: the next tap of a fast series counts too */
-            s->dipped  = 0u;
-#else
-            s->state = TG_LOCKOUT;
-#endif
-            s->t_last = now_ms;
-            return TG_DOUBLE_TAP;
-        }
-        if (dt <= TG_WINDOW_MS)
-        {
-            return TG_NONE;
-        }
-        s->state = TG_IDLE;                /* the window closed: it was a single tap */
-#if (TG_REPORT_TAP_IMMEDIATELY == 0)
-        ev = TG_TAP;
-#endif
+        s->armed = 0u;
+        s->since = 0u;
+        return TG_TAP;
     }
-    if (s->state == TG_LOCKOUT)
-    {
-        if ((now_ms - s->t_last) < TG_LOCKOUT_MS)
-        {
-            return TG_NONE;
-        }
-        s->state = TG_IDLE;
-    }
-    if ((rising != 0u) && ((now_ms - s->t_last) >= TG_MIN_GAP_MS))
-    {
-        s->state   = TG_PENDING;
-        s->t_first = now_ms;
-        s->t_last  = now_ms;
-        s->dipped  = 0u;
-#if (TG_REPORT_TAP_IMMEDIATELY != 0)
-        ev = TG_TAP;
-#endif
-    }
-    return ev;
+    return TG_NONE;
 }
 
 #endif /* TAP_GESTURES_H */

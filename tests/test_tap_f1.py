@@ -379,13 +379,12 @@ def test_backtest_replay_counts_taps_doubles_and_false_events(monkeypatch):
     assert s["taps"] == 0.5 and s["presses"] == 2 and s["single_as_double"] == 0.0
     pair = np.zeros(len(t), bool); qd = np.zeros(len(t), np.int16)
     pair[(t >= 2000) & (t < 2060)] = True; pair[(t >= 2250) & (t < 2310)] = True      # a double tap, 250 ms apart
-    qd[(t >= 2010) & (t < 2050)] = 19; qd[(t >= 2260) & (t < 2300)] = 16             # dip between, 2nd >= SECOND
-    # (every tap here holds its level 4 rows in a row: TG_CONFIRM_RUNS 4)
-    for mode in ("hid", "deferred"):
-        monkeypatch.setattr(BT, "MODE", mode)
-        d = BT.summarize(BT.replay("TAP", "x_DoubleTaps_Vertical_Default_40bpm_x.csv", t, pair, qd, fires=(18,))[18])
-        assert d["double_pairs"] == 1.0 and d["taps"] == 1.0, mode
-    monkeypatch.setattr(BT, "MODE", "hid")
+    qd[(t >= 2010) & (t < 2050)] = 19; qd[(t >= 2260) & (t < 2300)] = 16             # 2nd tap: 0.80 >= SECOND 0.75
+    d = BT.summarize(BT.replay("TAP", "x_DoubleTaps_Vertical_Default_40bpm_x.csv", t, pair, qd, fires=(18,))[18])
+    assert d["double_pairs"] == 1.0 and d["taps"] == 1.0
+    qd[(t >= 2050) & (t < 2260)] = 12                         # the score never falls below 0.50: one tap, one click
+    d = BT.summarize(BT.replay("TAP", "x_DoubleTaps_Vertical_Default_40bpm_x.csv", t, pair, qd, fires=(18,))[18])
+    assert d["double_pairs"] == 0.0 and d["taps"] == 0.5
     sb = np.zeros(len(t), np.int16); sb[(t >= 1520) & (t < 1560)] = 19; sb[(t >= 1800) & (t < 1840)] = 15
     s2 = BT.summarize(BT.replay("TAP", "x_MidTap_Vertical_Default_60bpm_x.csv", t, ptr, sb, fires=(18,))[18])
     assert s2["single_as_double"] == 0.5                     # a bump 280 ms after tap 1: an extra click
@@ -397,20 +396,23 @@ def test_backtest_replay_counts_taps_doubles_and_false_events(monkeypatch):
     assert BT.levels([0.0, 0.0249, 0.025, 0.8749, 0.875, 1.0]).tolist() == [0, 0, 1, 17, 18, 20]   # nearest 0.05
 
 
-def test_backtest_hold_lasts_as_long_as_on_the_device(monkeypatch):
-    """a recording that lost rows over BLE: CONFIRM_RUNS device runs (225 a second) are fewer of its rows"""
+def test_backtest_runs_last_as_long_as_on_the_device(monkeypatch):
+    """a recording that lost rows over BLE: the rule's device runs (225 a second) are fewer of its rows (the window
+    of 4 runs and the 120 runs of the next-tap window)"""
     import backtest_tap_f1 as BT
-    monkeypatch.setattr(BT, "CONFIRM_RUNS", 4)
+    monkeypatch.setattr(BT, "WINDOW_RUNS", 4)
     monkeypatch.setattr(BT, "DEVICE_RUNS_PER_S", 225.0)
     at = lambda rate: np.arange(0, 10000, 1000.0 / rate)
     monkeypatch.setattr(BT, "HOLD", "device")
-    assert [BT.hold_rows(at(r)) for r in (225, 174, 130, 60, 400)] == [4, 3, 2, 1, 4]
+    cfgs = [BT.config(18, BT.rows_per_run(at(r))) for r in (225, 174, 130, 60, 400)]
+    assert [c.window for c in cfgs] == [4, 3, 2, 1, 4] and [c.second_runs for c in cfgs] == [120, 93, 69, 32, 120]
+    assert (cfgs[0].fire, cfgs[0].second, cfgs[0].rearm) == (18, 15, 10) and BT.config(12).rearm == 8   # rearm < second
     t = at(130); q = np.zeros(len(t), np.int16); q[np.flatnonzero(t >= 3000)[:3]] = 19   # 3 rows: 23 ms of signal
     fist = lambda: BT.summarize(BT.replay("FINGER", "x_Fist&Stretch_Horizontal_x.csv", t, np.zeros(len(t), bool), q,
                                           fires=(18,))[18])["false_fist_pm"]
     assert fist() > 0                                              # longer than 4 device runs: a click on the device
     monkeypatch.setattr(BT, "HOLD", "rows")
-    assert BT.hold_rows(at(130)) == 4 and fist() == 0.0            # 4 recorded rows: the replay before 2026-12-01
+    assert BT.rows_per_run(at(130)) == 1.0 and fist() == 0.0       # 4 recorded rows: the mean of 3 x 19 + 0 < 0.90
 
 
 def test_backtest_counts_clicks_on_tap_like_movement(monkeypatch):
@@ -441,7 +443,8 @@ def test_backtest_fire_is_the_highest_within_one_standard_error_of_the_best():
     curve = {12: dict(U=75.0, U_se=4.0), 13: dict(U=74.0, U_se=4.0), 14: dict(U=71.5, U_se=4.0),
              15: dict(U=70.0, U_se=4.0), 16: dict(U=60.0, U_se=4.0)}
     assert BT.pick_fire(curve, 1.0) == (14, 12)       # 71.5 >= 75 - 4; 70.0 is not
-    assert BT.pick_fire(curve, 0.0) == (12, 12)       # BACKTEST_SE=0: the best U as is
+    assert BT.pick_fire(curve, 0.0) == (12, 12)       # the best U as is
+    assert BT.FIRE_SE == 0.0 and BT.pick_fire(curve) == (12, 12)    # the default since 2026-12-02 (BACKTEST_FIRE_SE)
     assert BT.pick_fire(curve, 2.0) == (15, 12)
 
 
@@ -487,17 +490,16 @@ TAP_FORCE_INLINE uint8_t tap_probability_q20(const t_core* p_core)
 """
 
 
-@pytest.mark.parametrize("mode,confirm", [("hid", 4), ("deferred", 4), ("hid", 1)])
-def test_firmware_files_click_exactly_like_the_back_test(tmp_path, mode, confirm):
+@pytest.mark.parametrize("window,second_runs", [(4, 120), (3, 0), (1, 120)])
+def test_firmware_files_click_exactly_like_the_back_test(tmp_path, window, second_runs):
     """the exported core_type_def.h + tap_gestures.h + model_execution.c (the firmware's own files with the back
-    test's settings), compiled and run, click at the same rows as the back test's Python twin: warm-up, HID or
-    deferred clicks, the evidence (TG_CONFIRM_RUNS 4; 1 = one run), a clock that wraps"""
+    test's settings), compiled and run, click at the same rows as the back test's Python twin: the warm-up in model
+    runs, one click per tap, the mean of the last runs, the re-arm, the next-tap window (on and off); no clock"""
     import ctypes
     import shutil
     sys.path.insert(0, str(ROOT / "research" / "gesture"))
     import backtest_tap_f1 as BT
     import export_tap_bundle as EB
-    import tap_gestures as TG
     if not (shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")):
         pytest.skip("no C compiler")
     facts, fields = EB.model_facts(FAKE_MODEL)
@@ -506,10 +508,10 @@ def test_firmware_files_click_exactly_like_the_back_test(tmp_path, mode, confirm
     assert {"acc_psd", "emg_psd_mean", "acc_rate", "cload_lite", "diff", "ratio", "wl"} <= core
     assert lite == {"rise10", "fall10", "range10", "dev3", "xm"} and not EB.missing_fields(fields, core, lite)
     assert EB.missing_fields(["p_core->cload_lite.min10[CH1]"], core, lite)          # an older Lean-lite model
-    choice = dict(fire_q20=14, second_q20=11, dip_q20=4, min_gap_ms=150, window_ms=400, lockout_ms=300, fold=0,
-                  recordings=0, mode=mode, confirm_runs=confirm, nominal={k: 0.0 for k in ("taps", "false_pm", "false_fist_pm",
-                                                                       "false_finger_pm", "false_wrist_pm",
-                                                                       "false_arm_pm", "false_band_pm")})
+    choice = dict(tap_rule=BT.TAP_RULE, fire_q20=14, second_q20=11, rearm_q20=8, window_runs=window,
+                  second_runs=second_runs, warmup_runs=BT.WARMUP_RUNS, fold=0, recordings=0, se_rule=1.0, fire_se=0.0,
+                  nominal={k: 0.0 for k in ("taps", "false_pm", "false_fist_pm", "false_finger_pm", "false_wrist_pm",
+                                            "false_arm_pm", "false_band_pm")})
     fw = tmp_path / "fw"; fw.mkdir()
     (fw / "tap_model.h").write_text(FAKE_MODEL)
     shutil.copyfile(EB.TEMPLATES / "core_type_def.h", fw / "core_type_def.h")
@@ -519,31 +521,34 @@ def test_firmware_files_click_exactly_like_the_back_test(tmp_path, mode, confirm
     EB.write_like(fw / "model_execution.c", EB.model_execution_c(me, choice, facts, "fake", "tap_model.h", fields, "now"), nl)
     text = (fw / "tap_gestures.h").read_text()
     assert "#define TG_FIRE_Q20 (14u)" in text and "#define TG_SECOND_Q20 (11u)" in text
-    assert f"#define TG_CONFIRM_RUNS ({confirm}u)" in text
-    assert "tap_probability_q20(&m_feat_core)" in (fw / "model_execution.c").read_text()
+    assert "#define TG_REARM_Q20 (8u)" in text and f"#define TG_WINDOW_RUNS ({window}u)" in text
+    assert f"#define TG_SECOND_RUNS ({second_runs}u)" in text and "NOTE" not in text and "now_ms" not in text
+    mc = (fw / "model_execution.c").read_text()
+    assert "tap_probability_q20(&m_feat_core)" in mc and "GESTURE_NOW_MS" not in mc and "0.70" in mc
     so, strict, warn, _ = EB.builds(fw, "tap_model.h", facts, fields, EB.core_dims([]), tmp_path / "build")
     assert strict, warn                                                   # -Wall -Wextra -Werror, as the firmware
-    cfg = BT.config(14, 11, mode, confirm_runs=confirm)
-    rng = np.random.default_rng(1 if mode == "hid" else 2)
+    cfg = EB.tg_config(choice)
+    assert (cfg.fire, cfg.second, cfg.rearm, cfg.window, cfg.second_runs) == (14, 11, 8, window, second_runs)
+    rng = np.random.default_rng(window + second_runs)
     total = 0
     for k in range(30):
         n = 3000
-        t = np.cumsum(rng.integers(4, 9, n)).astype(np.uint32) + np.uint32(4294960000 if k == 0 else 0)  # k=0: wraps
         q = np.clip(np.round(rng.normal(1.0, 1.5, n)), 0, 20).astype(np.int16)
         for on in rng.choice(n - 40, 25, replace=False):         # taps, close pairs, bumps
             q[on:on + rng.integers(3, 12)] = rng.integers(8, 21)
         x = np.ascontiguousarray(q.astype(np.float32)[:, None])
         buf = np.zeros(2 * n + 8, np.uint32); qc = np.zeros(n, np.uint8); nodes = np.zeros(n, np.uint32)
-        m = so.host_replay(x.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), t.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32)),
-                           n, buf.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32)), len(buf),
+        m = so.host_replay(x.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), n,
+                           buf.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32)), len(buf),
                            qc.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8)), nodes.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32)))
         assert (qc == q).all()
-        tt = np.cumsum(np.r_[0.0, np.diff(t.astype(np.int64)) % 2 ** 32]) + float(t[0])   # the twin: no wrap
-        want = [int(v) % 2 ** 32 for v in BT.clicks(q, tt, cfg)]
+        want = BT.clicks(q, cfg)
         assert buf[:m].tolist() == want, (k, buf[:m][:5].tolist(), want[:5])
         total += m
-        assert not any((v - int(t[0])) % 2 ** 32 < BT.WARMUP_MS for v in want)       # nothing in the warm-up
+        assert not any(v < BT.WARMUP_RUNS for v in want)                 # nothing in the warm-up
     assert total > 150
+    old = {**choice, "tap_rule": None}                                     # a choice of the rule before 2026-12-02
+    assert "NOTE: this FIRE was chosen for the tap rule used before" in EB.tap_gestures_h(tg, old, facts, "f", "m.h", "now")
 
 
 # ------------------------------------------------------------------------------------------------ labels zip

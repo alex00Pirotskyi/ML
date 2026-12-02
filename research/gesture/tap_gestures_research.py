@@ -26,7 +26,7 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import tap_generalization_research as G   # noqa: E402
-import tap_gestures as TG                 # noqa: E402
+import tap_gestures_v1 as TG                 # noqa: E402
 
 OUT = Path(os.environ.get("MUDRA_TG_OUT", HERE / "results_tap_gestures"))
 ARM = os.environ.get("MUDRA_TG_ARM", "raw126_diff+augm")

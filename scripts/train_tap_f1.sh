@@ -17,8 +17,8 @@
 # TAP_F1_FINGER_WEIGHT (1: other finger rows), TAP_F1_NEG_WEIGHT (0.5) and
 # TAP_F1_NEG_ROWS (edge | all: the not-a-tap rows
 # of TAP / SWIPE around each tap, or all of them) - the training weights,
-# TAP_F1_RFE_ROWS (400000), LEGACY_N_TRIALS (trials per family, 100), BACKTEST_LAMBDA (2), BACKTEST_SE (1),
-# BACKTEST_PREFER (XGBoost), BACKTEST_STRESS_TOP (all), BACKTEST_MODE (hid),
+# TAP_F1_RFE_ROWS (400000), LEGACY_N_TRIALS (trials per family, 100), BACKTEST_LAMBDA (2), BACKTEST_SE (1, the model),
+# BACKTEST_FIRE_SE (0: FIRE at the best U), BACKTEST_WINDOW_RUNS (4), BACKTEST_PREFER (XGBoost), BACKTEST_STRESS_TOP (all),
 # TAP_F1_PARITY_FILES (held-out recordings replayed in C; 0 = all), PYTHON.
 set -euo pipefail
 cd "$(dirname "$0")/.."

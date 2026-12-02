@@ -1,217 +1,112 @@
-"""Host twin of firmware/tap_gestures.h (single / double tap decision on the TAP_SWIPE score).
+"""Host twin of firmware/tap_gestures.h: the tap rule, counted in model runs only (no clock, 2026-12-02).
 
-step()     straight port of tg_update(), one sample at a time (the reference; bit-exact with the C).
-simulate() event-driven version for long replays: same events, it only walks the samples near onsets.
+  tap      the mean of the last `window` scores (TG_WINDOW_RUNS, 4 model runs) reaches `fire` (TG_FIRE_Q20)
+  re-arm   after a tap, the mean must fall below `rearm` (TG_REARM_Q20, 0.50) before the next tap can come
+  next     a tap within `second_runs` runs of the last one (TG_SECOND_RUNS, 120, ~0.5 s at 225 runs a second) needs
+           only `second` (TG_SECOND_Q20, FIRE - 0.15): the 2nd tap of a double and the taps of a fast series score
+           a little lower than a first tap
+Every tap is one TG_TAP (one click); the host forms double clicks from two clicks. Nothing else: no dip, no time
+windows, no lockout, no pending tap (the rule of before, with all of those and a ms clock: tap_gestures_v1.py).
 
-Evidence (TG_CONFIRM_RUNS, confirm_runs): a threshold counts as reached only when the score has been at or above
-it on confirm_runs samples (model runs) in a row: 4 runs, about 18 ms of signal at 225 Hz, like the labels (a block
-of rows at the tap's top, never one sample). Counted in runs, not ms: no clock involved (on 2026-11-30 the 13 ms
-hold of before never completed on the device). It holds for the tap (TG_FIRE_Q20) and for the 2nd tap of a double
-(TG_SECOND_Q20); the dip, the windows and the refractory work as before (in ms), on the runs that complete the
-evidence. confirm_runs 1: one sample, the rising edge of before 2026-11-30 (exactly).
+State().step()  straight port of tg_update(), one model run at a time (the reference; bit-exact with the C)
+simulate()      vectorised twin for long replays: the same taps
 
-Scores and thresholds share one scale: Q20 integers for device logs and C parity, floats for Python model
-probabilities. Times are milliseconds (the C uses uint32 ms; the twin uses floats, the same for t < 2^32).
+Scores and thresholds share one scale: Q20 levels (0..20) for device logs and C parity, floats for probabilities
+(Config.scaled). Before the first `window` runs of a stream the missing scores count as 0, as in the C after
+tg_reset().
 """
 from dataclasses import dataclass, replace
 
 import numpy as np
 
-NONE, TAP, DOUBLE_TAP = 0, 1, 2
-IDLE, PENDING, LOCKOUT = 0, 1, 2
+NONE, TAP, DOUBLE_TAP = 0, 1, 2        # DOUBLE_TAP: never returned any more (kept for code that names it)
+SINCE_MAX = 0xFFFF                     # tg_state_t.since: runs since the last tap, stops here (uint16)
 
 
 @dataclass(frozen=True)
 class Config:
-    fire: float = 18            # TG_FIRE_Q20 (0.90; 17 = 0.85 before 2026-11-26)
-    second: float = 15          # TG_SECOND_Q20 (0.75; 12 = 0.60 before 2026-11-26)
-    dip: float = 4              # TG_DIP_Q20
-    min_gap_ms: float = 150     # TG_MIN_GAP_MS
-    window_ms: float = 400      # TG_WINDOW_MS
-    lockout_ms: float = 300     # TG_LOCKOUT_MS
-    immediate: bool = False     # TG_REPORT_TAP_IMMEDIATELY
-    chain: bool = False         # TG_CHAIN_TAPS (immediate mode only): every tap re-arms the window, no lockout
-    confirm_runs: int = 4       # TG_CONFIRM_RUNS: model runs in a row at / above the threshold (1: one sample)
+    fire: float = 17            # TG_FIRE_Q20: a tap (0.85)
+    second: float = 14          # TG_SECOND_Q20: a tap within second_runs runs of the last one (0.70)
+    rearm: float = 10           # TG_REARM_Q20: the mean falls below this between two taps (0.50)
+    second_runs: int = 120      # TG_SECOND_RUNS (0: every tap needs fire)
+    window: int = 4             # TG_WINDOW_RUNS: the mean of this many model runs
 
     def __post_init__(self):
-        assert not (self.chain and not self.immediate), "chain needs immediate reporting"
-        assert self.dip < self.second <= self.fire, "dip < second <= fire"
-        assert 1 <= self.confirm_runs <= 255 and int(self.confirm_runs) == self.confirm_runs
+        assert 0 < self.rearm < self.second <= self.fire, "0 < rearm < second <= fire"
+        assert 1 <= self.window <= 32 and int(self.window) == self.window, "window: 1..32 runs"
+        assert 0 <= self.second_runs < SINCE_MAX and int(self.second_runs) == self.second_runs
 
     def scaled(self, scale):
-        """Same rule on another score scale (e.g. 1/20 for probabilities)."""
-        return replace(self, fire=self.fire * scale, second=self.second * scale, dip=self.dip * scale)
+        """the same rule on another score scale (e.g. 1/20 for probabilities)"""
+        return replace(self, fire=self.fire * scale, second=self.second * scale, rearm=self.rearm * scale)
 
 
 FIRMWARE = Config()
 
 
 class State:
-    def __init__(self, cfg, now_ms=0.0):
+    def __init__(self, cfg=FIRMWARE):
         self.cfg = cfg
-        self.reset(now_ms)
+        self.reset()
 
-    def reset(self, now_ms=0.0):
-        self.state, self.prev_ok, self.dipped = IDLE, False, False
-        self.n_fire = self.n_second = 0
-        self.t_first = now_ms
-        self.t_last = now_ms - self.cfg.lockout_ms - self.cfg.min_gap_ms
+    def reset(self):
+        self.ring = [0] * self.cfg.window
+        self.i = 0
+        self.armed = True
+        self.since = SINCE_MAX
 
-    def cancel(self):
-        if self.state == PENDING:
-            self.state = IDLE
-
-    def step(self, q, now):
-        c = self.cfg; ev = NONE
-        runs = c.confirm_runs                 # evidence: runs in a row at / above each threshold (counts stop there)
-        self.n_fire = min(self.n_fire + 1, runs) if q >= c.fire else 0
-        self.n_second = min(self.n_second + 1, runs) if q >= c.second else 0
-        fire_ok = self.n_fire >= runs
-        second_ok = self.n_second >= runs
-        rising = fire_ok and not self.prev_ok
-        self.prev_ok = fire_ok
-        if self.state == PENDING:
-            dt = now - self.t_first
-            if q < c.dip:
-                self.dipped = True
-            if c.min_gap_ms <= dt <= c.window_ms and self.dipped and second_ok:
-                if c.chain:
-                    self.t_first, self.t_last, self.dipped = now, now, False
-                else:
-                    self.state, self.t_last = LOCKOUT, now
-                return DOUBLE_TAP
-            if dt <= c.window_ms:
-                return NONE
-            self.state = IDLE
-            if not c.immediate:
-                ev = TAP
-        if self.state == LOCKOUT:
-            if now - self.t_last < c.lockout_ms:
-                return NONE
-            self.state = IDLE
-        if rising and now - self.t_last >= c.min_gap_ms:
-            self.state, self.t_first, self.t_last, self.dipped = PENDING, now, now, False
-            if c.immediate:
-                ev = TAP
-        return ev
+    def step(self, q):
+        c = self.cfg
+        self.ring[self.i] = q                              # the last `window` scores
+        self.i = (self.i + 1) % c.window
+        total = sum(self.ring)
+        if self.since < SINCE_MAX:
+            self.since += 1
+        if not self.armed and total < c.rearm * c.window:   # the score fell back: ready for the next tap
+            self.armed = True
+        thr = c.second if self.since <= c.second_runs else c.fire
+        if self.armed and total >= thr * c.window:
+            self.armed = False
+            self.since = 0
+            return TAP
+        return NONE
 
 
-def step_all(q, t, cfg):
-    """Reference: [(sample index, event)] from step()."""
-    s = State(cfg, float(t[0]) if len(t) else 0.0)
-    out = []
-    for i, (qq, tt) in enumerate(zip(q, t)):
-        e = s.step(qq, float(tt))
-        if e:
-            out.append((i, e))
-    return out
+def step_all(q, cfg=FIRMWARE):
+    """reference: the run indices of the taps, from step()"""
+    s = State(cfg)
+    return [i for i, x in enumerate(q) if s.step(x) == TAP]
 
 
-def held(q, level, runs):
-    """per sample: the score has been >= level on this sample and the runs - 1 before it"""
-    hi = np.asarray(q) >= level
-    if runs <= 1 or not len(hi):
-        return hi
-    idx = np.arange(len(hi))
-    start = np.maximum.accumulate(np.where(hi & ~np.r_[False, hi[:-1]], idx, 0))
-    return hi & (idx - start + 1 >= runs)
-
-
-def evidence(q, t, cfg):
-    """The score stream the one-sample rule sees: >= fire where the score was >= fire on confirm_runs runs in a
-    row, second where it was >= second that long (not fire), the score itself where it is below the dip, the dip
-    elsewhere. The 1-sample machine on it gives exactly the events of step() with confirm_runs on q."""
+def window_sums(q, window):
+    """per run: the sum of the last `window` scores (zeros before the stream)"""
     q = np.asarray(q)
-    if cfg.confirm_runs <= 1:
-        return q
-    f_ok, s_ok = held(q, cfg.fire, cfg.confirm_runs), held(q, cfg.second, cfg.confirm_runs)
-    v = np.where(q < cfg.dip, q, cfg.dip).astype(np.float64)
-    v = np.where(s_ok, cfg.second, v)
-    return np.where(f_ok, np.maximum(q, cfg.fire), v)
+    q = q.astype(np.int64) if np.issubdtype(q.dtype, np.integer) else q.astype(np.float64)
+    c = np.cumsum(np.r_[np.zeros(window, q.dtype), q])
+    return c[window:] - c[:-window]
 
 
-def simulate(q, t, cfg, flush=True):
-    """Event-driven twin of step_all(). Returns gestures and [(sample index, event)] exactly as step_all().
-    Deferred mode: gestures are (kind, t_first, t_second), kind TAP or DOUBLE_TAP (t_second = NaN for TAP);
-    flush: a tap still pending at the end of the stream is returned as a TAP (not reported by step_all).
-    Immediate mode: one gesture (kind, t, NaN) per reported event (TAP, DOUBLE_TAP), i.e. one per click.
-    Times are those of the samples that complete the evidence (the confirm_runs-th run at / above it)."""
-    q = evidence(q, t, cfg)
-    if cfg.immediate:
-        return _simulate_immediate(q, t, cfg)
-    q = np.asarray(q); t = np.asarray(t, np.float64); n = len(q)
-    if not n:
-        return [], []
-    rising = np.flatnonzero((q >= cfg.fire) & (np.r_[0, q[:-1]] < cfg.fire))
-    gestures, events = [], []
-    t_last = t[0] - cfg.lockout_ms - cfg.min_gap_ms
-    pos = 0                                   # first sample index the idle search may use
+def simulate(q, cfg=FIRMWARE):
+    """the run indices of the taps, exactly as step_all() (event-driven: only the runs near a tap are looked at)"""
+    w = cfg.window
+    s = window_sums(q, w)
+    hi = np.flatnonzero(s >= cfg.fire * w)
+    hi2 = np.flatnonzero(s >= cfg.second * w) if cfg.second_runs > 0 else hi
+    lo = np.flatnonzero(s < cfg.rearm * w)
+    taps, pos, last = [], 0, None
     while True:
-        k = np.searchsorted(rising, pos)
-        while k < len(rising) and t[rising[k]] - t_last < cfg.min_gap_ms:
-            k += 1
-        if k >= len(rising):
+        k = np.searchsorted(hi, pos)
+        f = int(hi[k]) if k < len(hi) else None
+        if last is not None and cfg.second_runs > 0:      # right after a tap the lower threshold counts
+            k2 = np.searchsorted(hi2, pos)
+            if k2 < len(hi2) and hi2[k2] - last <= cfg.second_runs and (f is None or hi2[k2] < f):
+                f = int(hi2[k2])
+        if f is None:
             break
-        r = rising[k]; t_first = t[r]; t_last = t_first; dipped = False
-        j = r + 1; done = False
-        while j < n:
-            dt = t[j] - t_first
-            if q[j] < cfg.dip:
-                dipped = True
-            if cfg.min_gap_ms <= dt <= cfg.window_ms and dipped and q[j] >= cfg.second:
-                gestures.append((DOUBLE_TAP, t_first, t[j])); events.append((j, DOUBLE_TAP))
-                t_last = t[j]
-                pos = int(np.searchsorted(t, t_last + cfg.lockout_ms, side="left"))
-                pos = max(pos, j + 1); done = True
-                break
-            if dt > cfg.window_ms:
-                gestures.append((TAP, t_first, np.nan)); events.append((j, TAP))
-                pos = j; done = True                    # this sample may start the next tap
-                break
-            j += 1
-        if not done:                                    # stream ended while pending
-            if flush:
-                gestures.append((TAP, t_first, np.nan))
+        taps.append(f)
+        last = f
+        k = np.searchsorted(lo, f + 1)                     # re-armed where the mean first falls below rearm
+        if k >= len(lo):
             break
-        if pos >= n:
-            break
-    return gestures, events
-
-
-def _simulate_immediate(q, t, cfg):
-    q = np.asarray(q); t = np.asarray(t, np.float64); n = len(q)
-    if not n:
-        return [], []
-    rising = np.flatnonzero((q >= cfg.fire) & (np.r_[0, q[:-1]] < cfg.fire))
-    gestures, events = [], []
-    t_last = t[0] - cfg.lockout_ms - cfg.min_gap_ms
-    pos = 0
-    while True:
-        k = np.searchsorted(rising, pos)
-        while k < len(rising) and t[rising[k]] - t_last < cfg.min_gap_ms:
-            k += 1
-        if k >= len(rising):
-            break
-        r = rising[k]; t_first = t_last = t[r]; dipped = False
-        gestures.append((TAP, t[r], np.nan)); events.append((int(r), TAP))
-        j = r + 1; pos = n
-        while j < n:
-            dt = t[j] - t_first
-            if q[j] < cfg.dip:
-                dipped = True
-            if cfg.min_gap_ms <= dt <= cfg.window_ms and dipped and q[j] >= cfg.second:
-                gestures.append((DOUBLE_TAP, t[j], np.nan)); events.append((j, DOUBLE_TAP))
-                t_last = t[j]
-                if cfg.chain:
-                    t_first, dipped = t[j], False
-                    j += 1
-                    continue
-                pos = max(int(np.searchsorted(t, t_last + cfg.lockout_ms, side="left")), j + 1)
-                break
-            if dt > cfg.window_ms:
-                pos = j
-                break
-            j += 1
-        if pos >= n:
-            break
-    return gestures, events
+        pos = int(lo[k])
+    return np.asarray(taps, np.int64)

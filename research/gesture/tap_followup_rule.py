@@ -21,7 +21,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tap_generalization_research as G   # noqa: E402
-import tap_gestures as TG                 # noqa: E402
+import tap_gestures_v1 as TG                 # noqa: E402
 
 args = sys.argv[1:]
 target = 1.5

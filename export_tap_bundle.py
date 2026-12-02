@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Firmware files of the TAP model the back test chose, in the firmware's own layout.
 
-Reads TRAIN_FOLDER/backtest_choice.json (backtest_tap_f1.py: which model, FIRE / SECOND, mode) and writes
+Reads TRAIN_FOLDER/backtest_choice.json (backtest_tap_f1.py: which model, the tap rule's FIRE / SECOND) and writes
 TRAIN_FOLDER/firmware/:
 
   core_type_def.h    the firmware's core header (t_core, Lean-lite): firmware_templates/core_type_def.h, unchanged.
                      Checked: every field the model reads is in t_core; no WL / WL_head / WL_tail is read.
-  tap_gestures.h     the tap / double-tap rule (tg_update on the Q20 score): firmware_templates/tap_gestures.h with the
-                     back test's TG_FIRE_Q20 / TG_SECOND_Q20 and a comment that says where they come from.
+  tap_gestures.h     the tap rule (tg_update on the Q20 score, model runs only, no clock): firmware_templates/
+                     tap_gestures.h with the back test's TG_FIRE_Q20 / TG_SECOND_Q20 and a comment that says where
+                     they come from.
   <tag>_model.h      the model as the trainer exported it (export_plus, one of the top candidates), unchanged.
   model_execution.c  model_execution() / test_air_touch_models() for the firmware file that runs the models:
                      <prefix>_probability_q20(&m_feat_core) -> tg_update() -> HID clicks
@@ -27,7 +28,6 @@ import argparse
 import ctypes
 from datetime import datetime, timezone
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -138,84 +138,93 @@ def _define(code, name):
     return int(m.group(1)) if m else None
 
 
-def confirm_runs(choice):
-    """TG_CONFIRM_RUNS of a back test choice: confirm_runs, or a 2026-11-30 choice's confirm_ms as the model runs in
-    a row at 225 Hz (one every 4.44 ms) that complete it, or 1 run (a choice from before)"""
-    if "confirm_runs" in choice:
-        return int(choice["confirm_runs"])
-    ms = float(choice.get("confirm_ms", 0))
-    return 1 if ms <= 0 else math.ceil(ms / (1000 / 225) - 1e-9) + 1
+def rule_settings(choice):
+    """the tap rule of a back test choice (Q20 levels and model runs): its own settings, or for a choice of the rule
+    before 2026-12-02 its FIRE / SECOND with this rule's other settings (FIRE was chosen for that rule)"""
+    import backtest_tap_f1 as BT
+    d = BT.config(int(choice["fire_q20"]))
+    s = dict(fire=int(choice["fire_q20"]), second=int(choice.get("second_q20", d.second)),
+             rearm=int(choice.get("rearm_q20", d.rearm)), second_runs=int(choice.get("second_runs", d.second_runs)),
+             window=int(choice.get("window_runs", d.window)), warmup_runs=int(choice.get("warmup_runs", BT.WARMUP_RUNS)))
+    s["rearm"] = min(s["rearm"], s["second"] - 1)
+    return s
 
 
-def _runs(n):
-    return "1 run" if n <= 1 else f"{n} runs in a row"
-
-
-def _mode_text(mode):
-    return ("model_execution.c's HID clicks (TG_REPORT_TAP_IMMEDIATELY 1, TG_CHAIN_TAPS 1)" if mode == "hid" else
-            "deferred mode (TG_REPORT_TAP_IMMEDIATELY 0, TG_CHAIN_TAPS 0)")
+def tg_config(choice):
+    import tap_gestures as TG
+    s = rule_settings(choice)
+    return TG.Config(fire=s["fire"], second=s["second"], rearm=s["rearm"], second_runs=s["second_runs"],
+                     window=s["window"])
 
 
 def tap_gestures_h(tpl, choice, facts, tag, model_file, stamp):
-    """firmware_templates/tap_gestures.h with the back test's thresholds and a head comment that says so"""
-    cut, body = tpl.index(" *   - TG_REPORT_TAP_IMMEDIATELY 0 (default)"), tpl.index("#ifndef TAP_GESTURES_H")
-    tail, code = tpl[cut:body], tpl[body:]
+    """firmware_templates/tap_gestures.h with the back test's settings and a head comment that says so"""
+    code = tpl[tpl.index("#ifndef TAP_GESTURES_H"):]
     old = _define(code, "TG_FIRE_Q20"), _define(code, "TG_SECOND_Q20")
-    fire, second, dip = choice["fire_q20"], choice["second_q20"], choice["dip_q20"]
-    code = _set_define(code, "TG_FIRE_Q20", fire, f"{fire / 20:.2f}: tap (held TG_CONFIRM_RUNS runs), from the back test")
-    code = _set_define(code, "TG_SECOND_Q20", second, f"{second / 20:.2f}: 2nd tap of a double, inside the window, "
-                       "after a dip")
-    confirm = confirm_runs(choice)
-    code = _set_define(code, "TG_CONFIRM_RUNS", confirm, f"evidence: q at / above the threshold on {_runs(confirm)} "
-                       "(model runs, no clock), from the back test")
-    for name, key in (("TG_DIP_Q20", "dip_q20"), ("TG_MIN_GAP_MS", "min_gap_ms"), ("TG_WINDOW_MS", "window_ms"),
-                      ("TG_LOCKOUT_MS", "lockout_ms")):
-        if _define(code, name) != int(choice[key]):          # the back test ran with other windows: use them
-            code = _set_define(code, name, int(choice[key]), "from the back test")
+    r = rule_settings(choice)
+    fire, second, rearm = r["fire"], r["second"], r["rearm"]
+    code = _set_define(code, "TG_FIRE_Q20", fire, f"{fire / 20:.2f}: a tap (the mean of the last TG_WINDOW_RUNS scores), "
+                       "from the back test")
+    code = _set_define(code, "TG_SECOND_Q20", second, f"{second / 20:.2f}: a tap within TG_SECOND_RUNS runs of the last one")
+    notes = dict(window="the mean of this many model runs decides, from the back test",
+                 second_runs=f"model runs (~{r['second_runs'] / 225:.1f} s at 225 a second), from the back test",
+                 rearm=f"{rearm / 20:.2f}: after a tap the mean must fall below this first, from the back test")
+    for name, key in (("TG_WINDOW_RUNS", "window"), ("TG_SECOND_RUNS", "second_runs"), ("TG_REARM_Q20", "rearm")):
+        if _define(code, name) != r[key]:                     # the back test ran with other settings: use them
+            code = _set_define(code, name, r[key], notes[key])
     n = choice["nominal"]
     st = choice.get("stress") or {}
     hum = [v for k, v in st.items() if k.startswith("hum")]
     stress = ""
     if st:
-        stress = (f";\n *     band changes (taps / false per min): placement {100 * st['placement']['taps']:.1f}% / "
+        stress = (f";\n *   band changes (taps / false per min): placement {100 * st['placement']['taps']:.1f}% / "
                   f"{st['placement']['false_pm']:.2f}, hum {100 * np.mean([h['taps'] for h in hum]):.1f}% / "
                   f"{np.mean([h['false_pm'] for h in hum]):.2f}, rotation {100 * st['rotation']['taps']:.1f}% / "
                   f"{st['rotation']['false_pm']:.2f}")
-    rule = ""
     if choice.get("rule") == "budget":
-        rule = (f"\n *     FIRE: the most taps with false taps (+{_se(choice['se_rule'])}, band changes in) under "
-                f"{choice['budget']:g} per minute\n *     (the mean over the movement kinds, {_twice(n)})"
-                f"{({2: '', 1: ' - met without the margin only'}).get(choice.get('meets_budget'), ' - NOT MET: the best U instead')}; every FIRE "
-                "is in backtest.md.")
-    elif "se_rule" in choice and "fire_best_u_q20" in choice:
-        rule = (f"\n *     FIRE: the highest within {_se(choice['se_rule'])} of the best U (best at "
-                f"{choice['fire_best_u_q20'] / 20:.2f}); every FIRE is in backtest.md.")
+        pick = (f"FIRE: the most taps with false taps (+{_se(choice['se_rule'])}, band changes in) under "
+                f"{choice['budget']:g} per minute\n *   (the mean over the movement kinds, {_twice(n)})"
+                f"{({2: '', 1: ' - met without the margin only'}).get(choice.get('meets_budget'), ' - NOT MET: the best U instead')}.")
+    elif choice.get("fire_se", choice.get("se_rule", 1.0)) > 0:
+        pick = (f"FIRE: the highest within {_se(choice.get('fire_se', choice.get('se_rule', 1.0)))} of the best U (best "
+                f"at {choice.get('fire_best_u_q20', fire) / 20:.2f}).")
+    else:
+        pick = "FIRE: the best U."
+    stale = ("" if choice.get("tap_rule") == "runs-2026-12-02" else
+             "\n *   NOTE: this FIRE was chosen for the tap rule used before 2026-12-02; rerun backtest_tap_f1.py.")
     head = f"""/*
- * tap_gestures.h - single tap / double tap decision on top of the TAP model's onset score.
+ * tap_gestures.h - taps from the TAP model's score, counted in model runs only: no clock, no time windows.
  *
- * Call tg_update() once per model run with the Q20 TAP score (0..20, {facts['prefix']}_probability_q20()) and a
- * millisecond clock. It returns TG_TAP, TG_DOUBLE_TAP or TG_NONE.
+ * Call tg_update() once per model run with the Q20 TAP score (0..20, {facts['prefix']}_probability_q20()). It returns
+ * TG_TAP (send one click) or TG_NONE.
  *
- *   - A tap counts once the score has been >= TG_FIRE_Q20 ({fire / 20:.2f}) on TG_CONFIRM_RUNS model runs in a row
- *     ({_runs(confirm)}; counted in tg_update() calls, no clock; evidence like the labels, never one sample).
- *   - The 2nd tap of a double needs TG_SECOND_Q20 ({second / 20:.2f}), held TG_CONFIRM_RUNS runs too, but only inside the
- *     double-tap window (TG_MIN_GAP_MS..TG_WINDOW_MS after the 1st) and only after the score fell below
- *     TG_DIP_Q20 ({dip / 20:.2f}) since the 1st tap, so the release of one tap cannot count as a 2nd tap.
- *   - TG_FIRE_Q20 / TG_SECOND_Q20 / TG_CONFIRM_RUNS from the back test (backtest_tap_f1.py, {stamp}) for
- *     {model_file}, held-out fold {choice['fold']}, {choice['recordings']} recordings,
- *     {_mode_text(choice.get('mode', 'deferred'))}:
- *     taps {100 * n['taps']:.1f}%, false {n['false_pm']:.2f}/min (fist {n['false_fist_pm']:.2f}, finger {n['false_finger_pm']:.2f}, tap on hand {_hand(n)},
- *     wrist {n['false_wrist_pm']:.2f}, arm {n['false_arm_pm']:.2f},
- *     band {n['false_band_pm']:.2f}){stress}.{rule}
- *     Before: TG_FIRE_Q20 {old[0]}, TG_SECOND_Q20 {old[1]} (0.90 / 0.75, the 2026-11-26 strict defaults), one run.
+ *   1. tap:      the mean of the last TG_WINDOW_RUNS ({r['window']}) scores reaches TG_FIRE_Q20 ({fire / 20:.2f}).
+ *   2. re-arm:   after a tap the mean must fall below TG_REARM_Q20 ({rearm / 20:.2f}) before the next tap can come,
+ *                so one tap is one click.
+ *   3. next tap: a tap within TG_SECOND_RUNS ({r['second_runs']}) model runs of the last one (~{r['second_runs'] / 225:.1f} s at 225 runs a
+ *                second) needs only TG_SECOND_Q20 ({second / 20:.2f}): the 2nd tap of a double and the taps of a fast
+ *                series score a little lower than a first tap. TG_SECOND_RUNS 0: every tap needs TG_FIRE_Q20.
+ *
+ * A double tap is two TG_TAP, i.e. two clicks; the host's double-click detection does the rest.
+ *
+ * TG_FIRE_Q20 / TG_SECOND_Q20 from the back test (backtest_tap_f1.py, {stamp}) for
+ * {model_file}, held-out fold {choice['fold']}, {choice['recordings']} recordings, through this rule and
+ * model_execution.c's HID clicks:
+ *   taps {100 * n['taps']:.1f}%, false {n['false_pm']:.2f}/min (fist {n['false_fist_pm']:.2f}, finger {n['false_finger_pm']:.2f}, tap on hand {_hand(n)},
+ *   wrist {n['false_wrist_pm']:.2f}, arm {n['false_arm_pm']:.2f}, band {n['false_band_pm']:.2f}){stress}.
+ *   {pick} Every FIRE is in backtest.md.{stale}
+ *   Template defaults: TG_FIRE_Q20 {old[0]}, TG_SECOND_Q20 {old[1]}.
+ *
+ * Integer only, {r['window'] + 4 + r['window'] % 2} bytes of state, no calls. Host twin: research/gesture/tap_gestures.py (bit-exact, tested).
+ */
 """
-    return head + tail + code
+    return head + code
 
 
 MODEL_EXECUTION_EDITS = (
     # (template text, replacement builder)
-    (" * model_execution()        runs the TAP_SWIPE model and the tap rule, counts TAP / DOUBLE_TAP events",
-     lambda c: " * model_execution()        runs the TAP model and the tap rule, counts TAP / DOUBLE_TAP events"),
+    (" * model_execution()        runs the TAP_SWIPE model and the tap rule, counts taps",
+     lambda c: " * model_execution()        runs the TAP model and the tap rule, counts taps"),
     (""" * Final TAP model (MUDRA_TAP_RECIPE=final14): build with NEW_CLOAD_FEATURES 1 (the model reads
  * p_core->cload_lite.{rise10,fall10,range10,dev3,xm}) and call lean_lite_features_handler(&m_feat_core) once per
  * new EMG frame. The model runs after the 1.1 s warm-up, not after lean_lite_features_ready() (10.8 s): it was
@@ -228,16 +237,16 @@ MODEL_EXECUTION_EDITS = (
                 + "It reads no WL, WL_head or WL_tail.\n"
                 " * The model runs after the 1.1 s warm-up, not after lean_lite_features_ready() (10.8 s); the back test\n"
                 " * scored it the same way, with Lean-lite from the stream start.")),
-    (""" * Tap rule (tap_gestures.h): tap at 0.85 as trained; the 2nd tap of a double needs 0.60 inside 150-400 ms
- * after a dip below 0.20.""",
-     lambda c: (f" * Tap rule (tap_gestures.h, from the back test): tap at {c['fire']:.2f}; the 2nd tap of a double "
-                f"needs {c['second']:.2f}\n * inside 150-400 ms after a dip below {c['dip']:.2f}.")),
-    (" * (4-5 per second) each next tap needs only 0.60 after a dip and gets its own click; no lockout.",
-     lambda c: f" * (4-5 per second) each next tap needs only {c['second']:.2f} after a dip and gets its own click; "
-               "no lockout."),
-    ("/* The TAP model is trained and scored from EMG frame 50 (~1.1 s after a (re)start), with or without Lean-lite.",
+    (""" * Tap rule (tap_gestures.h): a tap when the mean of the last 4 scores reaches 0.85; after a tap the mean must fall
+ * below 0.50 first; a tap within 120 model runs of the last one needs only 0.70. Model runs only, no clock.""",
+     lambda c: (f" * Tap rule (tap_gestures.h, from the back test): a tap when the mean of the last {c['window']} scores "
+                f"reaches {c['fire']:.2f};\n * after a tap the mean must fall below {c['rearm']:.2f} first; a tap within "
+                f"{c['second_runs']} model runs of the last one needs only {c['second']:.2f}.\n * Model runs only, no clock.")),
+    ("/* The TAP model is trained and scored from EMG frame 50 (~1.1 s after a (re)start), with or without Lean-lite: the",
      lambda c: "/* The TAP model runs from ~1.1 s after a (re)start (the back test scored it the same way), with or "
-               "without Lean-lite."),
+               "without Lean-lite: the"),
+    ("    #define GESTURE_WARMUP_RUNS (248u)",
+     lambda c: f"    #define GESTURE_WARMUP_RUNS ({c['warmup_runs']}u)"),
     ("    int prob = tap_swipe_probability_q20(&m_feat_core);",
      lambda c: f"    int prob = {c['prefix']}_probability_q20(&m_feat_core); /* {c['tag']} */"),
 )
@@ -245,18 +254,15 @@ MODEL_EXECUTION_EDITS = (
 
 def model_execution_c(tpl, choice, facts, tag, model_file, fields, stamp):
     """firmware_templates/model_execution.c with the chosen model's function, its inputs and the tap settings"""
-    c = dict(tag=tag, model_file=model_file, prefix=facts["prefix"], lite=lite_fields(fields),
-             fire=choice["fire_q20"] / 20, second=choice["second_q20"] / 20, dip=choice["dip_q20"] / 20)
+    r = rule_settings(choice)
+    c = dict(tag=tag, model_file=model_file, prefix=facts["prefix"], lite=lite_fields(fields), fire=r["fire"] / 20,
+             second=r["second"] / 20, rearm=r["rearm"] / 20, window=r["window"], second_runs=r["second_runs"],
+             warmup_runs=r["warmup_runs"])
     out = tpl
     for old, new in MODEL_EXECUTION_EDITS:
         if out.count(old) != 1:
             raise ValueError(f"firmware_templates/model_execution.c changed: {old.splitlines()[0]!r} not found once")
         out = out.replace(old, new(c))
-    if choice.get("mode", "deferred") != "hid":       # the settings were chosen in deferred mode: deliver that mode
-        old = "    #define TG_REPORT_TAP_IMMEDIATELY (1)    /* HID clicks: report the 1st tap at once */"
-        if out.count(old) != 1:
-            raise ValueError("firmware_templates/model_execution.c: the TG_REPORT_TAP_IMMEDIATELY default changed")
-        out = out.replace(old, "    #define TG_REPORT_TAP_IMMEDIATELY (0)    /* deferred: the mode of the back test */")
     return (f"/* Generated {stamp} by export_tap_bundle.py for {tag} (backtest.md, BUNDLE.md);\n"
             f" * template: firmware_templates/model_execution.c. */\n" + out)
 
@@ -318,7 +324,7 @@ void air_touch_press_release_handler(bool pressed);
 
 def harness_c(model_file, facts, fields):
     fill = "\n".join(f"    m_feat_core.{f[len('p_core->'):]} = x[{k}];" for k, f in enumerate(fields))
-    return f"""/* host replay of model_execution.c with the firmware helpers, a row clock and a click recorder */
+    return f"""/* host replay of model_execution.c with the firmware helpers and a click recorder (one model run per row) */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -336,8 +342,7 @@ static float32_t host_ratio(const uint16_t ref, const uint16_t den)    /* ratio(
 t_core m_feat_core = {{ .ratio = host_ratio, .diff = host_diff }};
 unsigned long long host_trees, host_nodes;
 #include "{model_file}"
-static uint32_t host_now_ms;
-#define GESTURE_NOW_MS() (host_now_ms)
+static uint32_t host_row;
 static void host_listener(void) {{}}
 static void (*p_gesture_ble_evt_handler)(void) = host_listener;
 static uint32_t* host_click_ms;
@@ -348,7 +353,7 @@ static void air_touch_press_release_handler(bool pressed)
     {{
         if (host_clicks < host_click_max)
         {{
-            host_click_ms[host_clicks] = host_now_ms;
+            host_click_ms[host_clicks] = host_row;
         }}
         host_clicks++;
     }}
@@ -358,8 +363,7 @@ static void host_fill(const float* x)
 {{
 {fill}
 }}
-long host_replay(const float* x, const uint32_t* t, long rows, uint32_t* clicks, long max_clicks, uint8_t* q,
-                 uint32_t* nodes)
+long host_replay(const float* x, long rows, uint32_t* clicks, long max_clicks, uint8_t* q, uint32_t* nodes)
 {{
     host_click_ms = clicks;
     host_clicks = 0;
@@ -368,7 +372,7 @@ long host_replay(const float* x, const uint32_t* t, long rows, uint32_t* clicks,
     for (long i = 0; i < rows; ++i)
     {{
         host_fill(x + i * {len(fields)});
-        host_now_ms = t[i];
+        host_row = (uint32_t) i;
         const unsigned long long n0 = host_nodes;
         model_execution();
         nodes[i] = (uint32_t) (host_nodes - n0);
@@ -404,9 +408,8 @@ def builds(fw, model_file, facts, fields, dims, build):
     strict, warn = r.returncode == 0, (r.stderr or r.stdout or "")[-2000:]
     so = ctypes.CDLL(str(lib))
     so.host_replay.restype = ctypes.c_long
-    so.host_replay.argtypes = [ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_uint32), ctypes.c_long,
-                               ctypes.POINTER(ctypes.c_uint32), ctypes.c_long, ctypes.POINTER(ctypes.c_uint8),
-                               ctypes.POINTER(ctypes.c_uint32)]
+    so.host_replay.argtypes = [ctypes.POINTER(ctypes.c_float), ctypes.c_long, ctypes.POINTER(ctypes.c_uint32),
+                               ctypes.c_long, ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_uint32)]
     return so, strict, warn, arm_size(fw, stub, build)
 
 
@@ -439,16 +442,13 @@ def held_out(files, max_files):
 
 
 def parity(so, choice, model, fields, names, pick, log):
-    """clicks of the C files vs the Python back test, recording by recording; tree nodes per model run"""
+    """clicks of the C files vs the Python back test, recording by recording (the rows of the clicks: one model run
+    per row); tree nodes per model run"""
     import backtest_tap_f1 as BT
     import build_tap_f1_dataset as BUILD
     import evaluate_tap_f1 as EV
     import tap_f1_features as F
-    import tap_gestures as TG
-    hid = choice.get("mode", "deferred") == "hid"
-    cfg = TG.Config(fire=choice["fire_q20"], second=choice["second_q20"], dip=choice["dip_q20"],
-                    min_gap_ms=choice["min_gap_ms"], window_ms=choice["window_ms"], lockout_ms=choice["lockout_ms"],
-                    immediate=hid, chain=hid, confirm_runs=confirm_runs(choice))
+    cfg, warmup = tg_config(choice), rule_settings(choice)["warmup_runs"]
     same = rows = q_same = n_c = n_py = 0
     differ, nodes_all = [], []
     for p in pick:
@@ -457,17 +457,15 @@ def parity(so, choice, model, fields, names, pick, log):
         B, cols = BUILD.base_fields(df, rel, F.needs_lite(names) or any("cload_lite" in f for f in fields))
         ci = {c: i for i, c in enumerate(cols)}
         Xc = np.ascontiguousarray(B[:, [ci[f] for f in fields]], np.float32)
-        t = np.round(df["Timestamp"].to_numpy(np.float64) - float(df["Timestamp"].iloc[0])).astype(np.uint32)
         n = len(df)
         buf = np.zeros(2 * n + 8, np.uint32); qc = np.zeros(n, np.uint8); nodes = np.zeros(n, np.uint32)
-        k = so.host_replay(Xc.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
-                           t.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32)), n,
+        k = so.host_replay(Xc.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), n,
                            buf.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32)), len(buf),
                            qc.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8)),
                            nodes.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32)))
         c_clicks = [int(v) for v in buf[:k]]
         q = BT.levels(EV._predict(model, F.FeatureMaker(cols, names)(B)))
-        py_clicks = [int(round(v)) for v in BT.clicks(q, t.astype(np.float64), cfg)]
+        py_clicks = BT.clicks(q, cfg, warmup)
         same += int(c_clicks == py_clicks); rows += n; q_same += int((qc == q).sum())
         n_c += len(c_clicks); n_py += len(py_clicks)
         if c_clicks != py_clicks:
@@ -554,7 +552,7 @@ def bundle_md(rep):
     c, f, par, arm = rep["choice"], rep["facts"], rep["parity"], rep["arm"] or {}
     n = c["nominal"]
     p = lambda v: f"{100 * v:.1f}%"
-    mode = c.get("mode", "deferred")
+    r = rule_settings(c)
     lo, hi = (par["nodes_mean"] * k for k in CORTEX_M4_CYCLES_PER_NODE)
     lite = rep["lite_fields"]
     md = [f"# TAP firmware files: `{rep['model']}`", "",
@@ -562,23 +560,25 @@ def bundle_md(rep):
           "## Files", "",
           "- `core_type_def.h`: the firmware's core header (t_core, Lean-lite), unchanged. Every field the model reads "
           "is in it, and the model reads no WL, WL_head or WL_tail.",
-          f"- `tap_gestures.h`: the tap rule with TG_FIRE_Q20 = {c['fire_q20']} ({c['fire_q20'] / 20:.2f}), "
-          f"TG_SECOND_Q20 = {c['second_q20']} ({c['second_q20'] / 20:.2f}) and TG_CONFIRM_RUNS = "
-          f"{confirm_runs(c)} (a tap needs the score at / above the threshold on {_runs(confirm_runs(c))}, counted in "
-          "model runs, no clock; never one sample), set by the back test.",
+          f"- `tap_gestures.h`: the tap rule, in model runs only (no clock): a tap when the mean of the last "
+          f"{r['window']} scores reaches TG_FIRE_Q20 = {r['fire']} ({r['fire'] / 20:.2f}, set by the back test); after a "
+          f"tap the mean must fall below {r['rearm'] / 20:.2f} first; a tap within {r['second_runs']} runs of the last "
+          f"one needs only TG_SECOND_Q20 = {r['second']} ({r['second'] / 20:.2f})."
+          + ("" if c.get("tap_rule") == "runs-2026-12-02" else " NOTE: FIRE was chosen for the tap rule used before "
+             "2026-12-02; rerun backtest_tap_f1.py."),
           f"- `{rep['model_file']}`: the model as the trainer exported it ({f.get('platform')}, {f.get('n_trees')} trees, "
           f"{f.get('n_inputs')} inputs, {f.get('static_bytes')} bytes of model data). Include it in your model file in "
           "place of the TAP_SWIPE model.",
           f"- `model_execution.c`: replaces model_execution() and test_air_touch_models() in your file; calls "
-          f"`{f['prefix']}_probability_q20(&m_feat_core)` and `tg_update()`, "
-          + ("HID clicks at once (TG_REPORT_TAP_IMMEDIATELY 1, TG_CHAIN_TAPS 1)." if mode == "hid" else
-             "deferred mode (TG_REPORT_TAP_IMMEDIATELY 0)."), "",
+          f"`{f['prefix']}_probability_q20(&m_feat_core)` and `tg_update()`, one HID click per tap at once; the tap "
+          f"rule starts {r['warmup_runs']} model runs after a (re)start.", "",
           "Keep `lean_lite_features_handler(&m_feat_core)` once per new EMG frame"
           + (f" (the model reads cload_lite {', '.join(lite)})." if lite else " if other models need it (this one reads "
              "no Lean-lite field)."), "",
           "## Back test", "",
-          f"Held-out fold {c['fold']}, {c['recordings']} recordings, through the code above: {_mode_text(mode)}, "
-          f"nearest-0.05 Q20, from 1.1 s after the stream start. Taps {p(n['taps'])} (soft {p(n['soft'])}, 240 bpm "
+          f"Held-out fold {c['fold']}, {c['recordings']} recordings, through the code above (one HID click per tap), "
+          f"nearest-0.05 Q20, from 1.1 s after the stream start, the rule's runs as the device runs them "
+          f"({c.get('device_runs_per_s', 225):g} a second). Taps {p(n['taps'])} (soft {p(n['soft'])}, 240 bpm "
           f"{p(n['fast240'])}), false {n['false_pm']:.2f}/min (fist {n['false_fist_pm']:.2f}, finger "
           f"{n['false_finger_pm']:.2f}, tap on hand {_hand(n)}, wrist {n['false_wrist_pm']:.2f}, arm "
           f"{n['false_arm_pm']:.2f}, band "
@@ -598,9 +598,11 @@ def bundle_md(rep):
                "ones as good, then the smallest. Every FIRE is in backtest.md; to move along it, define "
                "TG_FIRE_Q20 / TG_SECOND_Q20 at build time.", ""]
     elif "se_rule" in c:
-        md += [f"FIRE is the highest within {_se(c['se_rule'])} of the best U with band changes (best at "
-               f"{c['fire_best_u_q20'] / 20:.2f}); the model is the best of that U, {c.get('prefer') or 'no type'} first "
-               "among the ones as good, then the smallest. Every FIRE is in backtest.md; to move along it, define "
+        fse = c.get("fire_se", c["se_rule"])
+        md += [(f"FIRE is the highest within {_se(fse)} of the best U with band changes (best at "
+                f"{c['fire_best_u_q20'] / 20:.2f})" if fse > 0 else "FIRE is the best U with band changes")
+               + f"; the model is the best of that U, {c.get('prefer') or 'no type'} first among the ones within "
+               f"{_se(c['se_rule'])} of it, then the smallest. Every FIRE is in backtest.md; to move along it, define "
                "TG_FIRE_Q20 / TG_SECOND_Q20 at build time.", ""]
     size = f"{arm['text'] + arm['data']:,} bytes" if "text" in arm else "n/a (no clang)"
     md += ["## Cost", "",
@@ -608,7 +610,8 @@ def bundle_md(rep):
            f"- Per model run: the full score, {f.get('n_trees')} trees, {par['nodes_mean']:.0f} tree nodes on average "
            f"(p99 {par['nodes_p99']:.0f}), roughly {lo / 1000:.1f}-{hi / 1000:.1f}k cycles, plus {f.get('n_inputs')} "
            f"inputs ({f.get('cache_bytes')} bytes of helper cache on the stack).",
-           "- RAM: 12 bytes of tap-rule state (tg_state_t) and ~10 bytes of counters in model_execution.c.", "",
+           f"- RAM: {r['window'] + 4 + r['window'] % 2} bytes of tap-rule state (tg_state_t) and ~5 bytes of counters "
+           "in model_execution.c.", "",
            "## Checks", "",
            f"- C replay of {par['files']} held-out recordings through model_execution() and test_air_touch_models() "
            f"(these files, host build) vs the Python back test: {par['identical_files']} of {par['files']} give "

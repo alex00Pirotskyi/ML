@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import replay as R                         # noqa: E402
 import tap_generalization_research as G   # noqa: E402
-import tap_gestures as TG                 # noqa: E402
+import tap_gestures_v1 as TG                 # noqa: E402
 
 OUT = HERE / "results_tap_gestures"
 PAIR_MS, HIT, ISOLATED_MS = 500, (100, 250), 600

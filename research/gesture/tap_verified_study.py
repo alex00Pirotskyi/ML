@@ -253,7 +253,7 @@ def evaluate(nw, work, variant, wkind, spw_scale=1.0, hold="device", runs=4):
     import joblib
     import backtest_tap_f1 as BT
     import evaluate_tap_f1 as EV
-    BT.HOLD, BT.CONFIRM_RUNS = hold, int(runs)
+    BT.HOLD, BT.WINDOW_RUNS = hold, int(runs)     # since 2026-12-02 the back test runs the mean-of-runs rule
     meta = json.loads((nw / "eval_meta.json").read_text()); files = meta["files"]
     z = np.load(nw / "eval.npz"); X, t_all, ptr = z["X"], z["t"], z["ptr"]
     st = np.r_[0, np.cumsum([f["rows"] for f in files])]
@@ -267,7 +267,7 @@ def evaluate(nw, work, variant, wkind, spw_scale=1.0, hold="device", runs=4):
             s = slice(st[j], st[j + 1]); e = ev.get(f["rel"], {})
             BT.add(tot, BT.replay(f["folder"], f["rel"], t_all[s], ptr[s], q_all[s], FIRES, e.get("like")))
             pk += peaks_of(EV.rec_kind(f["folder"], f["rel"]), f["folder"], t_all[s], ptr[s], q_all[s], e,
-                           BT.hold_rows(t_all[s]))
+                           BT.config(20, BT.rows_per_run(t_all[s])).window)
         for fire in FIRES:
             m = BT.summarize(tot.get(fire, {}))
             rows_.append(dict(cfg=mp.stem, labels=variant, weights=key, hold=hold, runs=int(runs), fire=fire / 20,

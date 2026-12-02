@@ -245,11 +245,12 @@ def evaluate(nw, work, variant, wkind, confirm, spw_scale=1.0, q=20):
     import joblib
     import backtest_tap_f1 as BT
     import evaluate_tap_f1 as EV
-    BT.CONFIRM_RUNS = 1 if confirm <= 0 else int(np.ceil(confirm / (1000 / 225) - 1e-9)) + 1   # 13 ms: 4 runs (11-30)
+    # 13 ms: 4 runs (11-30); since 2026-12-02 the back test runs the mean-of-runs rule (tap_gestures.py)
+    BT.WINDOW_RUNS = 1 if confirm <= 0 else int(np.ceil(confirm / (1000 / 225) - 1e-9)) + 1
     fires = FIRES
     if q != 20:
         BT.levels = lambda p: np.clip(np.floor(np.asarray(p, np.float64) * q + 0.5 + 1e-9), 0, q).astype(np.int16)
-        BT.DIP, BT.SECOND_BELOW_FIRE = int(round(4 * q / 20)), int(round(3 * q / 20))
+        BT.REARM, BT.SECOND_BELOW_FIRE = int(round(10 * q / 20)), int(round(3 * q / 20))
         fires = tuple(range(int(round(0.60 * q)), q + 1))
     meta = json.loads((nw / "eval_meta.json").read_text()); files = meta["files"]
     z = np.load(nw / "eval.npz"); X, t_all, ptr = z["X"], z["t"], z["ptr"]

@@ -1,11 +1,65 @@
-# Single / double tap on the device (2026-11-19)
+# Taps on the device
 
-`firmware/tap_gestures.h` turns the TAP_SWIPE onset score (Q20, one value per model run) into `TG_TAP` or
-`TG_DOUBLE_TAP`. It uses integers only: 12 bytes of state and 67 Cortex-M4 instructions, with no calls.
-`tap_gestures.py` is its host twin. `test_tap_gestures.py` (run in CI) checks that the C and Python give
-identical events in both reporting modes on 200 random streams, including a wrap of the uint32 clock.
+## The rule counts model runs only: the mean of 4 (2026-12-02)
 
-## The hold counts model runs, not ms (2026-12-01)
+The device missed too many taps, and the 2nd tap of a double had to pass the most: held 4 runs at SECOND, after a
+dip below 0.20, 150-400 ms after the 1st (a ms clock). `firmware/tap_gestures.h` is now three lines, in model runs
+only, no clock, no time windows:
+
+1. **tap**: the mean of the last `TG_WINDOW_RUNS` (4) scores reaches `TG_FIRE_Q20`;
+2. **re-arm**: after a tap the mean must fall below `TG_REARM_Q20` (0.50) before the next tap can come (one tap,
+   one click);
+3. **next tap**: a tap within `TG_SECOND_RUNS` (120) runs of the last one (~0.5 s at 225 runs a second) needs only
+   `TG_SECOND_Q20` = FIRE - 0.15: the 2nd tap of a double and the taps of a fast series score a little lower.
+
+Every tap is one `TG_TAP`, one click; the host forms double clicks (`TG_DOUBLE_TAP` is never returned, kept in the
+enum so that code naming it compiles). API: `tg_reset(&s)`, `tg_update(&s, q)`; `tg_cancel()` is gone (no pending
+tap). `model_execution.c` starts the rule 248 model runs after a (re)start (1.1 s at 225 a second) instead of
+1100 ms. Integer only, 8 bytes of state, about 50 Cortex-M4 instructions (-O2), no calls. `tap_gestures.py` is its host twin
+(`step_all()` one run at a time, `simulate()` event-driven); `test_tap_gestures.py` checks C = Python = twin on 120
+random streams x 24 builds (windows 1 / 3 / 4 / 6, next-tap window on / off, three threshold sets) plus hand cases.
+The rule of before lives on as `tap_gestures_v1.py` for the research scripts that used it.
+
+**Evidence** (held-out replay, folds 0-2, 8 models per fold trained on make train's tight labels, as the back test
+runs the device: the runs scaled to the recordings' rows; FIRE interpolated to the false-tap rate; 240 bpm = fast
+taps, double pairs = both taps of a double clicked, singles + extra click = single taps with one more click within
+650 ms):
+
+| Rule | FIRE 0.90: taps, false/min | At 1 false tap/min: taps, 240 bpm, double pairs, singles + extra click | At 2 false taps/min: the same |
+|---|---|---|---|
+| before 12-02: 4 runs in a row at FIRE; the 2nd tap at FIRE - 0.15 held 4 runs, after a dip below 0.20, 150-400 ms after the 1st | 54.2%, 0.77 | 62.5, 62.7, 61.0, 0.3% | 72.3, 71.5, 72.1, 0.5% |
+| mean of 4 at FIRE, re-arm below 0.50 (after 16 runs), no next-tap threshold | 53.7%, 0.74 | 62.2, 55.9, 46.7, 1.0% | 71.7, 66.2, 60.9, 1.3% |
+| mean of 4, re-arm below 0.50, next tap within 90 runs at FIRE - 0.15 | 55.6%, 0.82 | 62.9, 64.4, 63.4, 1.4% | 72.2, 71.2, 72.2, 2.0% |
+| **mean of 4, re-arm below 0.50, next tap within 120 runs at FIRE - 0.15 (the rule)** | 57.3%, 0.86 | 64.3, 66.1, 63.1, 1.5% | 73.1, 72.6, 72.0, 2.2% |
+| the same, next tap within 150 runs | 58.0%, 0.87 | 64.8, 66.3, 63.0, 1.6% | 73.5, 72.9, 71.9, 2.2% |
+| the same, within 180 runs | 58.4%, 0.92 | 64.2, 66.0, 63.2, 1.6% | 73.4, 73.0, 72.3, 2.2% |
+| the same, within 120 runs at FIRE - 0.20 | 57.9%, 0.90 | 64.4, 67.3, 65.1, 1.7% | 73.3, 73.4, 73.6, 2.4% |
+| the same, within 120 runs at FIRE - 0.10 | 56.6%, 0.81 | 63.9, 64.1, 59.7, 1.4% | 72.8, 71.2, 69.3, 1.9% |
+| mean of 4, re-arm below 0.50 not before 16 runs, next tap within 90 runs at FIRE - 0.15 | 55.6%, 0.82 | 63.0, 64.5, 63.4, 1.2% | 72.3, 71.3, 72.2, 1.7% |
+| the same, re-arm below 0.60 | 55.6%, 0.82 | 63.0, 63.8, 61.9, 1.2% | 72.2, 70.3, 70.4, 1.6% |
+
+- Without the next-tap threshold the mean of 4 loses double taps (46.7 vs 61.0) and fast taps: a 2nd tap scores
+  lower than a 1st. With it the rule matches or beats the old one everywhere but the extra click after a single tap
+  (+1.2 / +1.7 points).
+- 120 runs over 90: +1.4 points of taps at 1 false tap/min (taps at 120-150 bpm come within it), the same double
+  taps; 150 and 180 add nothing sure. FIRE - 0.20 adds double taps but more extra clicks; FIRE - 0.10 loses them.
+- A wait before the re-arm (16 runs) changes nothing but 0.1-0.3 points of extra clicks; 0 and 8 runs give the
+  same taps. Re-arm below 0.60 instead of 0.50: fewer fast and double taps. So: no wait, 0.50.
+
+**Live logs of 2026-12-01** (golden model, the device's own scores, 158-170 rows a second): on the tap log (about
+20 taps) the old and the new rule click 16 at FIRE 0.90 and 19 at 0.85; on the finger / fist log (taps in it too)
+14 and 15. The taps missed at 0.90 peak at 0.90-0.95 for 1-3 runs: their mean of 4 is 0.85-0.89. Missed single
+taps come from FIRE, not from the rule, so the back test now takes the FIRE of the best U (`BACKTEST_FIRE_SE=0`,
+`make train FIRESE=0`): the highest within one standard error of it (`FIRESE=1`, before) was 0.90 where the best
+was 0.80 on 12-02, and the device found it too strict twice. The template's defaults are 0.85 / 0.70.
+
+## The rule before 2026-12-02 (`tap_gestures_v1.py`)
+
+`firmware/tap_gestures.h` turned the TAP_SWIPE onset score (Q20, one value per model run) into `TG_TAP` or
+`TG_DOUBLE_TAP`. It used integers only: 12 bytes of state and 67 Cortex-M4 instructions, with no calls.
+`tap_gestures_v1.py` is its host twin.
+
+### The hold counts model runs, not ms (2026-12-01)
 
 On the device the 13 ms hold below never completed: with `TG_CONFIRM_MS 13` nothing fired (no taps, no false taps),
 with 0 everything did, although the scores the device logged (`model_test_*.csv`: about 20 taps, 68 s of finger /

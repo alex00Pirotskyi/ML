@@ -7,7 +7,7 @@ research scale by one log-odds shift anchored at that arm's 2.8-fpm threshold.""
 import sys, json, numpy as np, pandas as pd, lightgbm as lgb
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import tap_generalization_research as G, tap_gestures as TG
+import tap_generalization_research as G, tap_gestures_v1 as TG
 D = G.load(); data = D["data"]; tr = D["tr"]; recs = D["rpl"]["recs"]
 on = D["onsets"]; press = {int(r): np.sort(v.t_on.to_numpy(float)) for r, v in on[on.kind == "press"].groupby("rec")}
 arms = sys.argv[1:]

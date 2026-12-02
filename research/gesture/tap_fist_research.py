@@ -31,7 +31,7 @@ ALLK = MOVK + ("nothing", "longpress", "taprec")
 
 
 def devlogs(folder):
-    import tap_gestures as TG
+    import tap_gestures_v1 as TG
     logs = {}
     for f in sorted(glob.glob(os.path.join(folder, "*.csv"))):
         rows = list(csv.DictReader(open(f)))

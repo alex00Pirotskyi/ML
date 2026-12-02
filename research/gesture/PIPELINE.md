@@ -17,7 +17,7 @@ contact / hum / rotation augmentation (`tap_f1_augment.py`), and the legacy data
 every 2nd row), built by `build_tap_f1_dataset.py`. Every saved model is then replayed on the held-out fold through
 the firmware tap logic, clean and with band changes (`backtest_tap_f1.py`), which picks the model and its thresholds
 (best U = taps - 2 x false taps per minute, fist and finger twice; within one standard error: XGBoost, then the
-smallest model, and the highest FIRE);
+smallest model; FIRE at the best U since 2026-12-02, before the highest within one standard error);
 `export_tap_bundle.py` writes the firmware's own files (`firmware_templates/`: `core_type_def.h`, `tap_gestures.h`
 with the back test's thresholds, `model_execution.c`) and the chosen `<tag>_model.h` as the trainer exported it,
 compiles them and replays them in C, click by click, against the back test. The trainer is unchanged but for its paths and one line that drops `state < 0` rows.
