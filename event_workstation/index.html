@@ -17,6 +17,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <div class="filename" id="filename"></div>
 <div class="bar"><span class="small" id="recordTime"></span><button id="labels" class="right">Hide labels [L]</button><button id="backQueue" class="hidden">Back to smart queue</button></div>
 <div id="fileStatus" class="file-status"></div>
+<div class="bar" style="margin:7px 0 12px"><label class="small" style="margin:0;display:flex;align-items:center;gap:8px">Teacher refresh <select id="teacherInterval" style="padding:5px 9px"><option value="10" selected>Every 10 reviews</option><option value="25">Every 25 reviews</option><option value="50">Every 50 reviews</option><option value="100">Every 100 reviews</option><option value="0">Manual only</option></select></label><span id="teacherCountdown" class="small"></span></div>
 <div id="labelLegend" class="legend">
 <span><i style="background:#69cdb8"></i>TAP</span><span><i style="background:#f08d89"></i>NOT TAP</span><span><i style="background:#7c838d"></i>Unresolved</span><span>● Human &nbsp; ◇ Seed &nbsp; △ Teacher &nbsp; · Unresolved</span>
 </div>
@@ -29,7 +30,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <p class="small">Review only TAP and SWIPE candidates. All trusted negative recordings are locked to zero and are never sent for review. NOT TAP marks a non-event candidate (e.g. release or artifact), not a different intentional gesture. UNSURE stays excluded.</p>
 </section>
 <section id="trainPage" class="hidden">
-<div class="card"><h2>Recursive teacher</h2><p>Review difficult events, then refit the development-only teacher. Human answers never become overwritten. Audit decisions remain excluded from teacher fitting.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><label style="margin:0"><input type="checkbox" id="auto" checked> Automatically retrain after 100 new reviews</label></div><pre id="gate"></pre></div>
+<div class="card"><h2>Recursive teacher</h2><p>Review difficult events, then refit the development-only teacher. Human answers never become overwritten. Audit decisions remain excluded from teacher fitting.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><span class="small" id="teacherSchedule">Automatic refresh every 10 review changes</span></div><pre id="gate"></pre></div>
 <div class="card"><h2>Train embedded regression student</h2><p>Freeze current event decisions, refresh the teacher if needed, and train causal XGBoost regressors within 14 KiB. Compare with a binary control. Validate at FIRE 0.85, including four-sample peak coverage, double-tap recovery and placement stress.</p><div class="bar" id="caps"><label>Finger FP/min <input id="finger" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Fist FP/min <input id="fist" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Tap on hand FP/min <input id="hand" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Other FP/min <input id="other" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label></div><label><input id="confirm" type="checkbox"> Freeze current decisions for training. Leave unresolved events out.</label><button id="train" class="primary">Start regression training</button></div>
 <div class="card"><h2>Latest results</h2><div id="summary" class="muted">No trained model yet.</div><div class="bar" style="margin-top:12px"><button id="download">Download experimental C header</button><button id="final">Freeze and evaluate final fold once</button></div><pre id="result"></pre></div>
 </section>
@@ -54,7 +55,14 @@ function control(){
  $('final').disabled=lock||!latest;$('download').disabled=!latest;
  $('retry').disabled=lock||(stats.scan_complete&&stats.round);
 }
+function updateTeacherSchedule(){
+ const interval=Number($('teacherInterval').value);
+ const pending=Math.max(0,(stats.review_revision||0)-(stats.teacher_revision||0));
+ $('teacherSchedule').textContent=interval?'Automatic refresh every '+interval+' review changes':'Automatic refresh disabled';
+ $('teacherCountdown').textContent=interval?(jobBusy?'Server job running':Math.min(pending,interval)+' / '+interval+' · '+Math.max(0,interval-pending)+' until refresh'):pending+' changes since last teacher';
+}
 function updateMetrics(){
+ updateTeacherSchedule();
  const arr=[['TAP / SWIPE candidates',stats.total],['Reviewed',stats.reviewed],['Tap',stats.tap],['Non-event',stats.not_tap],['Unresolved',stats.unknown],['Locked negative events',stats.locked_negative_events],['Teacher round',stats.round]];
  const m=$('metrics');m.replaceChildren();for(const [name,value] of arr){const box=document.createElement('div');box.className='metric';const s=document.createElement('span');s.textContent=name;const b=document.createElement('strong');b.textContent=Number(value||0).toLocaleString();box.append(s,b);m.append(box)}
  $('progress').style.width=(stats.total?100*(stats.total-stats.unknown)/stats.total:0)+'%';
@@ -69,7 +77,10 @@ async function status(){
   updateMetrics();control();
   if(old&&!jobBusy){await next();await results()}
   else if(!event&&!jobBusy&&stats.round&&!busy&&!frozen)await next();
-  if($('auto').checked&&!jobBusy&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.review_revision-stats.teacher_revision>=100){
+  const interval=Number($('teacherInterval').value);
+  // Do not retry a failed teacher job continuously. The user can retry manually.
+  const failedTeacher=r.job.action==='teacher'&&['failed','interrupted'].includes(r.job.status);
+  if(interval>0&&!failedTeacher&&!jobBusy&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.review_revision-stats.teacher_revision>=interval){
    autoStarting=true;try{await startJob('teacher')}finally{autoStarting=false}
   }
  }catch(e){error(e)}finally{polling=false}
@@ -225,6 +236,9 @@ $('resetPeak').onclick=()=>{shift=null;render()};
 $('plot').addEventListener('click',e=>{if(!event||event.annotation.reviewed||busy||jobBusy||frozen)return;const r=e.currentTarget.getBoundingClientRect(),z=Number($('zoom').value);const at=(e.clientX-r.left-62)/(r.width-74)*2*z-z;if(Math.abs(at)<=100){shift=at;render()}});
 $('zoom').onchange=render;$('mode').onchange=next;$('confirm').onchange=control;
 $('teacher').onclick=()=>startJob('teacher');$('retry').onclick=()=>startJob('initialize');
+try{const saved=localStorage.getItem('eventTeacherInterval');if(['0','10','25','50','100'].includes(saved))$('teacherInterval').value=saved}catch(e){}
+$('teacherInterval').onchange=()=>{try{localStorage.setItem('eventTeacherInterval',$('teacherInterval').value)}catch(e){}updateTeacherSchedule();status()};
+updateTeacherSchedule();
 $('train').onclick=()=>{if(!$('confirm').checked)return;const body={confirm:true};for(const k of ['finger','fist','hand','other'])body[k]=Number($(k).value);startJob('train',body)};
 $('final').onclick=()=>{if(confirm('Open final fold 0 exactly once? This permanently freezes review and training in this state.'))startJob('final',{confirm:true})};
 $('download').onclick=async()=>{try{const res=await fetch('/api/header',{headers:{Authorization:'Bearer '+token}});if(!res.ok)throw new Error(await res.text());const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download='TAP_EVENT.h';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(e){error(e)}};

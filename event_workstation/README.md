@@ -60,7 +60,12 @@ experiments; the default is distinct from the V1 state.
    not other intended gestures. Evidence hidden by default. Click near peak
    to adjust anchor; an anchorless event can remain an event without a
    trainable temporal core. User decisions are recorded append-only in SQLite.
-5. Retrain teacher after a batch of reviews (auto every 100, or manual button).
+5. Retrain teacher after a batch of reviews (default auto every 10, selectable
+   25/50/100 or manual-only directly on the review page). A review or undo
+   increments the review revision; the counter shows changes since the last
+   successful teacher fit. The browser triggers the full out-of-fold refresh,
+   not incremental training. Refresh may temporarily pause review. A failed
+   teacher refresh requires a manual retry.
    Auto proposals only on independently supported evidence + extreme score
    and sufficient blind audits (at least 75, Wilson lower bound >=95%).
    Only positive auto-promotions are allowed inside TAP/SWIPE.
