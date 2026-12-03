@@ -186,3 +186,25 @@ questions and per-round confirmations, counting UNSURE in the denominator.
 Previously answered questions cannot be assigned a discovery category
 retrospectively. Confirmation rate measures reviewer effort, not recall or
 overall accuracy; blind audits and negative checks remain.
+
+### Two-view active learning (experimental)
+The new teacher trains a full waveform LightGBM and a temporally pooled
+morphology LightGBM on the same development file folds, without consuming
+previous automatic labels. It caches unsupervised MiniBatchKMeans pattern
+clusters. Smart mode uses four representative questions, two committee
+challenges, two rare-event questions, one verification and one monitoring
+audit per ten decisions when available. Pattern membership never grants a
+label. Both teachers must score >=.98 for positive proposals or <=.02 for
+negative proposals, plus temporal constraints. Automatic negative proposals
+are limited to release/inpress candidates away from potential taps; they use
+narrow, down-weighted row targets. Verification requires at least 75 distinct
+recordings per class and Wilson lower agreement >=.95; only new blind
+verification reviews count. This is an empirical conservative gate, not a
+formal guarantee of risk under repeated adaptive testing. A separate random
+monitoring partition remains excluded from fitting and promotion checks.
+The review controls display the mean out-of-fold teacher score and both view
+scores by default, except on blind audits. Revealed audits cannot count as
+blind. Teacher score is not a calibrated probability. Prior reviews and
+models remain in place; new policy publishes only after a complete fit.
+This implementation does not yet include a temporal CNN, learned sequence
+model, whole-sequence annotation editing or validated cluster-level transfer.

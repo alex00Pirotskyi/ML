@@ -60,9 +60,13 @@ def make_targets(t,events,kind,s,p,wide=False):
         v=decision(r)
         at=float(r["human_at"] if r["human_at"] is not None else r["at"])
         if v==0:
-            ix=(t>=at-50)&(t<=at+75)
+            automatic=r["human"] is None and r["auto"]==0 and r["seed"]<0
+            # Automatic non-events are conservative narrow negatives with
+            # lower weight; never label the entire recording from a peak.
+            left,right=(25,35) if automatic else (50,75)
+            ix=(t>=at-left)&(t<=at+right)
             y[ix]=0
-            weight[ix]=1.5 if r["human"]==0 else 1
+            weight[ix]=.6 if automatic else 1.5 if r["human"]==0 else 1
         if v!=1:continue
         if not r["anchor"] and r["human_at"] is None:
             omitted+=1;continue

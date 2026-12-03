@@ -12,9 +12,9 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <div class="card"><div class="metrics" id="metrics"></div><div class="progress"><div id="progress"></div></div></div>
 <div class="top"><div class="tabs"><button id="reviewTab" class="active">Review events</button><button id="trainTab">Training & results</button></div><span id="job" class="status"></span></div>
 <div class="error" id="error"></div>
-<section class="card" id="learningPanel"><div class="bar"><strong>Teacher learning · last 10 rounds</strong><span id="learningSummary" class="small right">Waiting for teacher metrics</span></div><div id="learningKpis" class="metrics" style="margin:12px 0"></div><div id="learningGraph" style="height:135px"><canvas id="learningChart"></canvas></div><p class="small" id="learningNote"></p><details><summary class="small" style="cursor:pointer">Round-by-round statistics</summary><div style="overflow:auto"><table><thead><tr><th>Round</th><th>Reviewed</th><th>Tap discovery confirmations</th><th>Blind balanced</th><th>Score error ↓</th><th>Unresolved</th><th>Promoted</th><th>Likely non-event*</th><th>Ambiguous*</th><th>Negative high score*</th><th>Review agreement*</th></tr></thead><tbody id="learningRows"></tbody></table></div><p class="small">*Diagnostic only. Confidence is not a label. Review agreement on selected questions is not model accuracy; high scores on negative candidates are not firmware false activations per minute.</p></details></section>
+<section class="card" id="learningPanel"><div class="bar"><strong>Teacher learning · last 10 rounds</strong><span id="learningSummary" class="small right">Waiting for teacher metrics</span></div><div id="learningKpis" class="metrics" style="margin:12px 0"></div><div id="learningGraph" style="height:135px"><canvas id="learningChart"></canvas></div><p class="small" id="learningNote"></p><details><summary class="small" style="cursor:pointer">Round-by-round statistics</summary><div style="overflow:auto"><table><thead><tr><th>Round</th><th>Reviewed</th><th>Legacy discovery confirmations</th><th>Blind balanced</th><th>Score error ↓</th><th>Unresolved</th><th>Promoted</th><th>Likely non-event*</th><th>Ambiguous*</th><th>Negative high score*</th><th>Review agreement*</th></tr></thead><tbody id="learningRows"></tbody></table></div><p class="small">*Diagnostic only. Confidence is not a label. Review agreement on selected questions is not model accuracy; high scores on negative candidates are not firmware false activations per minute.</p></details></section>
 <section id="reviewPage" class="card">
-<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Tap discovery · smart queue</option><option value="unknown">Unresolved events</option><option value="hard">Ambiguous off-beat / release</option><option value="audit">Blind random audit</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Reveal evidence [E]</button></div></div>
+<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Pattern learning · smart queue</option><option value="unknown">Unresolved events</option><option value="hard">Ambiguous off-beat / release</option><option value="audit">Blind random audit</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Reveal evidence [E]</button></div></div>
 <div class="filename" id="filename"></div>
 <div class="bar"><span class="small" id="recordTime"></span><button id="labels" class="right">Hide labels [L]</button><button id="backQueue" class="hidden">Back to smart queue</button></div>
 <div id="fileStatus" class="file-status"></div>
@@ -28,8 +28,9 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <div class="context-wrap"><canvas id="context"></canvas></div>
 <div class="canvas-wrap"><canvas id="plot"></canvas></div>
 <div id="selectedLabel" class="selected-label"></div><div id="details" class="small hidden"></div><div class="bar"><span class="small">Amber = proposed peak / measured seed region. Colored markers = effective event labels, not final regression targets. Click within ±100 ms of the current peak to adjust it.</span><button id="resetPeak">Reset peak</button><span id="shift" class="small"></span></div>
+<div class="card" style="margin:10px 0;padding:12px" id="teacherConfidence"><div class="bar"><strong>Teacher TAP score</strong><strong id="tapProbability" class="right" style="font-size:23px;font-variant-numeric:tabular-nums">—</strong></div><div class="progress" style="height:8px;margin:8px 0"><div id="tapProbabilityBar"></div></div><div class="small" id="teacherConfidenceDetail"></div></div>
 <div class="actions"><button id="tap" class="tap"><span class="key">1</span>TAP</button><button id="notTap" class="no"><span class="key">2</span>NOT TAP</button><button id="unsure" class="unsure"><span class="key">3</span>UNSURE</button><button id="undo"><span class="key">Z</span>Undo</button></div>
-<p class="small">Smart queue aims for eight likely-tap discoveries, one challenge and one blind audit per ten reviews. If no likely tap remains, it falls back to challenges. Low-score candidates remain unresolved, never silently relabeled. Review only TAP and SWIPE candidates. All trusted negative recordings are locked to zero and are never sent for review. NOT TAP marks a non-event candidate (e.g. release or artifact), not a different intentional gesture. UNSURE stays excluded.</p>
+<p class="small">Smart queue: four pattern representatives, two committee challenges, two rare-event questions, one calibration check and one random monitoring audit per ten answers when available. Both TAP and NOT TAP feedback are valuable. Score is a model estimate, not a verified probability. Review only TAP and SWIPE candidates. All trusted negative recordings are locked to zero and are never sent for review. NOT TAP marks a non-event candidate (e.g. release or artifact), not a different intentional gesture. UNSURE stays excluded.</p>
 </section>
 <section id="trainPage" class="hidden">
 <div class="card"><h2>Recursive teacher</h2><p>Review difficult events, then refit the development-only teacher. Human answers never become overwritten. Audit decisions remain excluded from teacher fitting.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><span class="small" id="teacherSchedule">Automatic refresh every 10 review changes</span></div><pre id="gate"></pre></div>
@@ -149,7 +150,7 @@ function drawLearning(){
   })
  };
  const discovery=new Map((learningData?.discovery||[]).map(x=>[x.round,x]));
- line(r=>{const q=discovery.get(r.round);return q?.n?q.tap/q.n:null},'#e2c081');
+ line(r=>r.total?r.promoted/r.total:null,'#e2c081');
  line(r=>r.audit.balanced,'#69cdb8');
  line(r=>r.total?1-r.unresolved/r.total:null,'#6badd8');
  c.fillStyle='#9a9fa7';rows.forEach((r,i)=>c.fillText('R'+r.round,x(i)-10,h-6));
@@ -163,7 +164,7 @@ function renderLearning(){
  const delta=(v,old,scale=1,suffix='')=>v==null||old==null?'Collecting data':((v-old)>=0?'+':'')+((v-old)*scale).toFixed(scale===100?1:0)+suffix+' vs R'+a.round;
  $('learningSummary').textContent='Round '+b.round+' · '+rows.length+' measured round'+(rows.length===1?'':'s');
  m.append(
-  metricLine('Tap discovery confirmation',disc.n?fmtPct(disc.tap/disc.n):'—',disc.n?disc.tap+' TAP / '+disc.n+' recent discovery questions':'Awaiting discovery reviews'),
+  metricLine('Verified auto-labels',fmtNum(b.promoted),'Accepted positives and negatives; confidence alone does not count'),
   metricLine('Blind balanced agreement',fmtPct(b.audit.balanced),delta(b.audit.balanced,a.audit.balanced,100,' pp')),
   metricLine('Unresolved',fmtNum(b.unresolved),delta(b.unresolved,a.unresolved)),
   metricLine('Teacher promotions',fmtNum(b.promoted),delta(b.promoted,a.promoted)),
@@ -177,7 +178,7 @@ function renderLearning(){
   for(const value of v){const td=document.createElement('td');td.textContent=value;tr.append(td)}table.append(tr)
  }
  const msg=co.n<30||Math.min(co.tap,co.not_tap)<10?'Small audit sample: trend is preliminary; do not interpret as proven improvement. ':'Same blind binary audit cohort for every displayed round. ';
- $('learningNote').textContent='Amber: discovery TAP confirmation (UNSURE counts as not confirmed). Green: blind balanced agreement (needs both classes). Blue: accepted-label coverage. '+msg+'Score error (Brier, lower is better) and confidence diagnostics appear in the table. Audits are development-only; final holdout untouched. Earlier unavailable rounds are not reconstructed.';
+ $('learningNote').textContent='Amber: automatically accepted label coverage. Green: blind balanced agreement (needs both classes). Blue: accepted-label coverage. '+msg+'Score error (Brier, lower is better) and confidence diagnostics appear in the table. Audits are development-only; final holdout untouched. Earlier unavailable rounds are not reconstructed.';
  drawLearning()
 }
 async function refreshLearning(){
@@ -215,7 +216,7 @@ function loadEvent(e,inspect=false,saved=null){
  event=e;inspection=inspect;revealed=!!saved?.revealed;showLabels=saved?!!saved.show_labels:!!e&&!e.audit;
  if(event)event.queue_reason=saved?.queue_reason||(inspect?'inspection':event.queue_reason||'other');
  // Restoring an exposed candidate must not turn it back into a blind audit.
- seen=inspect||showLabels||revealed||!!saved?.seen;shift=saved?.shift??null;request=nonce();render();control();saveCheckpoint()
+ seen=inspect||showLabels||revealed||!!saved?.seen||!!(event&&!event.audit&&event.teacher!=null);shift=saved?.shift??null;request=nonce();render();control();saveCheckpoint()
 }
 async function next(){
  if(busy||jobBusy||frozen||loading)return;
@@ -273,7 +274,7 @@ function pickOverview(e){
  if(a)inspect(a.id)
 }
 function render(){
- $('eventName').textContent=event?({discovery:'Tap discovery',challenge:'Challenge',audit:'Blind audit',inspection:'Inspect',other:'Event'}[event.queue_reason]||'Event')+' · '+event.id.slice(0,12):'No candidate in this queue';
+ $('eventName').textContent=event?({discovery:'Tap discovery',challenge:'Committee challenge',audit:'Blind monitoring audit',inspection:'Inspect',representative:'Pattern representative',rare:'Rare event',verification:'Blind verification',other:'Event'}[event.queue_reason]||'Event')+' · '+event.id.slice(0,12):'No candidate in this queue';
  $('anchor').textContent=event?(event.annotation.reviewed?'Already reviewed · read-only':event.anchor?'Peak localized':'Needs a reliable peak'):'';
  $('filename').textContent=event?event.folder+' / '+event.filename:'';
  $('recordTime').textContent=event?'At '+sec(event.event_at_ms)+' of '+sec(event.duration_ms):'';
@@ -282,6 +283,17 @@ function render(){
  const counts=event?.recording_counts;
  $('fileStatus').textContent=event?(showLabels?counts.tap+' TAP  ·  '+counts.not_tap+' NOT TAP  ·  '+counts.unknown+' unresolved  ·  '+counts.reviewed+' human-reviewed  ·  '+counts.seed+' seeds  ·  '+counts.teacher+' teacher':'Labels hidden for independent review'):'';
  $('selectedLabel').textContent=event&&showLabels?'Current event: '+description(event.annotation):'';
+ const visible=event&&(!event.audit||revealed||showLabels),score=visible?event.teacher:null;
+ $('tapProbability').textContent=score==null?'—':(100*score).toFixed(1)+'%';
+ $('tapProbabilityBar').style.width=score==null?'0%':(100*score)+'%';
+ $('tapProbabilityBar').style.background=score==null?'#7c838d':score>=.5?'#69cdb8':'#f08d89';
+ const committee=visible?event.committee:null,pattern=visible?event.pattern:null;
+ $('teacherConfidenceDetail').textContent=!event?'No candidate selected':!visible?'Hidden for independent blind check. Reveal evidence if needed (excluded from blind metrics).':
+ score==null?'Teacher has not scored this candidate yet.':
+ (committee?'Waveform '+(100*committee.waveform).toFixed(1)+'% · morphology '+(100*committee.compact).toFixed(1)+'% · ':'')+
+ (pattern?'Pattern '+pattern.id+' · '+pattern.size+' candidates, '+pattern.remaining+' unresolved · ':'')+
+ 'Out-of-fold estimate, not calibrated probability. Your decision takes priority.';
+
  $('details').classList.toggle('hidden',!revealed);
  $('evidence').textContent=revealed?'Hide evidence [E]':'Reveal evidence [E]';
  if(event&&revealed)$('details').textContent='Folder: '+event.kind+' | Role: '+event.role+' | Source: '+event.source+' | Rhythm: '+event.rhythm+' | Teacher: '+(event.teacher==null?'not scored':event.teacher.toFixed(4))+' | Seed: '+event.seed+' | Auto: '+event.auto+' | Audit: '+event.audit;

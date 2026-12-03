@@ -18,6 +18,7 @@ import uvicorn
 
 from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY,learning_baseline,learning_history
 from .jobs import Jobs
+from .active import POLICY as ACTIVE_POLICY
 
 WEB=Path(__file__).resolve().parent/"index.html"
 
@@ -27,12 +28,12 @@ class Review(BaseModel):
     evidence:bool=False
     shift:float|None=None
     request:str=Field(min_length=1,max_length=100)
-    queue_reason:Literal["discovery","challenge","audit","inspection","other"]="other"
+    queue_reason:Literal["discovery","challenge","audit","inspection","other","representative","rare","verification"]="other"
 
 class Session(BaseModel):
     event_id:str|None=Field(default=None,pattern="^[0-9a-f]{64}$")
     inspection:bool=False
-    queue_reason:Literal["discovery","challenge","audit","inspection","other"]="other"
+    queue_reason:Literal["discovery","challenge","audit","inspection","other","representative","rare","verification"]="other"
     mode:Literal["smart","unknown","hard","audit"]="smart"
     zoom:Literal[250,500,1000,3000]=500
     interval:Literal[0,10,25,50,100]=10
@@ -54,7 +55,9 @@ def create_app(st,token,autostart=True,*,no_auth=False):
 
     def ensure_policy():
         if not autostart or jobs.busy() or st.get("final_used"):return
-        if st.get("truth_policy")!=TRUTH_POLICY:
+        if st.get("truth_policy")!=TRUTH_POLICY or st.get("active_policy")!=ACTIVE_POLICY:
+            # Don't endlessly retry a failing upgrade on browser polling.
+            if jobs.status().get("status")=="failed":return
             jobs.start("teacher" if st.get("scan_complete") and st.get("round") else "initialize")
 
     @asynccontextmanager

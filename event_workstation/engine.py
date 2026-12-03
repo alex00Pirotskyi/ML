@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "claude_labeling"))
 import tap_signal as TS
 import label_gestures as LG
 from fold_split import load_roadmap, FILE_PLAN
+from . import active
 
 VERSION = "event-v1.1"
 TRUTH_POLICY = "fixed-negative-folders-v1"
@@ -60,6 +61,12 @@ CREATE TABLE IF NOT EXISTS review_prediction(
  prior INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS review_selection(
  seq INTEGER PRIMARY KEY REFERENCES review(seq), kind TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pattern(
+ event_id TEXT PRIMARY KEY REFERENCES event(id), round INTEGER NOT NULL,
+ cluster INTEGER NOT NULL, distance REAL NOT NULL, waveform REAL NOT NULL,
+ compact REAL NOT NULL, eligible INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS pattern_cluster ON pattern(cluster);
+CREATE INDEX IF NOT EXISTS pattern_eligible ON pattern(eligible);
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 
@@ -433,7 +440,7 @@ def learning_history(st,limit=10):
             FROM audit_prediction a JOIN review h ON h.event_id=a.event_id
             JOIN event e ON e.id=a.event_id JOIN rec r ON r.sha=e.sha
             WHERE a.round IN ({marks}) AND h.undone IS NULL AND h.evidence=0
-            AND h.decision IN (0,1) AND e.audit=1 AND r.quality='checked'
+            AND h.decision IN (0,1) AND e.audit=1 AND substr(e.id,9,1) IN ('8','9','a','b','c','d','e','f') AND r.quality='checked'
             AND r.fold IN (1,2,3) AND r.kind IN ('TAP','SWIPE')""",ids))
         samples={}
         for r in pairs:
@@ -480,11 +487,14 @@ def teacher(st):
     with st.connect() as c: rows=list(c.execute(SELECT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
     if not rows:raise RuntimeError("Scan first")
     X=np.stack([np.frombuffer(r["feat"],dtype="<f4") for r in rows])
+    compact=active.compact_view(X)
+    clusters,distances=active.patterns(st,rows,X)
     folds=np.array([r["fold"] for r in rows])
     y=np.array([decision(r,False) for r in rows])
     audit=np.array([r["audit"] and r["kind"] in POS for r in rows],bool)
     human=np.array([r["human"] is not None for r in rows],bool)
-    score=np.full(len(rows),np.nan)
+    waveform=np.full(len(rows),np.nan)
+    morphology=np.full(len(rows),np.nan)
     rnd=int(st.get("round",0))+1
     folder=st.path/"teacher"/f"round-{rnd:03d}"
     folder.mkdir(parents=True,exist_ok=True)
@@ -499,26 +509,26 @@ def teacher(st):
         p=lgb.LGBMClassifier(n_estimators=200,num_leaves=31,max_depth=6,
                   learning_rate=.05,min_child_samples=30,n_jobs=threads,verbosity=-1,random_state=20261203)
         p.fit(X[tr],y[tr],sample_weight=w)
-        score[va]=p.predict_proba(X[va])[:,1]
+        waveform[va]=p.predict_proba(X[va])[:,1]
         dump(p,folder/f"fold-{fold}.joblib")
-        print("TEACHER",rnd,"fold",fold,"train",int(tr.sum()),"scored",int(va.sum()),flush=True)
+        q=lgb.LGBMClassifier(n_estimators=120,num_leaves=15,max_depth=5,
+                  learning_rate=.07,min_child_samples=30,n_jobs=threads,verbosity=-1,random_state=20261204)
+        q.fit(compact[tr],y[tr],sample_weight=w)
+        morphology[va]=q.predict_proba(compact[va])[:,1]
+        dump(q,folder/f"compact-fold-{fold}.joblib")
+        print("TEACHER COMMITTEE",rnd,"fold",fold,"train",int(tr.sum()),"scored",int(va.sum()),flush=True)
+    score=(waveform+morphology)/2
     if not np.isfinite(score).all():raise RuntimeError("Incomplete OOF predictions")
-    gate={}
-    auto=np.full(len(rows),-1)
-    # Audits never train any teacher; calibrate only blind, independent
-    # randomly selected human decisions in the SAME eligible stratum.
-    # Review UI displays signals, so these are human trace judgments, not
-    # synchronized physical truth. No claim of absolute physical precision.
-    gate["0"]={"enabled":False,"policy":"negative folders locked at 0; positive-file negatives require review"}
-    for cls in (1,):
-        pool=np.array([eligible(r,cls) for r in rows]) & (score>=.98 if cls else score<=.02)
-        verified=pool&audit&human&np.array([not bool(r["evidence"]) for r in rows])&(y>=0)
-        n=int(verified.sum());ok=int((y[verified]==cls).sum())
-        lower=wilson_lower(ok,n)
-        enable=n>=75 and lower>=.95
-        gate[str(cls)]={"blind_audits":n,"agree":ok,"wilson_lower":lower,"enabled":enable}
-        if enable:auto[pool&~human&~audit&(y==-1)]=cls
+    candidate=active.temporal_candidates(rows,waveform,morphology)
     with st.connect() as c:
+        verified={r[0] for r in c.execute("""SELECT h.event_id FROM review h
+          JOIN review_selection q ON q.seq=h.seq WHERE h.undone IS NULL AND q.kind='verification' AND h.evidence=0""")}
+    auto,gate=active.gate_classes(rows,candidate,audit,y,wilson_lower,verified)
+    with st.connect() as c:
+        c.execute("DELETE FROM pattern")
+        c.executemany("INSERT INTO pattern VALUES(?,?,?,?,?,?,?)",
+            [(r["id"],rnd,int(k),float(d),float(a),float(b),int(v)) for r,k,d,a,b,v in zip(rows,clusters,distances,waveform,morphology,candidate)])
+        c.execute("INSERT OR REPLACE INTO meta VALUES('active_policy',?)",(json.dumps(active.POLICY),))
         c.executemany("UPDATE event SET score=?,auto=? WHERE id=?",
                       [(float(s),int(a),r["id"]) for s,a,r in zip(score,auto,rows)])
         c.execute("INSERT OR REPLACE INTO meta VALUES('round',?)",(json.dumps(rnd),))
@@ -526,7 +536,7 @@ def teacher(st):
         c.execute("INSERT OR REPLACE INTO meta VALUES('teacher_revision',?)",(json.dumps(revision(c)),))
         learning_snapshot(c,rnd)
     atomic_json(folder/"report.json",{"round":rnd,"gate":gate,"scored":len(rows),
-                  "promoted":int((auto>=0).sum()),"training":"seed + reviewed non-audit only"})
+                  "promoted":int((auto>=0).sum()),"training":"two-view committee; seed + reviewed non-audit only"})
     print("TEACHER COMPLETE",gate,"promoted",int((auto>=0).sum()),flush=True)
 
 def stats(st):
@@ -564,6 +574,54 @@ def next_event(st,mode="smart",with_reason=False):
     with st.connect() as c:
         reviewed=c.execute("""SELECT COUNT(*) FROM review h JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha WHERE h.undone IS NULL AND r.kind IN ('TAP','SWIPE')""").fetchone()[0]
         slot=reviewed%10
+        # New policy only after a complete committee round is published.
+        # Existing state and old queued sessions remain readable.
+        if c.execute("SELECT 1 FROM pattern LIMIT 1").fetchone() and mode in ("smart","audit"):
+            joined=base.replace("LEFT JOIN review", "JOIN pattern p ON p.event_id=e.id LEFT JOIN review")
+            monitor=base+" AND e.audit=1 AND substr(e.id,9,1) IN ('8','9','a','b','c','d','e','f')"
+            if mode=="audit" or slot==8:
+                # Target verification at both eligible classes, alternating
+                # classes by the number of already collected checks.
+                verified_counts={r[0]:r[1] for r in c.execute("""SELECT p.eligible,COUNT(DISTINCT e.sha)
+                   FROM review h JOIN review_selection q ON q.seq=h.seq
+                   JOIN event e ON e.id=h.event_id JOIN pattern p ON p.event_id=e.id
+                   WHERE h.undone IS NULL AND h.evidence=0 AND q.kind='verification'
+                   AND p.eligible IN (0,1) GROUP BY p.eligible""")}
+                for target in sorted((0,1),key=lambda k:verified_counts.get(k,0)):
+                    row=c.execute(joined+""" AND e.audit=1 AND substr(e.id,9,1) IN ('0','1','2','3','4','5','6','7')
+                      AND p.eligible=? AND NOT EXISTS (SELECT 1 FROM review h2 JOIN event e2 ON e2.id=h2.event_id
+                        JOIN review_selection q2 ON q2.seq=h2.seq
+                        WHERE h2.undone IS NULL AND h2.evidence=0 AND q2.kind='verification' AND e2.sha=e.sha)
+                      ORDER BY e.id LIMIT 1""",(target,)).fetchone()
+                    if row is not None:return result(row,"verification")
+                if mode=="audit":
+                    return result(c.execute(monitor+" ORDER BY e.id LIMIT 1").fetchone(),"audit")
+            if slot==9:
+                row=c.execute(monitor+" ORDER BY e.id LIMIT 1").fetchone()
+                if row is not None:return result(row,"audit")
+            pool=joined+" AND e.audit=0 AND COALESCE(NULLIF(e.seed,-1),e.auto)=-1"
+            if slot<4:
+                # Largest under-reviewed cluster. A center-near sample
+                # reduces repetitive questions without propagating a label.
+                groups=c.execute("""SELECT p.cluster,
+                  SUM(h.seq IS NULL AND e.seed=-1 AND e.auto=-1 AND e.audit=0) AS remaining,
+                  SUM(h.seq IS NOT NULL AND e.audit=0) AS reviewed
+                  FROM pattern p JOIN event e ON p.event_id=e.id JOIN rec r ON r.sha=e.sha
+                  LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL
+                  WHERE p.cluster>=0 AND r.quality='checked' AND r.kind IN ('TAP','SWIPE')
+                  AND r.fold IN (1,2,3) GROUP BY p.cluster HAVING remaining>0""").fetchall()
+                if groups:
+                    k=max(groups,key=lambda r:math.sqrt(r["remaining"])/(1+r["reviewed"]))["cluster"]
+                    row=c.execute(pool+" AND p.cluster=? ORDER BY p.distance,e.id LIMIT 1",(k,)).fetchone()
+                    if row is not None:return result(row,"representative")
+            if slot in (6,7):
+                row=c.execute(pool+""" AND e.role IN ('weak','second','recovered','missing_contact')
+                    ORDER BY ABS(p.waveform-p.compact)+1-ABS(e.score-.5)*2 DESC,e.id LIMIT 1""").fetchone()
+                if row is not None:return result(row,"rare")
+            row=c.execute(pool+""" ORDER BY 2*ABS(p.waveform-p.compact)+1-ABS(e.score-.5)*2 DESC,e.id LIMIT 1""").fetchone()
+            if row is not None:return result(row,"challenge")
+            # Fall back to legacy seed-conflict review if unresolved pool empty.
+
         if mode=="audit" or (mode=="smart" and slot==9):
             r=c.execute(base+" AND e.audit=1 ORDER BY e.id LIMIT 1").fetchone()
             if r is not None or mode=="audit":return result(r,"audit")
@@ -656,7 +714,22 @@ def clip(st,r):
         counts[{1:"tap",0:"not_tap",-1:"unknown"}[e["label"]]]+=1
         counts["reviewed"]+=int(e["reviewed"])
         if e["source"] in ("seed","teacher"):counts[e["source"]]+=1
+    with st.connect() as c:
+        q=c.execute("SELECT * FROM pattern WHERE event_id=?",(r["id"],)).fetchone()
+        group=None
+        if q is not None and q["cluster"]>=0:
+            group=dict(c.execute("""SELECT COUNT(*) size,
+              SUM(h.seq IS NULL AND e.seed=-1 AND e.auto=-1 AND e.audit=0) remaining
+              FROM pattern p JOIN event e ON e.id=p.event_id JOIN rec r ON r.sha=e.sha
+              LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL
+              WHERE p.cluster=? AND r.quality='checked'""",(q["cluster"],)).fetchone())
+            group["id"]=q["cluster"]
+    # Avoid disclosing unreviewed verification/monitor labels through
+    # neighboring plots; those candidates remain available in blind mode.
+    annotations=[v for v in annotations if not v["audit"] or v["reviewed"] or v["id"]==r["id"]]
     return {"id":r["id"],"filename":Path(r["path"]).name,"folder":r["kind"],
+            "committee":dict(waveform=q["waveform"],compact=q["compact"],eligible=q["eligible"]) if q is not None else None,
+            "pattern":group,
             "file_sha":r["sha"],"event_at_ms":float(a),"duration_ms":float(t[-1]),
             "annotation":event_annotation(r,a),"annotations":annotations,
             "recording_counts":counts,"overview":overview,
@@ -685,10 +758,12 @@ def answer(st,ident,label,evidence,shift,request,queue_reason='other'):
         at=float(r["at"]+shift) if shift is not None else None
         cur=c.execute("INSERT INTO review(event_id,decision,evidence,at,created,request) VALUES(?,?,?,?,?,?)",
                   (ident,label,int(evidence),at,time.time(),request))
-        reason=queue_reason if queue_reason in ("discovery","challenge","audit","inspection","other") else "other"
+        reason=queue_reason if queue_reason in ("discovery","challenge","audit","inspection","other","representative","rare","verification") else "other"
         if reason=="discovery" and (r["audit"] or decision(r)!=-1 or r["score"] is None or r["score"]<.5):
             reason="other"
         if reason=="audit" and not r["audit"]:reason="other"
+        if reason=="verification" and (not r["audit"] or active.audit_partition(r["id"])!="verification"):
+            reason="other"
         c.execute("INSERT INTO review_selection VALUES(?,?)",(cur.lastrowid,reason))
         rnd=c.execute("SELECT v FROM meta WHERE k='round'").fetchone()
         if rnd and r["score"] is not None:

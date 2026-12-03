@@ -219,3 +219,27 @@ def test_discovery_queue_and_honest_confirmation(tmp_path):
     assert row["id"]==ids[3] and reason=="audit"
     with st.connect() as db:
         assert tuple(db.execute("SELECT seed,auto FROM event WHERE id=?",(ids[1],)).fetchone())==(-1,-1)
+
+
+def test_bidirectional_committee_gates_and_temporal_guard():
+    from event_workstation.active import temporal_candidates,gate_classes,compact_view,cluster_view
+    from event_workstation.engine import wilson_lower
+    def row(i,role,sha,at,audit=False,human=None):
+        return dict(id=f"{i:08x}0"+"a"*55,kind="TAP",sha=sha,at=at,human_at=None,
+                    role=role,beat="",anchor=1,seed=-1,auto=-1,audit=int(audit),human=human,evidence=0)
+    rows=[row(1,"release","r",300),row(2,"weak","r",360),
+          row(3,"release","s",300),row(4,"contact","t",300)]
+    a=np.array([.01,.01,.01,.99]);b=a.copy()
+    assert temporal_candidates(rows,a,b).tolist()==[-1,-1,0,1]
+    x=np.zeros((2,17*39),np.float32)
+    assert compact_view(x).shape==(2,390)
+    assert cluster_view(x).shape==(2,57)
+    audits=[row(i+100,"release",str(i),300,True,0) for i in range(75)]
+    candidate=row(500,"release","new",300)
+    allrows=audits+[candidate]
+    y=np.array([0]*75+[-1])
+    cls=np.zeros(76,np.int8);audit=np.array([True]*75+[False])
+    auto,gate=gate_classes(allrows,cls,audit,y,wilson_lower,{r["id"] for r in audits})
+    assert gate["0"]["enabled"] and auto[-1]==0 and np.all(auto[:-1]==-1)
+    auto,gate=gate_classes(allrows,cls,audit,y,wilson_lower,set())
+    assert not gate["0"]["enabled"] and auto[-1]==-1
