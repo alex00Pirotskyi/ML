@@ -59,3 +59,13 @@ def test_regression_export_c(tmp_path):
     p=model.predict(X)
     assert np.max(np.abs(np.array([lib.run(i) for i in range(100)])-p))<1e-5
     assert np.array_equal(np.array([lib.q20(i) for i in range(100)]),np.floor(np.clip(p,0,1)*20+.5).astype(int))
+
+
+def test_explicit_open_access(tmp_path):
+    st=State(tmp_path)
+    with TestClient(create_app(st,"",False,no_auth=True)) as c:
+        assert "const OPEN_ACCESS = true;" in c.get("/").text
+        assert c.get("/api/status").status_code==200
+    with TestClient(create_app(st,"x"*32,False)) as c:
+        assert "const OPEN_ACCESS = false;" in c.get("/").text
+        assert c.get("/api/status").status_code==401

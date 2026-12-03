@@ -1,4 +1,4 @@
-"""Local web workstation. Remote access over SSH local forwarding (or trusted HTTPS)."""
+"""Self-hosted Uvicorn workstation; optional direct access on a trusted network."""
 from __future__ import annotations
 import argparse
 from contextlib import asynccontextmanager
@@ -33,7 +33,7 @@ class Train(BaseModel):
     hand:float=Field(default=1.,gt=0,le=60)
     other:float=Field(default=1.,gt=0,le=60)
 
-def create_app(st,token,autostart=True):
+def create_app(st,token,autostart=True,*,no_auth=False):
     jobs=Jobs(st)
     mutex=threading.RLock()
 
@@ -46,6 +46,8 @@ def create_app(st,token,autostart=True):
     app=FastAPI(title="Tap event workstation",lifespan=lifespan,
                 docs_url=None,redoc_url=None,openapi_url=None)
     def auth(authorization:str=Header(default="")):
+        if no_auth:
+            return
         if not hmac.compare_digest(authorization.encode(),("Bearer "+token).encode()):
             raise HTTPException(401,"Invalid access token")
     protected=[Depends(auth)]
@@ -66,7 +68,11 @@ def create_app(st,token,autostart=True):
         return r
 
     @app.get("/",response_class=HTMLResponse)
-    def index():return HTMLResponse(WEB.read_text())
+    def index():
+        html=WEB.read_text()
+        if no_auth:
+            html=html.replace("const OPEN_ACCESS = false;", "const OPEN_ACCESS = true;")
+        return HTMLResponse(html)
 
     @app.get("/api/status",dependencies=protected)
     def status():
@@ -153,13 +159,20 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--state",type=Path,default=ROOT/"event_workstation"/"state")
     p.add_argument("--port",type=int,default=8765)
+    p.add_argument("--host",default="127.0.0.1",help="Use 0.0.0.0 for direct network access")
+    p.add_argument("--no-auth",action="store_true",help="Skip login on a trusted, firewall-restricted network")
     p.add_argument("--no-init",action="store_true")
     args=p.parse_args()
     st=State(args.state)
     os.chmod(st.path,0o700)
-    tok=get_token(st)
-    print("\nTAP EVENT WORKSTATION\nURL: http://127.0.0.1:"+str(args.port)+
-          "\nAccess token (keep private): "+tok+
-          "\nRemote Chrome: SSH local port forward to this port.\n",flush=True)
-    uvicorn.run(create_app(st,tok,not args.no_init),host="127.0.0.1",port=args.port)
+    tok="" if args.no_auth else get_token(st)
+    print("\nTAP EVENT WORKSTATION\nListening: http://"+args.host+":"+str(args.port),flush=True)
+    if args.host=="0.0.0.0":
+        print("Chrome: http://<SERVER_IP>:"+str(args.port)+"/",flush=True)
+        print("Restrict this HTTP port to your own trusted client; do not expose it publicly.",flush=True)
+    if args.no_auth:
+        print("WARNING: No login. Anyone who can reach this port can read data, edit labels and run training.",flush=True)
+    else:
+        print("Access token (keep private): "+tok,flush=True)
+    uvicorn.run(create_app(st,tok,not args.no_init,no_auth=args.no_auth),host=args.host,port=args.port)
 if __name__=="__main__":main()

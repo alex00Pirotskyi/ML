@@ -22,7 +22,17 @@ through the same SSH hostname and username you already use:
 
     ssh -N -L 8765:127.0.0.1:8765 root@YOUR_SERVER
 
-Then open http://127.0.0.1:8765 in Chrome. No Flutter, Node, separate web hosting,
+Then open http://127.0.0.1:8765 in Chrome.
+
+For direct access on a trusted network with port 8765 restricted to your own
+client by the server firewall, skip SSH forwarding and use:
+
+    python -m event_workstation --host 0.0.0.0 --no-auth
+
+Open http://YOUR_SERVER_IP:8765/ in Chrome. No token or login in this mode.
+Anyone who can reach the port can read recordings, alter labels and start
+training; never expose this mode to the public internet. Omit --no-auth to
+keep token authentication. Bare HTTP is not encrypted. No Flutter, Node, separate web hosting,
 Cloudflare or GitHub Pages is required. Use HTTPS if exposing remotely through
 a managed proxy instead; never expose the bare HTTP service publicly.
 

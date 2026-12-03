@@ -29,6 +29,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 </section></main>
 <script>
 'use strict';
+const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
 let token='',event=null,revealed=false,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false;
 const nonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -119,7 +120,7 @@ async function results(){
  catch(e){error(e)}
 }
 async function login(){
- token=$('token').value.trim();$('loginError').textContent='';
+ token=OPEN_ACCESS?'local-open':$('token').value.trim();$('loginError').textContent='';
  try{await api('status');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('token').value='';$('connection').textContent='Connected · private server';await status();await results()}
  catch(e){$('loginError').textContent=e.message;token=''}
 }
@@ -140,4 +141,5 @@ $('toggleLog').onclick=()=>{$('log').classList.toggle('hidden');$('toggleLog').t
 document.addEventListener('keydown',e=>{if(!token||$('reviewPage').classList.contains('hidden')||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement?.tagName)||e.repeat)return;if(e.key==='1')save(1);else if(e.key==='2')save(0);else if(e.key==='3')save(-1);else if(e.key.toLowerCase()==='e'&&!$('evidence').disabled)$('evidence').click();else if(e.key.toLowerCase()==='z'&&!$('undo').disabled)$('undo').click()});
 new ResizeObserver(()=>{if(event)render()}).observe($('plot'));
 setInterval(status,5000);
+if(OPEN_ACCESS)login();
 </script></body></html>
