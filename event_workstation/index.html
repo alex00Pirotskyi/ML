@@ -13,12 +13,12 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <div class="top"><div class="tabs"><button id="reviewTab" class="active">Review events</button><button id="trainTab">Training & results</button></div><span id="job" class="status"></span></div>
 <div class="error" id="error"></div>
 <section id="reviewPage" class="card">
-<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Smart queue</option><option value="unknown">Unresolved events</option><option value="hard">Hard negatives</option><option value="audit">Blind random audit</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Reveal evidence [E]</button></div></div>
+<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Smart queue</option><option value="unknown">Unresolved events</option><option value="hard">Ambiguous off-beat / release</option><option value="audit">Blind random audit</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Reveal evidence [E]</button></div></div>
 <div class="context-wrap"><canvas id="context"></canvas></div>
 <div class="canvas-wrap"><canvas id="plot"></canvas></div>
 <div id="details" class="small hidden"></div><div class="bar"><span class="small">Amber = proposed peak. Green = measured tight region. Click within ±100 ms of the peak to adjust it.</span><button id="resetPeak">Reset peak</button><span id="shift" class="small"></span></div>
 <div class="actions"><button id="tap" class="tap"><span class="key">1</span>TAP</button><button id="notTap" class="no"><span class="key">2</span>NOT TAP</button><button id="unsure" class="unsure"><span class="key">3</span>UNSURE</button><button id="undo"><span class="key">Z</span>Undo</button></div>
-<p class="small">Start blind. Reveal pointer, rhythm, folder and teacher only if needed. UNSURE stays excluded, rather than becoming a negative.</p>
+<p class="small">Review only TAP and SWIPE candidates. All trusted negative recordings are locked to zero and are never sent for review. NOT TAP marks a non-event candidate (e.g. release or artifact), not a different intentional gesture. UNSURE stays excluded.</p>
 </section>
 <section id="trainPage" class="hidden">
 <div class="card"><h2>Recursive teacher</h2><p>Review difficult events, then refit the development-only teacher. Human answers never become overwritten. Audit decisions remain excluded from teacher fitting.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><label style="margin:0"><input type="checkbox" id="auto" checked> Automatically retrain after 100 new reviews</label></div><pre id="gate"></pre></div>
@@ -44,10 +44,10 @@ function control(){
  $('retry').disabled=lock||(stats.scan_complete&&stats.round);
 }
 function updateMetrics(){
- const arr=[['Candidates',stats.total],['Reviewed',stats.reviewed],['Tap',stats.tap],['Not tap',stats.not_tap],['Unresolved',stats.unknown],['Teacher round',stats.round]];
+ const arr=[['TAP / SWIPE candidates',stats.total],['Reviewed',stats.reviewed],['Tap',stats.tap],['Non-event',stats.not_tap],['Unresolved',stats.unknown],['Locked negative events',stats.locked_negative_events],['Teacher round',stats.round]];
  const m=$('metrics');m.replaceChildren();for(const [name,value] of arr){const box=document.createElement('div');box.className='metric';const s=document.createElement('span');s.textContent=name;const b=document.createElement('strong');b.textContent=Number(value||0).toLocaleString();box.append(s,b);m.append(box)}
  $('progress').style.width=(stats.total?100*(stats.total-stats.unknown)/stats.total:0)+'%';
- $('gate').textContent=JSON.stringify({automatic:stats.auto,remaining_audits:stats.audit_remaining,seed_tap:stats.seed_tap,seed_negative:stats.seed_negative,inventory:stats.files,gate:stats.gate},null,2);
+ $('gate').textContent=JSON.stringify({automatic:stats.auto,remaining_audits:stats.audit_remaining,seed_tap:stats.seed_tap,seed_negative:stats.seed_negative,locked_negative_files:stats.locked_negative_files,locked_negative_events:stats.locked_negative_events,inventory:stats.files,gate:stats.gate},null,2);
 }
 async function status(){
  if(!token||polling)return;polling=true;

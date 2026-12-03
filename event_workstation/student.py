@@ -265,8 +265,8 @@ def violation(m,caps):
     absent=[k for k in need if not vals.get(k,{}).get("minutes",0)]
     v=sum(max(0,(vals.get(k,{}).get("fp_min") or 0)-caps[k]) for k in need)
     v+=sum(max(0,(z.get("fp_min") or 0)-caps["other"]) for k,z in vals.items() if k not in need)
-    v+=max(0,m["taplike_rate"]-.10)*10
-    if not m["like"]:absent.append("taplike")
+    # Off-beat events in TAP/SWIPE are not known false activations.
+    # Report this diagnostic separately; do not use it as ground truth.
     return v+len(absent)*100,absent
 
 def rank(m,stress,caps,size):
@@ -338,7 +338,7 @@ def train(st,settings):
             "size_bytes":int(export["total_static_data_bytes"]),"export":export,
             "round":st.get("round"),"snapshot_sha256":digest((out/"events.json").read_bytes()),
             "status":"experimental_pass" if bestkey[0] else "experimental_caps_failed",
-            "validation_fold":VALID,"final_fold":FINAL,"reference":"repaired pointer / rhythm / sensor proxy",
+            "validation_fold":VALID,"final_fold":FINAL,"reference":"fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing",
             "four_sample_metric":"conservative observed BLE samples; device run logs required",
             "firmware":"experimental regression header; clamp and quantize output before gesture rule; not deployed"}
     atomic_json(out/"report.json",report)

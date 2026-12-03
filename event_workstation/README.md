@@ -47,20 +47,23 @@ experiments; the default is distinct from the V1 state.
    Missing/mismatched files stop initialization; errors and suspected two-
    electrode disconnections are quarantined. No DATA_LONG_PRESS data read.
 2. Ultra-tight silver seed: strict jolt/contact with EMG support and reliable
-   pointer; known negatives including tap-like off-beat proxy. Uncertain
-   candidates have no positive label. The original tap_signal machinery
+   pointer. Every row in trusted negative folders is zero. Off-beat and
+   release candidates inside TAP/SWIPE are unresolved, not automatic negatives. The original tap_signal machinery
    supplies repaired pointer roles, and independent weak ACC, EMG and
    missing-pointer/beat proposals complement it.
 3. Development folds 1-3 only: offline full-context per-axis/zone teacher,
    leave-one-file-fold-out. The older pretrained teacher is deliberately not
    used because its training may include the reserved folds. Human feedback
    has priority. Random audit decisions are withheld from teacher fitting.
-4. Review 1/2/3 TAP/NOT TAP/UNSURE. Evidence hidden by default. Click near peak
+4. Review only TAP/SWIPE candidates: 1/2/3 TAP/NOT TAP/UNSURE. Negative folders
+   are immutable and never reviewed. NOT TAP identifies non-event candidates,
+   not other intended gestures. Evidence hidden by default. Click near peak
    to adjust anchor; an anchorless event can remain an event without a
    trainable temporal core. User decisions are recorded append-only in SQLite.
 5. Retrain teacher after a batch of reviews (auto every 100, or manual button).
    Auto proposals only on independently supported evidence + extreme score
    and sufficient blind audits (at least 75, Wilson lower bound >=95%).
+   Only positive auto-promotions are allowed inside TAP/SWIPE.
    They do NOT recursively train their own teacher, avoiding cross-fold
    feedback leakage. Teacher/human disagreements remain high-priority.
    This is a conservative iterative supervised teacher, not a free-running
@@ -115,3 +118,12 @@ entry point concurrently.
     python -m pytest -q event_workstation/tests
 
 These are small synthetic tests, not the full corpus or firmware bench.
+
+### Fixed recording protocol update
+The first startup after this update migrates the existing database in place and
+refreshes the teacher. Existing TAP/SWIPE decisions and candidate IDs survive.
+Previous negative-folder reviews are preserved as history but ignored. Old
+off-beat negative seeds become unknown; previous automatic labels are cleared.
+Old student artifacts are retained but require retraining under the new policy.
+If an older worker is active, migration is scheduled by the status request once
+it releases its job lock. No rescan is needed for a completed inventory.

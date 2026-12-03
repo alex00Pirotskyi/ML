@@ -69,3 +69,35 @@ def test_explicit_open_access(tmp_path):
     with TestClient(create_app(st,"x"*32,False)) as c:
         assert "const OPEN_ACCESS = false;" in c.get("/").text
         assert c.get("/api/status").status_code==401
+
+
+def test_fixed_negative_policy(tmp_path):
+    import pytest
+    from event_workstation.engine import apply_truth_policy,decision,next_event,answer,stats,SELECT
+    st=State(tmp_path)
+    a,b,c="a"*64,"b"*64,"c"*64
+    with st.connect() as db:
+        for sha,kind in ((a,"TAP"),(b,"FINGER"),(c,"SWIPE")):
+            db.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(sha,kind+".csv",1,kind,kind.lower(),"checked",2000,""))
+            db.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score,auto) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (sha,sha,1500,"other","jolt","off",1,0,1,b"f",1490,1520,.99,1))
+        db.execute("INSERT INTO review(event_id,decision,evidence,at,created,request) VALUES(?,?,?,?,?,?)",(b,1,0,None,1,"old-neg"))
+        db.execute("INSERT INTO review(event_id,decision,evidence,at,created,request) VALUES(?,?,?,?,?,?)",(c,1,0,None,1,"old-pos"))
+        db.execute("UPDATE rec SET quality='conflict' WHERE sha=?",(b,))
+    assert apply_truth_policy(st)
+    assert not apply_truth_policy(st)
+    assert stats(st)["total"]==2
+    assert stats(st)["locked_negative_events"]==1
+    assert stats(st)["reviewed"]==1
+    with st.connect() as db:
+        rows={r["id"]:r for r in db.execute(SELECT)}
+        assert decision(rows[b])==0
+        assert rows[b]["human"] is None and rows[b]["audit"]==0
+        assert decision(rows[a])==-1 and rows[a]["auto"]==-1
+        assert decision(rows[c])==1
+        assert db.execute("SELECT COUNT(*) FROM review").fetchone()[0]==2
+    for mode in ("smart","unknown","hard","audit"):
+        row=next_event(st,mode)
+        assert row is None or row["kind"] in ("TAP","SWIPE")
+    with pytest.raises(ValueError,match="immutable"):
+        answer(st,b,1,False,None,"new-neg")

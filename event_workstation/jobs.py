@@ -10,7 +10,7 @@ import sys
 import time
 import traceback
 
-from .engine import State, ROOT, atomic_json, scan, teacher
+from .engine import State, ROOT, atomic_json, scan, teacher, apply_truth_policy
 
 class Jobs:
     def __init__(self,st):
@@ -55,6 +55,7 @@ def worker(st,action,settings):
     with (st.path/"job.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         try:
+            apply_truth_policy(st)
             if action=="initialize":
                 scan(st)
                 teacher(st)

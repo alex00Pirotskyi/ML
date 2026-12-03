@@ -26,6 +26,7 @@ import label_gestures as LG
 from fold_split import load_roadmap, FILE_PLAN
 
 VERSION = "event-v1.1"
+TRUTH_POLICY = "fixed-negative-folders-v1"
 DEV = (1, 2, 3)
 VALID = 4
 FINAL = 0
@@ -114,6 +115,35 @@ class State:
         with self.connect() as c:
             c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)",(k,json.dumps(v,allow_nan=False)))
 
+def apply_truth_policy(st):
+    """In-place metadata migration under the worker job lock.
+
+    Retain candidate IDs, human TAP/SWIPE decisions and all historical
+    review rows. No source rescan and no change to the reserved folds.
+    """
+    if st.get("final_used") or st.get("truth_policy")==TRUTH_POLICY:return False
+    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        # Old versions allowed a contradictory manual answer to quarantine
+        # a negative file. The protocol now explicitly fixes its identity.
+        c.execute("""UPDATE rec SET quality='checked' WHERE quality='conflict'
+            AND kind IN ('FINGER','WRIST','ARM','BAND','NOTHING')
+            AND EXISTS (SELECT 1 FROM event e JOIN review h ON h.event_id=e.id
+                        WHERE e.sha=rec.sha AND h.decision=1 AND h.undone IS NULL)""")
+        c.execute("""UPDATE event SET seed=0,audit=0 WHERE sha IN
+            (SELECT sha FROM rec WHERE kind IN ('FINGER','WRIST','ARM','BAND','NOTHING'))""")
+        c.execute("""UPDATE event SET seed=-1 WHERE seed=0 AND sha IN
+            (SELECT sha FROM rec WHERE kind IN ('TAP','SWIPE'))""")
+        c.execute("UPDATE event SET auto=-1,score=NULL")
+        c.execute("INSERT OR REPLACE INTO meta VALUES('gate','{}')")
+        c.execute("INSERT OR REPLACE INTO meta VALUES('teacher_revision','-1')")
+        # Keep prior model artifacts but do not advertise a model fit under
+        # the superseded policy as the latest valid student.
+        c.execute("DELETE FROM meta WHERE k='latest_student'")
+        c.execute("INSERT OR REPLACE INTO meta VALUES('truth_policy',?)",(json.dumps(TRUTH_POLICY),))
+    print("TRUTH POLICY: TAP/SWIPE review only; all trusted negative files locked to 0",flush=True)
+    return True
+
 def data_path(rel):
     p=(ROOT/"DATA"/rel).resolve()
     base=(ROOT/"DATA"/"DATA_TAP").resolve()
@@ -185,9 +215,8 @@ def proposals(df,sha,folder,name):
                 and q.get("agreement",0)>=.6 and not q.get("starts_down",False)
                 and a is not None and b-a>=1000/225*3):
                 seed=1
-            # Keep hard negatives in positive files: only reliable rhythm
-            # off-beat proxy, not all unpressed impacts. Audit separately.
-            if beat=="off" and q.get("steady",False):seed=0
+            # Off-beat, release and unpressed candidates in positive files
+            # are not ground-truth negatives. Keep unresolved until reviewed.
         ev.append(dict(at=at,role=role,beat=beat,anchor=int(a is not None),
                        seed=seed,source="jolt",a=a,b=b))
     # Additional independent low-amplitude ACC and EMG candidates.
@@ -227,7 +256,7 @@ def proposals(df,sha,folder,name):
         at=e["at"]
         ident=digest(f"{VERSION}:{sha}:{at:.6f}:{e['source']}".encode())
         # Stratified random audit selection is independent of review results.
-        audit=int(int(ident[:8],16)%100<15)
+        audit=int(folder in POS and int(ident[:8],16)%100<15)
         out.append((ident,sha,at,e["role"],e["source"],e["beat"],e["anchor"],
                     e["seed"],audit,event_features(s,p,at).tobytes(),e["a"],e["b"]))
     return out,float(t[-1]),str(q.get("tier","unknown"))
@@ -310,7 +339,7 @@ def scan(st):
 SELECT = """SELECT e.*,r.fold,r.kind,r.subtype,r.path,r.quality,r.detail,
                   h.decision AS human,h.seq AS review_seq,h.evidence AS evidence,h.at AS human_at
              FROM event e JOIN rec r ON r.sha=e.sha
-             LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL
+             LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL AND r.kind IN ('TAP','SWIPE')
              WHERE r.quality='checked'"""
 
 LIGHT = SELECT.replace("e.*", "e.id,e.sha,e.at,e.role,e.source,e.beat,e.anchor,e.seed,e.audit,e.a,e.b,e.score,e.auto")
@@ -323,6 +352,7 @@ def bump(c):
     c.execute("INSERT OR REPLACE INTO meta VALUES('review_revision',?)",(json.dumps(revision(c)+1),))
 
 def decision(r, allow_auto=True):
+    if r["kind"] in NEG:return 0
     if r["human"] is not None:return int(r["human"])
     if r["seed"]!=-1:return int(r["seed"])
     return int(r["auto"]) if allow_auto else -1
@@ -335,7 +365,7 @@ def wilson_lower(ok,n):
 def eligible(r,cls):
     if cls==1:
         return r["kind"] in POS and r["anchor"] and (r["role"] in ("contact","weak","second","recovered") or r["beat"]=="on_empty")
-    return r["kind"] in NEG or (r["beat"]=="off" and r["role"]=="other")
+    return False  # negative folders are already fixed; no auto-negative promotion in TAP/SWIPE
 
 def teacher(st):
     import lightgbm as lgb
@@ -345,7 +375,7 @@ def teacher(st):
     X=np.stack([np.frombuffer(r["feat"],dtype="<f4") for r in rows])
     folds=np.array([r["fold"] for r in rows])
     y=np.array([decision(r,False) for r in rows])
-    audit=np.array([r["audit"] for r in rows],bool)
+    audit=np.array([r["audit"] and r["kind"] in POS for r in rows],bool)
     human=np.array([r["human"] is not None for r in rows],bool)
     score=np.full(len(rows),np.nan)
     rnd=int(st.get("round",0))+1
@@ -372,7 +402,8 @@ def teacher(st):
     # randomly selected human decisions in the SAME eligible stratum.
     # Review UI displays signals, so these are human trace judgments, not
     # synchronized physical truth. No claim of absolute physical precision.
-    for cls in (0,1):
+    gate["0"]={"enabled":False,"policy":"negative folders locked at 0; positive-file negatives require review"}
+    for cls in (1,):
         pool=np.array([eligible(r,cls) for r in rows]) & (score>=.98 if cls else score<=.02)
         verified=pool&audit&human&np.array([not bool(r["evidence"]) for r in rows])&(y>=0)
         n=int(verified.sum());ok=int((y[verified]==cls).sum())
@@ -405,26 +436,32 @@ def stats(st):
             COALESCE(SUM(e.seed=0),0) seed_negative
             FROM event e JOIN rec r ON r.sha=e.sha
             LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL
-            WHERE r.quality='checked' AND r.fold IN(1,2,3)""").fetchone()
+            WHERE r.quality='checked' AND r.fold IN(1,2,3) AND r.kind IN ('TAP','SWIPE')""").fetchone()
         counts=dict(row)
+        locked=c.execute("""SELECT COUNT(*) AS events, COUNT(DISTINCT r.sha) AS files
+            FROM event e JOIN rec r ON r.sha=e.sha
+            WHERE r.quality='checked' AND r.fold IN(1,2,3)
+            AND r.kind IN ('FINGER','WRIST','ARM','BAND','NOTHING')""").fetchone()
+        counts["locked_negative_events"]=locked["events"]
+        counts["locked_negative_files"]=locked["files"]
         files=[dict(r) for r in c.execute("SELECT fold,quality,COUNT(*) files FROM rec GROUP BY fold,quality")]
     return dict(counts,files=files,round=st.get("round",0),gate=st.get("gate",{}),
                 scan_complete=st.get("scan_complete",False),
                 review_revision=st.get("review_revision",0),teacher_revision=st.get("teacher_revision",0))
 
 def next_event(st,mode="smart"):
-    base=LIGHT+" AND r.fold IN(1,2,3) AND h.seq IS NULL"
+    base=LIGHT+" AND r.fold IN(1,2,3) AND r.kind IN ('TAP','SWIPE') AND h.seq IS NULL"
     with st.connect() as c:
-        reviewed=c.execute("SELECT COUNT(*) FROM review WHERE undone IS NULL").fetchone()[0]
+        reviewed=c.execute("""SELECT COUNT(*) FROM review h JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha WHERE h.undone IS NULL AND r.kind IN ('TAP','SWIPE')""").fetchone()[0]
         if mode=="audit" or (mode=="smart" and reviewed%7==6):
             r=c.execute(base+" AND e.audit=1 ORDER BY e.id LIMIT 1").fetchone()
             if r is not None or mode=="audit":return r
         q=base+" AND e.audit=0"
         if mode=="unknown":q+=" AND COALESCE(NULLIF(e.seed,-1),e.auto)=-1"
-        if mode=="hard":q+=" AND (r.kind IN ('FINGER','WRIST','ARM','BAND','NOTHING') OR e.beat='off')"
+        if mode=="hard":q+=" AND (e.beat='off' OR e.role IN ('release','inpress'))"
         return c.execute(q+""" ORDER BY (
           5*((e.seed=0 AND COALESCE(e.score,.5)>=.5) OR (e.seed=1 AND COALESCE(e.score,.5)<.5))
-          +2*(r.kind IN ('FINGER','WRIST','ARM','BAND','NOTHING') OR e.beat='off')
+          +2*(e.beat='off' OR e.role IN ('release','inpress'))
           +2*(e.role IN ('weak','second','recovered','missing_contact'))
           +3*(COALESCE(NULLIF(e.seed,-1),e.auto)=-1)
           +1-ABS(COALESCE(e.score,.5)-.5)*2
@@ -451,6 +488,8 @@ def answer(st,ident,label,evidence,shift,request):
     if label not in (-1,0,1):raise ValueError("invalid label")
     with st.connect() as c:
         c.execute("BEGIN IMMEDIATE")
+        kind=c.execute("SELECT r.kind FROM event e JOIN rec r ON r.sha=e.sha WHERE e.id=?",(ident,)).fetchone()
+        if kind is None or kind["kind"] not in POS:raise ValueError("Only TAP/SWIPE events can be reviewed; negative folders are immutable")
         old=c.execute("SELECT * FROM review WHERE request=?",(request,)).fetchone()
         if old:
             if old["event_id"]!=ident or old["decision"]!=label or old["undone"] is not None:raise ValueError("request already used")
@@ -461,18 +500,12 @@ def answer(st,ident,label,evidence,shift,request):
         at=float(r["at"]+shift) if shift is not None else None
         c.execute("INSERT INTO review(event_id,decision,evidence,at,created,request) VALUES(?,?,?,?,?,?)",
                   (ident,label,int(evidence),at,time.time(),request))
-        # Trusted negative instructions conflict with a trace judgment.
-        # Preserve human decision but quarantine the recording, never silently
-        # add a positive to a trusted-negative training file.
         bump(c)
-        if label==1 and r["kind"] in NEG:
-            c.execute("UPDATE rec SET quality='conflict' WHERE sha=?",(r["sha"],))
 
 def undo(st):
     with st.connect() as c:
-        r=c.execute("SELECT h.seq,h.event_id,e.sha FROM review h JOIN event e ON e.id=h.event_id WHERE h.undone IS NULL ORDER BY h.seq DESC LIMIT 1").fetchone()
+        r=c.execute("SELECT h.seq,h.event_id,e.sha FROM review h JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha WHERE h.undone IS NULL AND r.kind IN ('TAP','SWIPE') ORDER BY h.seq DESC LIMIT 1").fetchone()
         if r:
             c.execute("UPDATE review SET undone=? WHERE seq=?",(time.time(),r["seq"]))
-            c.execute("UPDATE rec SET quality='checked' WHERE sha=? AND quality='conflict'",(r["sha"],))
             bump(c)
         return r["event_id"] if r else None

@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse,FileResponse
 from pydantic import BaseModel,Field
 import uvicorn
 
-from .engine import State,ROOT,stats,next_event,clip,answer,undo
+from .engine import State,ROOT,stats,next_event,clip,answer,undo,TRUTH_POLICY
 from .jobs import Jobs
 
 WEB=Path(__file__).resolve().parent/"index.html"
@@ -37,10 +37,17 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     jobs=Jobs(st)
     mutex=threading.RLock()
 
+    def ensure_policy():
+        if not autostart or jobs.busy() or st.get("final_used"):return
+        if st.get("truth_policy")!=TRUTH_POLICY:
+            jobs.start("teacher" if st.get("scan_complete") and st.get("round") else "initialize")
+
     @asynccontextmanager
     async def lifespan(app):
-        if autostart and not jobs.busy() and (not st.get("scan_complete") or not st.get("round")):
-            jobs.start("initialize")
+        if autostart and not jobs.busy():
+            if not st.get("scan_complete") or not st.get("round"):
+                if not st.get("final_used"):jobs.start("initialize")
+            else:ensure_policy()
         yield
 
     app=FastAPI(title="Tap event workstation",lifespan=lifespan,
@@ -53,6 +60,9 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     protected=[Depends(auth)]
     def writable():
         if jobs.busy():raise HTTPException(409,"A job is running; reviews are temporarily locked")
+        if autostart and st.get("truth_policy")!=TRUTH_POLICY and not st.get("final_used"):
+            ensure_policy()
+            raise HTTPException(409,"Refreshing fixed-negative policy and teacher")
         if st.get("final_used"):raise HTTPException(409,"Final evaluation frozen; no further tuning in this state")
     def start(action,settings=None):
         try:return jobs.start(action,settings)
@@ -76,6 +86,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
 
     @app.get("/api/status",dependencies=protected)
     def status():
+        with mutex:ensure_policy()
         return dict(job=jobs.status(),stats=stats(st),latest=st.get("latest_student"),
                     frozen=bool(st.get("final_used")))
 
