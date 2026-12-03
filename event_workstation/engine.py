@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS audit_prediction(
 CREATE TABLE IF NOT EXISTS review_prediction(
  seq INTEGER PRIMARY KEY REFERENCES review(seq), round INTEGER NOT NULL, score REAL NOT NULL,
  prior INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS review_selection(
+ seq INTEGER PRIMARY KEY REFERENCES review(seq), kind TEXT NOT NULL);
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 
@@ -453,8 +455,23 @@ def learning_history(st,limit=10):
             WHERE p.round IN ({marks}) AND h.undone IS NULL AND h.decision IN (0,1)
             AND r.quality='checked' AND r.kind IN ('TAP','SWIPE') AND r.fold IN (1,2,3)
             GROUP BY p.round ORDER BY p.round""",ids))
+        discovery=list(c.execute(f"""SELECT p.round,COUNT(*) n,
+            SUM(h.decision=1) tap,SUM(h.decision=0) not_tap,SUM(h.decision=-1) unsure
+            FROM review_prediction p JOIN review_selection q ON q.seq=p.seq
+            JOIN review h ON h.seq=p.seq JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha
+            WHERE p.round IN ({marks}) AND q.kind='discovery' AND h.undone IS NULL
+            AND r.quality='checked' AND r.kind IN ('TAP','SWIPE') AND r.fold IN (1,2,3)
+            GROUP BY p.round ORDER BY p.round""",ids))
+        recent=list(c.execute("""SELECT h.decision FROM review_selection q
+            JOIN review h ON h.seq=q.seq JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha
+            WHERE q.kind='discovery' AND h.undone IS NULL AND r.quality='checked'
+            AND r.kind IN ('TAP','SWIPE') AND r.fold IN (1,2,3)
+            ORDER BY h.seq DESC LIMIT 10"""))
+        recent_counts={"n":len(recent),"tap":sum(r["decision"]==1 for r in recent),
+            "not_tap":sum(r["decision"]==0 for r in recent),"unsure":sum(r["decision"]==-1 for r in recent)}
     return {"rounds":history,"cohort":{"n":n,"tap":pos,"not_tap":neg},
-            "reviewed_predictions":[dict(r) for r in interaction]}
+            "reviewed_predictions":[dict(r) for r in interaction],
+            "discovery":[dict(r) for r in discovery],"recent_discovery":recent_counts}
 
 def teacher(st):
     import lightgbm as lgb
@@ -540,14 +557,29 @@ def stats(st):
                 scan_complete=st.get("scan_complete",False),
                 review_revision=st.get("review_revision",0),teacher_revision=st.get("teacher_revision",0))
 
-def next_event(st,mode="smart"):
+def next_event(st,mode="smart",with_reason=False):
+    def result(row,reason):
+        return (row,reason) if with_reason else row
     base=LIGHT+" AND r.fold IN(1,2,3) AND r.kind IN ('TAP','SWIPE') AND h.seq IS NULL"
     with st.connect() as c:
         reviewed=c.execute("""SELECT COUNT(*) FROM review h JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha WHERE h.undone IS NULL AND r.kind IN ('TAP','SWIPE')""").fetchone()[0]
-        if mode=="audit" or (mode=="smart" and reviewed%7==6):
+        slot=reviewed%10
+        if mode=="audit" or (mode=="smart" and slot==9):
             r=c.execute(base+" AND e.audit=1 ORDER BY e.id LIMIT 1").fetchone()
-            if r is not None or mode=="audit":return r
+            if r is not None or mode=="audit":return result(r,"audit")
         q=base+" AND e.audit=0"
+        if mode=="smart" and slot<8:
+            # Focus on new likely taps, not already accepted seeds or promotions.
+            # Low score is triage only, never an automatic negative label.
+            recent_files=list(dict.fromkeys(r[0] for r in c.execute("""SELECT e.sha
+                FROM review h JOIN event e ON e.id=h.event_id
+                WHERE h.undone IS NULL ORDER BY h.seq DESC LIMIT 3""")))
+            penalty=("-0.08*(e.sha IN ("+",".join("?" for _ in recent_files)+"))") if recent_files else ""
+            row=c.execute(q+""" AND e.seed=-1 AND e.auto=-1 AND e.score>=.5
+                ORDER BY (e.score+0.025*(e.role IN ('weak','second','recovered','missing_contact'))
+                """+penalty+""") DESC,e.id DESC LIMIT 1""",recent_files).fetchone()
+            if row is not None:return result(row,"discovery")
+            # No likely tap remains: fall back to a challenge.
         if mode=="unknown":q+=" AND COALESCE(NULLIF(e.seed,-1),e.auto)=-1"
         if mode=="hard":q+=" AND (e.beat='off' OR e.role IN ('release','inpress'))"
         # In smart mode, spend human attention on genuine model uncertainty
@@ -559,13 +591,14 @@ def next_event(st,mode="smart"):
             ORDER BY h.seq DESC LIMIT 3""")]
         recent=list(dict.fromkeys(recent))
         diversity=("-2*(e.sha IN ("+",".join("?" for _ in recent)+"))") if recent and mode=="smart" else ""
-        return c.execute(q+""" ORDER BY (
+        row=c.execute(q+""" ORDER BY (
           7*((e.seed=0 AND COALESCE(e.score,.5)>=.5) OR (e.seed=1 AND COALESCE(e.score,.5)<.5))
           +2*(e.beat='off' OR e.role IN ('release','inpress'))
           +2*(e.role IN ('weak','second','recovered','missing_contact'))
           +4*(COALESCE(NULLIF(e.seed,-1),e.auto)=-1)
           +6*(1-ABS(COALESCE(e.score,.5)-.5)*2)
           """+diversity+""") DESC,e.id DESC LIMIT 1""",recent if diversity else []).fetchone()
+        return result(row,"challenge" if mode=="smart" else "other")
 
 def event_annotation(r,origin=0.):
     """Effective event decision and provenance, not a final row-level target."""
@@ -636,7 +669,7 @@ def clip(st,r):
             "auto":r["auto"],"audit":bool(r["audit"]),"anchor":bool(r["anchor"]),
             "bounds":[r["a"]-a,r["b"]-a] if r["a"] is not None else None}
 
-def answer(st,ident,label,evidence,shift,request):
+def answer(st,ident,label,evidence,shift,request,queue_reason='other'):
     if label not in (-1,0,1):raise ValueError("invalid label")
     with st.connect() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -652,6 +685,11 @@ def answer(st,ident,label,evidence,shift,request):
         at=float(r["at"]+shift) if shift is not None else None
         cur=c.execute("INSERT INTO review(event_id,decision,evidence,at,created,request) VALUES(?,?,?,?,?,?)",
                   (ident,label,int(evidence),at,time.time(),request))
+        reason=queue_reason if queue_reason in ("discovery","challenge","audit","inspection","other") else "other"
+        if reason=="discovery" and (r["audit"] or decision(r)!=-1 or r["score"] is None or r["score"]<.5):
+            reason="other"
+        if reason=="audit" and not r["audit"]:reason="other"
+        c.execute("INSERT INTO review_selection VALUES(?,?)",(cur.lastrowid,reason))
         rnd=c.execute("SELECT v FROM meta WHERE k='round'").fetchone()
         if rnd and r["score"] is not None:
             c.execute("INSERT INTO review_prediction VALUES(?,?,?,?)",

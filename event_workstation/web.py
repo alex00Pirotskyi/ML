@@ -27,10 +27,12 @@ class Review(BaseModel):
     evidence:bool=False
     shift:float|None=None
     request:str=Field(min_length=1,max_length=100)
+    queue_reason:Literal["discovery","challenge","audit","inspection","other"]="other"
 
 class Session(BaseModel):
     event_id:str|None=Field(default=None,pattern="^[0-9a-f]{64}$")
     inspection:bool=False
+    queue_reason:Literal["discovery","challenge","audit","inspection","other"]="other"
     mode:Literal["smart","unknown","hard","audit"]="smart"
     zoom:Literal[250,500,1000,3000]=500
     interval:Literal[0,10,25,50,100]=10
@@ -145,8 +147,8 @@ def create_app(st,token,autostart=True,*,no_auth=False):
 
     @app.get("/api/next",dependencies=protected)
     def get_next(mode:str=Query(default="smart",pattern="^(smart|unknown|hard|audit)$")):
-        r=next_event(st,mode)
-        return {"event":clip(st,r) if r is not None else None}
+        r,reason=next_event(st,mode,with_reason=True)
+        return {"event":dict(clip(st,r),queue_reason=reason) if r is not None else None}
 
     @app.get("/api/event/{ident}",dependencies=protected)
     def get_event(ident:str):
@@ -159,7 +161,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     def review(body:Review):
         with mutex:
             writable()
-            try:answer(st,body.event_id,body.decision,body.evidence,body.shift,body.request)
+            try:answer(st,body.event_id,body.decision,body.evidence,body.shift,body.request,body.queue_reason)
             except ValueError as e:raise HTTPException(409,str(e)) from e
         return {"saved":True}
 

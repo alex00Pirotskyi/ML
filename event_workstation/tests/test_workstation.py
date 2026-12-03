@@ -194,3 +194,28 @@ def test_learning_rounds_same_blind_cohort_and_preanswer(tmp_path):
     assert undo(st)==c
     assert undo(st)==b
     assert learning_history(st)["rounds"][-1]["audit"]["balanced"] is None
+
+
+def test_discovery_queue_and_honest_confirmation(tmp_path):
+    from event_workstation.engine import next_event,answer,learning_baseline,learning_history
+    st=State(tmp_path)
+    ids=["a"*64,"b"*64,"c"*64,"d"*64,"e"*64]
+    with st.connect() as db:
+        for ident,score,audit,seed in zip(ids,[.92,.05,.99,.8,.4],[0,0,0,1,0],[-1,-1,1,-1,-1]):
+            db.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(ident,"TAP.csv",1,"TAP","normal","checked",2000,""))
+            db.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (ident,ident,1500,"contact","jolt","",1,seed,audit,b"f",1490,1520,score))
+    st.set("round",1)
+    learning_baseline(st)
+    row,reason=next_event(st,"smart",with_reason=True)
+    assert row["id"]==ids[0] and reason=="discovery"
+    answer(st,row["id"],-1,True,None,"discover",reason)
+    h=learning_history(st)
+    assert h["recent_discovery"]=={"n":1,"tap":0,"not_tap":0,"unsure":1}
+    assert h["discovery"][0]["n"]==1 and h["discovery"][0]["tap"]==0
+    row,reason=next_event(st,"smart",with_reason=True)
+    assert reason=="challenge"
+    row,reason=next_event(st,"audit",with_reason=True)
+    assert row["id"]==ids[3] and reason=="audit"
+    with st.connect() as db:
+        assert tuple(db.execute("SELECT seed,auto FROM event WHERE id=?",(ids[1],)).fetchone())==(-1,-1)

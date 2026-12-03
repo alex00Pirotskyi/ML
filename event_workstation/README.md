@@ -173,3 +173,16 @@ is captured as a baseline on first access or next teacher fit. The smart
 queue prioritizes model uncertainty and seed conflict, with a soft penalty
 for the three most recently reviewed recordings to increase diversity.
 No score-only negative labels or final-fold reads are introduced.
+
+### Tap discovery workflow
+Smart mode attempts eight new likely-tap confirmations (unresolved,
+non-audit candidates with teacher score >=0.5), one challenge and one blind
+audit per ten active review decisions. Discovery prefers the highest scored
+unresolved hypotheses and lightly diversifies recordings. If none remain,
+fall back to challenge questions. Low scores only deprioritize a candidate;
+no negative label is inferred. Explicit audit/unknown/hard modes remain.
+The dashboard separately shows TAP confirmations among the last ten discovery
+questions and per-round confirmations, counting UNSURE in the denominator.
+Previously answered questions cannot be assigned a discovery category
+retrospectively. Confirmation rate measures reviewer effort, not recall or
+overall accuracy; blind audits and negative checks remain.
