@@ -1,0 +1,55 @@
+name: Tap labeling web
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish static site (enable Pages Actions first)
+        type: boolean
+        default: false
+  push:
+    branches: [main, labeling-tool-v1]
+    paths: ['labeling_tool/**', '.github/workflows/tap-labeling-pages.yml']
+  pull_request:
+    paths: ['labeling_tool/**', '.github/workflows/tap-labeling-pages.yml']
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: labeling_tool
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r labeling_tool/requirements.txt
+      - run: python -m pytest -q labeling_tool/tests
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: labeling_tool
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.8'
+          cache: true
+      - working-directory: labeling_tool/flutter_app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter build web --release --base-href /ML/ --pwa-strategy=none
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: labeling_tool/flutter_app/build/web
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    needs: [backend, web]
+    permissions:
+      pages: write
+      id-token: write
+    environment: github-pages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/deploy-pages@v4
