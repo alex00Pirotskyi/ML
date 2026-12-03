@@ -1,0 +1,452 @@
+"""Event identity, evidence and development-only recursive teacher.
+
+No production labels, source data or firmware files are modified.
+"""
+from __future__ import annotations
+import contextlib
+import gzip
+import hashlib
+import io
+import json
+import math
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import time
+
+import numpy as np
+import pandas as pd
+from scipy.signal import find_peaks
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "claude_labeling"))
+import tap_signal as TS
+import label_gestures as LG
+from fold_split import load_roadmap, FILE_PLAN
+
+VERSION = "event-v1.1"
+DEV = (1, 2, 3)
+VALID = 4
+FINAL = 0
+POS = {"TAP", "SWIPE"}
+NEG = {"FINGER", "WRIST", "ARM", "BAND", "NOTHING"}
+OFFSETS = np.arange(-240, 401, 40)
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS rec(
+ sha TEXT PRIMARY KEY,path TEXT NOT NULL,fold INTEGER NOT NULL,kind TEXT NOT NULL,
+ subtype TEXT NOT NULL,quality TEXT NOT NULL,duration REAL NOT NULL,detail TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS event(
+ id TEXT PRIMARY KEY,sha TEXT NOT NULL REFERENCES rec(sha),at REAL NOT NULL,
+ role TEXT NOT NULL,source TEXT NOT NULL,beat TEXT NOT NULL,anchor INTEGER NOT NULL,
+ seed INTEGER NOT NULL,audit INTEGER NOT NULL,feat BLOB NOT NULL,
+ a REAL,b REAL,score REAL,auto INTEGER NOT NULL DEFAULT -1);
+CREATE INDEX IF NOT EXISTS event_sha ON event(sha);
+CREATE INDEX IF NOT EXISTS event_queue ON event(audit,seed,score);
+CREATE TABLE IF NOT EXISTS review(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,event_id TEXT NOT NULL REFERENCES event(id),
+ decision INTEGER NOT NULL CHECK(decision IN(-1,0,1)),evidence INTEGER NOT NULL,
+ at REAL,created REAL NOT NULL,undone REAL,request TEXT NOT NULL UNIQUE);
+CREATE UNIQUE INDEX IF NOT EXISTS active_review ON review(event_id) WHERE undone IS NULL;
+"""
+def digest(b): return hashlib.sha256(b).hexdigest()
+
+def atomic_json(path, obj):
+    path = Path(path)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2, sort_keys=True, allow_nan=False))
+    tmp.replace(path)
+
+def raw(path):
+    return gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes()
+
+def read_df(path, sha=None):
+    data = raw(path)
+    if sha is not None and digest(data) != sha:
+        raise RuntimeError("Recording changed since scan: " + path.name)
+    df = pd.read_csv(io.BytesIO(data), low_memory=False)
+    return df, digest(data)
+
+def finite(df, names):
+    if not set(names) <= set(df.columns):
+        raise ValueError("missing fields: " + ", ".join(sorted(set(names)-set(df.columns))))
+    a = df[list(names)].to_numpy(np.float64)
+    if not np.isfinite(a).all():
+        raise ValueError("nonfinite input")
+    return a
+
+def subtype(folder,name):
+    s=name.lower().replace("_","")
+    if folder=="FINGER":
+        return "fist" if "fist" in s else "finger"
+    if folder=="WRIST" and "taponhand" in s: return "hand"
+    if folder=="TAP":
+        for a,b in (("double","double"),("240bpm","fast240"),("soft","soft"),("slowpinch","slowpinch")):
+            if a in s:return b
+        return "normal"
+    return folder.lower()
+
+class State:
+    def __init__(self,path):
+        self.path=Path(path).resolve()
+        self.path.mkdir(parents=True,exist_ok=True)
+        self.db=self.path/"events.sqlite3"
+        with self.connect() as c:
+            c.executescript(SCHEMA)
+            c.execute("INSERT OR IGNORE INTO meta VALUES('version',?)",(VERSION,))
+            if c.execute("SELECT v FROM meta WHERE k='version'").fetchone()[0]!=VERSION:
+                raise RuntimeError("Use a new state directory for this event schema")
+    @contextlib.contextmanager
+    def connect(self):
+        c=sqlite3.connect(self.db,timeout=60)
+        c.row_factory=sqlite3.Row
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("PRAGMA foreign_keys=ON")
+        try: yield c; c.commit()
+        except BaseException: c.rollback(); raise
+        finally: c.close()
+    def get(self,k,default=None):
+        with self.connect() as c:
+            r=c.execute("SELECT v FROM meta WHERE k=?",(k,)).fetchone()
+            return json.loads(r[0]) if r else default
+    def set(self,k,v):
+        with self.connect() as c:
+            c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)",(k,json.dumps(v,allow_nan=False)))
+
+def data_path(rel):
+    p=(ROOT/"DATA"/rel).resolve()
+    base=(ROOT/"DATA"/"DATA_TAP").resolve()
+    if not p.is_relative_to(base): raise ValueError("outside DATA_TAP")
+    return p
+
+def event_features(s,p,at):
+    # Teacher sees complete OFFLINE morphology, not pointer, folder, person,
+    # filename, metronome or timestamps. No pointer-conditioned baseline.
+    t=s["t"]
+    v=np.concatenate([p["exL"].reshape(len(t),18),p["exE"].reshape(len(t),15)/10,
+                      p["ex"],np.log1p(s["wl"])/5],axis=1)
+    grid=at+OFFSETS
+    result=np.stack([np.interp(grid,t,v[:,i]) for i in range(v.shape[1])],axis=1)
+    return result.astype("<f4").ravel()
+
+def contact_quality(df,model):
+    fields=TS.WL_COLS+[f"p_core->wl_{k}[CH{c}]" for k in ("head","tail") for c in (1,2,3)]
+    fields+=TS.EMG_COLS+[f"p_core->emg_psd_mean[CH{c}][{z}]" for c in (1,2,3) for z in range(5)]
+    finite(df,fields)
+    F,g,_=LG.channel_features(df)
+    lab,score=LG.channel_labels(F,model,None)
+    if not np.isfinite(score).all(): raise ValueError("contact model nonfinite")
+    if np.any((lab==2).sum(axis=1)>=2): return "disconnected"
+    return "checked"
+
+def tight_bounds(t,p,k,axis):
+    # Use the measured half-power region, not an arbitrary four-row
+    # extension. A narrow or poorly sampled event can be untrainable.
+    h=float(p["ex"][k,axis])
+    v=p["ex"][:,axis]
+    if h<0.2:return None,None
+    a=b=k
+    while a>0 and t[a-1]>=t[k]-10 and v[a-1]>=h-.3:a-=1
+    while b+1<len(t) and t[b+1]<=t[k]+40 and v[b+1]>=h-.3:b+=1
+    return float(t[a]),float(t[b])
+
+def proposals(df,sha,folder,name):
+    finite(df,["Timestamp"]+TS.ACC_COLS+TS.EMG_COLS+TS.WL_COLS)
+    s=TS.signals(df)
+    t=s["t"]
+    if len(t)<20 or np.any(np.diff(t)<0) or t[-1]<=0:
+        raise ValueError("bad timestamps or short recording")
+    # Existing repaired-pointer roles, but NOT legacy pretrained TAP teacher:
+    # that teacher's other folds may include our reserved fold 0 or fold 4.
+    _,J,q=TS.label(s,folder,name,opts="legacy")
+    p=TS.prepare(s)
+    ev=[]
+    for r in J.to_dict("records"):
+        k=int(r["k"]);at=float(r["t"]);axis=int(r["axis"])
+        role=str(r["role"]);beat=str(r.get("beat",""))
+        a,b=tight_bounds(t,p,k,axis)
+        seed=-1
+        if folder in NEG:seed=0
+        elif folder in POS:
+            # Ultra-tight initial seed. Pointer-aligned contact, a stricter
+            # morphology gate, at least one active EMG channel, good file
+            # agreement. This is silver evidence, never human gold.
+            if (role=="contact" and bool(r.get("strict",False)) and
+                max(float(r.get("m"+str(i),0)) for i in (1,2,3))>=2
+                and q.get("agreement",0)>=.6 and not q.get("starts_down",False)
+                and a is not None and b-a>=1000/225*3):
+                seed=1
+            # Keep hard negatives in positive files: only reliable rhythm
+            # off-beat proxy, not all unpressed impacts. Audit separately.
+            if beat=="off" and q.get("steady",False):seed=0
+        ev.append(dict(at=at,role=role,beat=beat,anchor=int(a is not None),
+                       seed=seed,source="jolt",a=a,b=b))
+    # Additional independent low-amplitude ACC and EMG candidates.
+    # No identity is assumed from either. Distinct events are not merged
+    # transitively; preserve existing repaired jolt anchors.
+    grid=np.arange(0,t[-1]+.01,5.)
+    if len(grid)>3:
+        for signal,src,height,prom in ((p["ex"].max(1),"weak_acc",.20,.12),
+              (p["exE"].mean(2).max(1),"emg",1.5,1.0)):
+            z=np.interp(grid,t,signal)
+            ix,_=find_peaks(z,height=height,prominence=prom,distance=8)
+            for i in ix:
+                at=float(grid[i])
+                if any(abs(e["at"]-at)<=25 for e in ev):continue
+                k=int(np.argmin(abs(t-at)));axis=int(np.argmax(p["ex"][k]))
+                a,b=tight_bounds(t,p,k,axis) if src=="weak_acc" else (None,None)
+                ev.append(dict(at=at,role="other",beat="",anchor=int(a is not None),
+                    seed=0 if folder in NEG else -1,source=src,a=a,b=b))
+    down,up,_=TS.presses(t,s["ptr"])
+    delay=float(q.get("delay",20))
+    if not math.isfinite(delay):delay=20
+    if folder in POS:
+        for d in down:
+            at=float(np.clip(d+delay,0,t[-1]))
+            if not any(abs(e["at"]-at)<=90 for e in ev):
+                ev.append(dict(at=at,role="missing_contact",beat="",anchor=0,
+                               seed=-1,source="pointer",a=None,b=None))
+        lag=q.get("beat_lag",float("nan"));spread=q.get("beat_spread",float("nan"))
+        if np.isfinite(lag) and np.isfinite(spread) and spread<=150:
+            for beat in TS.beats(t,s["met"]):
+                at=float(beat+lag)
+                if 0<at<t[-1] and not any(abs(e["at"]-at)<=90 for e in ev):
+                    ev.append(dict(at=at,role="missing_contact",beat="on_empty",anchor=0,
+                                   seed=-1,source="beat",a=None,b=None))
+    out=[]
+    for e in sorted(ev,key=lambda x:x["at"]):
+        at=e["at"]
+        ident=digest(f"{VERSION}:{sha}:{at:.6f}:{e['source']}".encode())
+        # Stratified random audit selection is independent of review results.
+        audit=int(int(ident[:8],16)%100<15)
+        out.append((ident,sha,at,e["role"],e["source"],e["beat"],e["anchor"],
+                    e["seed"],audit,event_features(s,p,at).tobytes(),e["a"],e["b"]))
+    return out,float(t[-1]),str(q.get("tier","unknown"))
+
+def scan(st):
+    roadmap=ROOT/"DATA"/"fold_roadmap_files.json"
+    fingerprint=digest(roadmap.read_bytes())
+    old=st.get("roadmap")
+    if old is not None and old!=fingerprint:
+        raise RuntimeError("File roadmap changed; create new state or migrate explicitly")
+    st.set("roadmap",fingerprint)
+    client=load_roadmap(roadmap,ROOT/"DATA")
+    if client.plan!=FILE_PLAN or client.n_folds!=5:raise RuntimeError("need five gesture-aware file folds")
+    client.get_split(FINAL,"DATA_TAP");client.get_split(VALID,"DATA_TAP")
+    records=client.get_records("DATA_TAP")
+    seen={}
+    counts={"files":0,"added":0,"disconnected":0,"errors":0,"final_reserved":0}
+    # Check content for all records including final; do not read final signals.
+    # Freeze actual decompressed content before creating any review candidates.
+    manifest=[]
+    for r in records:
+        if r.category not in POS|NEG:continue
+        path=r.path.resolve()
+        if not path.is_file():raise RuntimeError("Missing roadmap recording: "+str(path))
+        rel=str(path.relative_to(ROOT/"DATA"))
+        sha=digest(raw(path))
+        info=client.get_file_info(path,"DATA_TAP")
+        if info.organized_content_sha256 and sha!=info.organized_content_sha256:
+            raise RuntimeError("Roadmap content hash mismatch: "+path.name)
+        if sha in seen:
+            if seen[sha]!=(r.fold_id,r.category):raise RuntimeError("Duplicate crosses folds or category")
+            continue
+        seen[sha]=(r.fold_id,r.category)
+        manifest.append((sha,rel,r.fold_id,r.category))
+    mf=digest(json.dumps(sorted(manifest)).encode())
+    if st.get("manifest") not in (None,mf):raise RuntimeError("Recording inventory changed; use a new state")
+    st.set("manifest",mf)
+    contact=LG.contact_models()
+    for sha,rel,fold,kind in manifest:
+        counts["files"]+=1
+        path=data_path(rel)
+        with st.connect() as c:
+            row=c.execute("SELECT quality FROM rec WHERE sha=?",(sha,)).fetchone()
+        if row is not None and row["quality"]!="error":continue
+        if fold==FINAL:
+            with st.connect() as c:
+                c.execute("INSERT OR IGNORE INTO rec VALUES(?,?,?,?,?,?,?,?)",
+                          (sha,rel,fold,kind,subtype(kind,path.name),"reserved",0,"final holdout"))
+            counts["final_reserved"]+=1
+            continue
+        try:
+            df,_=read_df(path,sha)
+            quality=contact_quality(df,contact)
+            if quality=="checked":
+                ev,dur,detail=proposals(df,sha,kind,path.name)
+            else:
+                ev=[];dur=0;detail="at least two confidently OFF channels"
+                counts["disconnected"]+=1
+            with st.connect() as c:
+                c.execute("DELETE FROM event WHERE sha=?",(sha,))
+                c.execute("INSERT OR REPLACE INTO rec VALUES(?,?,?,?,?,?,?,?)",
+                           (sha,rel,fold,kind,subtype(kind,path.name),quality,dur,detail))
+                c.executemany("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",ev)
+            counts["added"]+=len(ev)
+        except Exception as exc:
+            counts["errors"]+=1
+            with st.connect() as c:
+                c.execute("INSERT OR REPLACE INTO rec VALUES(?,?,?,?,?,?,?,?)",
+                          (sha,rel,fold,kind,subtype(kind,path.name),"error",0,str(exc)[:500]))
+            print("QUARANTINED",path.name,str(exc),flush=True)
+        if counts["files"]%50==0:print("SCAN",counts,flush=True)
+    with st.connect() as c:
+        stats=[dict(r) for r in c.execute("SELECT fold,quality,COUNT(*) AS files FROM rec GROUP BY fold,quality")]
+        n=c.execute("SELECT COUNT(*) FROM event e JOIN rec r ON r.sha=e.sha WHERE r.fold IN(1,2,3) AND r.quality='checked'").fetchone()[0]
+    if not n:raise RuntimeError("No eligible development candidates")
+    st.set("scan_complete",True)
+    print("SCAN COMPLETE",counts,stats,flush=True)
+
+SELECT = """SELECT e.*,r.fold,r.kind,r.subtype,r.path,r.quality,r.detail,
+                  h.decision AS human,h.seq AS review_seq,h.evidence AS evidence,h.at AS human_at
+             FROM event e JOIN rec r ON r.sha=e.sha
+             LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL
+             WHERE r.quality='checked'"""
+
+def decision(r, allow_auto=True):
+    if r["human"] is not None:return int(r["human"])
+    if r["seed"]!=-1:return int(r["seed"])
+    return int(r["auto"]) if allow_auto else -1
+
+def wilson_lower(ok,n):
+    if not n:return 0.
+    z=1.96;p=ok/n
+    return (p+z*z/(2*n)-z*math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n)
+
+def eligible(r,cls):
+    if cls==1:
+        return r["kind"] in POS and r["anchor"] and (r["role"] in ("contact","weak","second","recovered") or r["beat"]=="on_empty")
+    return r["kind"] in NEG or (r["beat"]=="off" and r["role"]=="other")
+
+def teacher(st):
+    import lightgbm as lgb
+    from joblib import dump
+    with st.connect() as c: rows=list(c.execute(SELECT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
+    if not rows:raise RuntimeError("Scan first")
+    X=np.stack([np.frombuffer(r["feat"],dtype="<f4") for r in rows])
+    folds=np.array([r["fold"] for r in rows])
+    y=np.array([decision(r,False) for r in rows])
+    audit=np.array([r["audit"] for r in rows],bool)
+    human=np.array([r["human"] is not None for r in rows],bool)
+    score=np.full(len(rows),np.nan)
+    rnd=int(st.get("round",0))+1
+    folder=st.path/"teacher"/f"round-{rnd:03d}"
+    folder.mkdir(parents=True,exist_ok=True)
+    threads=max(1,int(len(os.sched_getaffinity(0))*.8)) if hasattr(os,"sched_getaffinity") else max(1,int((os.cpu_count() or 1)*.8))
+    for fold in DEV:
+        tr=(folds!=fold)&~audit&(y>=0)
+        va=folds==fold
+        if len(set(y[tr]))!=2 or not va.any():raise RuntimeError("Both classes required in every teacher split")
+        # Do not feed previous teacher predictions back into teacher fitting:
+        # that would leak the target fold recursively through other folds.
+        w=np.where(human[tr],2.,1.)
+        p=lgb.LGBMClassifier(n_estimators=200,num_leaves=31,max_depth=6,
+                  learning_rate=.05,min_child_samples=30,n_jobs=threads,verbosity=-1,random_state=20261203)
+        p.fit(X[tr],y[tr],sample_weight=w)
+        score[va]=p.predict_proba(X[va])[:,1]
+        dump(p,folder/f"fold-{fold}.joblib")
+        print("TEACHER",rnd,"fold",fold,"train",int(tr.sum()),"scored",int(va.sum()),flush=True)
+    if not np.isfinite(score).all():raise RuntimeError("Incomplete OOF predictions")
+    gate={}
+    auto=np.full(len(rows),-1)
+    # Audits never train any teacher; calibrate only blind, independent
+    # randomly selected human decisions in the SAME eligible stratum.
+    # Review UI displays signals, so these are human trace judgments, not
+    # synchronized physical truth. No claim of absolute physical precision.
+    for cls in (0,1):
+        pool=np.array([eligible(r,cls) for r in rows]) & (score>=.98 if cls else score<=.02)
+        verified=pool&audit&human&np.array([not bool(r["evidence"]) for r in rows])&(y>=0)
+        n=int(verified.sum());ok=int((y[verified]==cls).sum())
+        lower=wilson_lower(ok,n)
+        enable=n>=75 and lower>=.95
+        gate[str(cls)]={"blind_audits":n,"agree":ok,"wilson_lower":lower,"enabled":enable}
+        if enable:auto[pool&~human&~audit&(y==-1)]=cls
+    with st.connect() as c:
+        c.executemany("UPDATE event SET score=?,auto=? WHERE id=?",
+                      [(float(s),int(a),r["id"]) for s,a,r in zip(score,auto,rows)])
+        c.execute("INSERT OR REPLACE INTO meta VALUES('round',?)",(json.dumps(rnd),))
+        c.execute("INSERT OR REPLACE INTO meta VALUES('gate',?)",(json.dumps(gate),))
+    atomic_json(folder/"report.json",{"round":rnd,"gate":gate,"scored":len(rows),
+                  "promoted":int((auto>=0).sum()),"training":"seed + reviewed non-audit only"})
+    print("TEACHER COMPLETE",gate,"promoted",int((auto>=0).sum()),flush=True)
+
+def stats(st):
+    with st.connect() as c:
+        rows=list(c.execute(SELECT+" AND r.fold IN(1,2,3)"))
+        files=[dict(r) for r in c.execute("SELECT fold,quality,COUNT(*) files FROM rec GROUP BY fold,quality")]
+    counts={"total":len(rows),"reviewed":sum(r["human"] is not None for r in rows),
+            "tap":0,"not_tap":0,"unknown":0,"auto":0,"audit_remaining":0,
+            "seed_tap":sum(r["seed"]==1 for r in rows),"seed_negative":sum(r["seed"]==0 for r in rows)}
+    for r in rows:
+        v=decision(r);counts[{1:"tap",0:"not_tap",-1:"unknown"}[v]]+=1
+        counts["auto"]+=int(r["auto"]>=0)
+        counts["audit_remaining"]+=int(r["audit"] and r["human"] is None)
+    return dict(counts,files=files,round=st.get("round",0),gate=st.get("gate",{}),
+                scan_complete=st.get("scan_complete",False))
+
+def next_event(st,mode="smart"):
+    with st.connect() as c:
+        rows=list(c.execute(SELECT+" AND r.fold IN(1,2,3) AND h.seq IS NULL"))
+        reviewed=c.execute("SELECT COUNT(*) FROM review WHERE undone IS NULL").fetchone()[0]
+    if mode=="audit" or (mode=="smart" and reviewed%7==6):
+        cand=[r for r in rows if r["audit"]]
+        # Random fixed hash ordering, not score ordering, for audit.
+        if cand:return min(cand,key=lambda r:r["id"])
+        if mode=="audit":return None
+    cand=[r for r in rows if not r["audit"]]
+    if mode=="unknown":cand=[r for r in cand if decision(r)==-1]
+    if mode=="hard":cand=[r for r in cand if r["kind"] in NEG or r["beat"]=="off"]
+    if not cand:return None
+    def priority(r):
+        p=r["score"] if r["score"] is not None else .5
+        hard=r["kind"] in NEG or r["beat"]=="off"
+        conflict=(r["seed"]==0 and p>=.5) or (r["seed"]==1 and p<.5)
+        return (int(conflict)*5+int(hard)*2+int(r["role"] in ("weak","second","recovered","missing_contact"))*2
+                +int(decision(r)==-1)*3+(1-abs(p-.5)*2),r["id"])
+    return max(cand,key=priority)
+
+def clip(st,r):
+    df,_=read_df(data_path(r["path"]),r["sha"])
+    s=TS.signals(df);p=TS.prepare(s)
+    t=s["t"];a=r["at"]
+    mask=np.flatnonzero((t>=a-3000)&(t<=a+3000))
+    # For detailed +/-1s view keep raw samples; decimate only outside.
+    ix=mask[((abs(t[mask]-a)<=1000)|(np.arange(len(mask))%4==0))]
+    if len(ix)>3500:ix=ix[::2]
+    return {"id":r["id"],"t":np.round(t[ix]-a,3).tolist(),
+            "acc":np.round(p["ex"][ix],4).T.tolist(),
+            "emg":np.round(p["exE"][ix].mean(2),4).T.tolist(),
+            "pointer":s["ptr"][ix].tolist(),"beat":s["met"][ix].tolist(),
+            "source":r["source"],"role":r["role"],"rhythm":r["beat"],
+            "kind":r["subtype"],"teacher":r["score"],"seed":r["seed"],
+            "auto":r["auto"],"audit":bool(r["audit"]),"anchor":bool(r["anchor"]),
+            "bounds":[r["a"]-a,r["b"]-a] if r["a"] is not None else None}
+
+def answer(st,ident,label,evidence,shift,request):
+    if label not in (-1,0,1):raise ValueError("invalid label")
+    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        old=c.execute("SELECT * FROM review WHERE request=?",(request,)).fetchone()
+        if old:
+            if old["event_id"]!=ident or old["decision"]!=label or old["undone"] is not None:raise ValueError("request already used")
+            return
+        r=c.execute(SELECT+" AND e.id=? AND r.fold IN(1,2,3)",(ident,)).fetchone()
+        if r is None or r["human"] is not None:raise ValueError("candidate already reviewed or reserved")
+        if shift is not None and (not math.isfinite(shift) or abs(shift)>100):raise ValueError("peak adjustment limited to +/-100 ms")
+        at=float(r["at"]+shift) if shift is not None else None
+        c.execute("INSERT INTO review(event_id,decision,evidence,at,created,request) VALUES(?,?,?,?,?,?)",
+                  (ident,label,int(evidence),at,time.time(),request))
+        # Trusted negative instructions conflict with a trace judgment.
+        # Preserve human decision but quarantine the recording, never silently
+        # add a positive to a trusted-negative training file.
+        if label==1 and r["kind"] in NEG:
+            c.execute("UPDATE rec SET quality='conflict' WHERE sha=?",(r["sha"],))
+
+def undo(st):
+    with st.connect() as c:
+        r=c.execute("SELECT h.seq,h.event_id,e.sha FROM review h JOIN event e ON e.id=h.event_id WHERE h.undone IS NULL ORDER BY h.seq DESC LIMIT 1").fetchone()
+        if r:
+            c.execute("UPDATE review SET undone=? WHERE seq=?",(time.time(),r["seq"]))
+            c.execute("UPDATE rec SET quality='checked' WHERE sha=? AND quality='conflict'",(r["sha"],))
+        return r["event_id"] if r else None
