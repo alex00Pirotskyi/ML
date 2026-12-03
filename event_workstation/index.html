@@ -17,6 +17,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <div class="filename" id="filename"></div>
 <div class="bar"><span class="small" id="recordTime"></span><button id="labels" class="right">Hide labels [L]</button><button id="backQueue" class="hidden">Back to smart queue</button></div>
 <div id="fileStatus" class="file-status"></div>
+<div class="bar" style="margin:8px 0"><button id="saveProgress">Save progress</button><span id="saveStatus" class="small">Answers are saved automatically</span></div>
 <div class="bar" style="margin:7px 0 12px"><label class="small" style="margin:0;display:flex;align-items:center;gap:8px">Teacher refresh <select id="teacherInterval" style="padding:5px 9px"><option value="10" selected>Every 10 reviews</option><option value="25">Every 25 reviews</option><option value="50">Every 50 reviews</option><option value="100">Every 100 reviews</option><option value="0">Manual only</option></select></label><span id="teacherCountdown" class="small"></span></div>
 <div id="labelLegend" class="legend">
 <span><i style="background:#69cdb8"></i>TAP</span><span><i style="background:#f08d89"></i>NOT TAP</span><span><i style="background:#7c838d"></i>Unresolved</span><span>● Human &nbsp; ◇ Seed &nbsp; △ Teacher &nbsp; · Unresolved</span>
@@ -40,15 +41,68 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 'use strict';
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
-let token='',event=null,revealed=false,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false;
+let token='',event=null,revealed=false,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false,loading=false,resumePending=null;
+let checkpointWrites=Promise.resolve(),checkpointSeq=0;
 const nonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
-async function api(path,body){const opt={headers:{Authorization:'Bearer '+token}};if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const res=await fetch('/api/'+path,opt);if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());return res.json()}
+async function api(path,body){const opt={headers:{Authorization:'Bearer '+token}};if(path==='session'&&body!==undefined)opt.keepalive=true;if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const res=await fetch('/api/'+path,opt);if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());return res.json()}
 function error(e){$('error').textContent=e?String(e.message||e):''}
+function sessionSnapshot(){
+ const pending=!event&&resumePending?.event_id?resumePending:null;
+ return {event_id:event?.id||pending?.event_id||null,inspection:event?inspection:!!pending?.inspection,
+  mode:$('mode').value,zoom:Number($('zoom').value),interval:Number($('teacherInterval').value),
+  show_labels:event?showLabels:!!pending?.show_labels,revealed:event?revealed:!!pending?.revealed,
+  seen:event?seen:!!pending?.seen,shift:event?shift:(pending?.shift??null)}
+}
+function savedMessage(s){
+ $('saveStatus').textContent=s?.saved_at?'Saved on server · '+new Date(s.saved_at*1000).toLocaleTimeString():'Answers are saved automatically';
+}
+function saveCheckpoint(){
+ if(!token)return Promise.resolve(false);
+ const snapshot=sessionSnapshot(),seq=++checkpointSeq;
+ $('saveStatus').textContent='Saving session…';
+ // Serialize writes so a slower earlier request cannot overwrite a later view.
+ const write=checkpointWrites.then(async()=>{
+  try{
+   const r=await api('session',snapshot);
+   if(seq===checkpointSeq)savedMessage(r.session);
+   return true
+  }catch(e){
+   if(seq===checkpointSeq)$('saveStatus').textContent='Session save failed · retry Save progress';
+   return false
+  }
+ });
+ checkpointWrites=write;return write
+}
+async function restoreSession(){
+ const r=await api('session'),s=r.session;
+ if(!s)return;
+ $('mode').value=s.mode;$('zoom').value=String(s.zoom);$('teacherInterval').value=String(s.interval);
+ resumePending=s.event_id?s:null;
+ savedMessage(s);updateTeacherSchedule()
+}
+async function restoreOrNext(){
+ if(loading||busy||jobBusy)return;
+ if(resumePending?.event_id){
+  const saved=resumePending;loading=true;control();
+  try{
+   const r=await api('event/'+encodeURIComponent(saved.event_id));
+   resumePending=null;
+   if(!r.event.annotation.reviewed||saved.inspection){
+    loadEvent(r.event,!!saved.inspection,saved);return
+   }
+  }catch(e){
+   if(!String(e.message).startsWith('HTTP 404')){error(e);return}
+   resumePending=null
+  }finally{loading=false;control()}
+ }
+ if(!frozen)await next()
+}
 function control(){
- const lock=busy||jobBusy||frozen;
+ const lock=busy||jobBusy||frozen||loading;
  for(const id of ['tap','notTap','unsure','resetPeak'])$(id).disabled=lock||!event||!!event.annotation?.reviewed;
  for(const id of ['evidence','labels'])$(id).disabled=!event;
- $('backQueue').disabled=busy||jobBusy||frozen;
+ $('backQueue').disabled=busy||jobBusy||frozen||loading;
+ $('saveProgress').disabled=!token||loading||busy;
  $('backQueue').classList.toggle('hidden',!inspection);
  $('undo').disabled=lock||!(stats.reviewed>0);$('teacher').disabled=lock||!stats.scan_complete;
  $('train').disabled=lock||!stats.round||!(stats.reviewed>0)||!$('confirm').checked;
@@ -75,28 +129,30 @@ async function status(){
   $('job').textContent=frozen?'Final holdout frozen':(r.job.action||'Server')+' · '+r.job.status;
   $('log').textContent=(r.job.error?r.job.error+'\n':'')+(r.job.log||'No log yet.');
   updateMetrics();control();
-  if(old&&!jobBusy){await next();await results()}
-  else if(!event&&!jobBusy&&stats.round&&!busy&&!frozen)await next();
   const interval=Number($('teacherInterval').value);
   // Do not retry a failed teacher job continuously. The user can retry manually.
   const failedTeacher=r.job.action==='teacher'&&['failed','interrupted'].includes(r.job.status);
   if(interval>0&&!failedTeacher&&!jobBusy&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.review_revision-stats.teacher_revision>=interval){
    autoStarting=true;try{await startJob('teacher')}finally{autoStarting=false}
+   return
   }
+  if(old&&!jobBusy){await restoreOrNext();await results()}
+  else if(!event&&!jobBusy&&stats.round&&!busy)await restoreOrNext();
  }catch(e){error(e)}finally{polling=false}
 }
-function loadEvent(e,inspect=false){
- event=e;inspection=inspect;revealed=false;showLabels=!!e&&!e.audit;
- // A hand-picked event may have been chosen using visible neighboring labels.
- // It must not count as an independent blind audit.
- seen=inspect||showLabels;shift=null;request=nonce();render();control()
+function loadEvent(e,inspect=false,saved=null){
+ event=e;inspection=inspect;revealed=!!saved?.revealed;showLabels=saved?!!saved.show_labels:!!e&&!e.audit;
+ // Restoring an exposed candidate must not turn it back into a blind audit.
+ seen=inspect||showLabels||revealed||!!saved?.seen;shift=saved?.shift??null;request=nonce();render();control();saveCheckpoint()
 }
 async function next(){
- if(busy||jobBusy||frozen)return;
+ if(busy||jobBusy||frozen||loading)return;
+ resumePending=null;loading=true;control();
  try{const r=await api('next?mode='+$('mode').value);loadEvent(r.event)}catch(e){error(e)}
+ finally{loading=false;control()}
 }
 async function inspect(id){
- if(busy||jobBusy||frozen||!id||id===event?.id)return;
+ if(busy||jobBusy||frozen||loading||!id||id===event?.id)return;
  busy=true;control();error(null);
  try{const r=await api('event/'+encodeURIComponent(id));loadEvent(r.event,true)}
  catch(e){error(e)}finally{busy=false;control()}
@@ -198,14 +254,19 @@ function draw(canvas,zoom,context){
  c.strokeStyle='#e2c081';c.lineWidth=1.6;c.beginPath();c.moveTo(x(shift??0),top);c.lineTo(x(shift??0),top+H);c.stroke()
 }
 async function save(decision){
- if(busy||jobBusy||frozen||!event||event.annotation.reviewed)return;busy=true;control();error(null);
- try{await api('review',{event_id:event.id,decision,evidence:seen,shift,request});event=null;render()}
+ if(busy||jobBusy||frozen||loading||!event||event.annotation.reviewed)return;busy=true;control();error(null);
+ try{await api('review',{event_id:event.id,decision,evidence:seen,shift,request});event=null;resumePending=null;render();saveCheckpoint()}
  catch(e){error(e)}
  finally{busy=false;control();await status();if(!event)await next()}
 }
 async function startJob(action,body={}){
- if(busy||jobBusy||frozen)return;busy=true;control();error(null);
- try{await api(action,body);jobBusy=true;event=null;render();$('log').classList.remove('hidden');await status()}catch(e){error(e)}
+ if(busy||jobBusy||frozen||loading)return;busy=true;control();error(null);
+ try{
+  const saved=sessionSnapshot();
+  await api(action,body);jobBusy=true;
+  resumePending=saved.event_id?saved:null;event=null;render();
+  saveCheckpoint();$('log').classList.remove('hidden');await status()
+ }catch(e){error(e)}
  finally{busy=false;control()}
 }
 async function results(){
@@ -216,14 +277,15 @@ async function results(){
 }
 async function login(){
  token=OPEN_ACCESS?'local-open':$('token').value.trim();$('loginError').textContent='';
- try{await api('status');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('token').value='';$('connection').textContent='Connected · private server';await status();await results()}
+ try{await api('status');await restoreSession();$('login').classList.add('hidden');$('app').classList.remove('hidden');$('token').value='';$('connection').textContent='Connected · private server';await status();await results()}
  catch(e){$('loginError').textContent=e.message;token=''}
 }
 $('connect').onclick=login;$('token').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
 $('tap').onclick=()=>save(1);$('notTap').onclick=()=>save(0);$('unsure').onclick=()=>save(-1);
-$('undo').onclick=async()=>{if(busy||jobBusy)return;busy=true;try{await api('undo',{});event=null}catch(e){error(e)}finally{busy=false;await status();await next()}};
-$('evidence').onclick=()=>{revealed=!revealed;seen=seen||revealed;render()};
-$('labels').onclick=()=>{showLabels=!showLabels;seen=seen||showLabels;render()};
+$('undo').onclick=async()=>{if(busy||jobBusy||loading||frozen)return;busy=true;control();try{await api('undo',{});event=null;resumePending=null;saveCheckpoint()}catch(e){error(e)}finally{busy=false;control();await status();if(!event)await next()}};
+$('evidence').onclick=()=>{revealed=!revealed;seen=seen||revealed;render();saveCheckpoint()};
+$('labels').onclick=()=>{showLabels=!showLabels;seen=seen||showLabels;render();saveCheckpoint()};
+$('saveProgress').onclick=()=>saveCheckpoint();
 $('recording').onclick=pickOverview;
 $('context').onclick=e=>{
  if(!event||!showLabels||busy||jobBusy||frozen)return;
@@ -232,12 +294,12 @@ $('context').onclick=e=>{
  if(a)inspect(a.id)
 };
 $('backQueue').onclick=()=>{event=null;next()};
-$('resetPeak').onclick=()=>{shift=null;render()};
-$('plot').addEventListener('click',e=>{if(!event||event.annotation.reviewed||busy||jobBusy||frozen)return;const r=e.currentTarget.getBoundingClientRect(),z=Number($('zoom').value);const at=(e.clientX-r.left-62)/(r.width-74)*2*z-z;if(Math.abs(at)<=100){shift=at;render()}});
-$('zoom').onchange=render;$('mode').onchange=next;$('confirm').onchange=control;
+$('resetPeak').onclick=()=>{shift=null;render();saveCheckpoint()};
+$('plot').addEventListener('click',e=>{if(!event||event.annotation.reviewed||busy||jobBusy||frozen)return;const r=e.currentTarget.getBoundingClientRect(),z=Number($('zoom').value);const at=(e.clientX-r.left-62)/(r.width-74)*2*z-z;if(Math.abs(at)<=100){shift=at;render();saveCheckpoint()}});
+$('zoom').onchange=()=>{render();saveCheckpoint()};$('mode').onchange=()=>{saveCheckpoint();next()};$('confirm').onchange=control;
 $('teacher').onclick=()=>startJob('teacher');$('retry').onclick=()=>startJob('initialize');
 try{const saved=localStorage.getItem('eventTeacherInterval');if(['0','10','25','50','100'].includes(saved))$('teacherInterval').value=saved}catch(e){}
-$('teacherInterval').onchange=()=>{try{localStorage.setItem('eventTeacherInterval',$('teacherInterval').value)}catch(e){}updateTeacherSchedule();status()};
+$('teacherInterval').onchange=()=>{try{localStorage.setItem('eventTeacherInterval',$('teacherInterval').value)}catch(e){}updateTeacherSchedule();saveCheckpoint();status()};
 updateTeacherSchedule();
 $('train').onclick=()=>{if(!$('confirm').checked)return;const body={confirm:true};for(const k of ['finger','fist','hand','other'])body[k]=Number($(k).value);startJob('train',body)};
 $('final').onclick=()=>{if(confirm('Open final fold 0 exactly once? This permanently freezes review and training in this state.'))startJob('final',{confirm:true})};

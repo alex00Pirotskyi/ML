@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import secrets
 import threading
+import time
+from typing import Literal
 
 from fastapi import FastAPI, Depends, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse,FileResponse
@@ -25,6 +27,17 @@ class Review(BaseModel):
     evidence:bool=False
     shift:float|None=None
     request:str=Field(min_length=1,max_length=100)
+
+class Session(BaseModel):
+    event_id:str|None=Field(default=None,pattern="^[0-9a-f]{64}$")
+    inspection:bool=False
+    mode:Literal["smart","unknown","hard","audit"]="smart"
+    zoom:Literal[250,500,1000,3000]=500
+    interval:Literal[0,10,25,50,100]=10
+    show_labels:bool=False
+    revealed:bool=False
+    seen:bool=False
+    shift:float|None=Field(default=None,ge=-100,le=100,allow_inf_nan=False)
 
 class Train(BaseModel):
     confirm:bool=False
@@ -89,6 +102,38 @@ def create_app(st,token,autostart=True,*,no_auth=False):
         with mutex:ensure_policy()
         return dict(job=jobs.status(),stats=stats(st),latest=st.get("latest_student"),
                     frozen=bool(st.get("final_used")))
+
+    def current_session():
+        saved=st.get("review_session")
+        if not saved:return None
+        if saved.get("event_id"):
+            row=inspect_event(st,saved["event_id"])
+            # A review may have committed just before the browser closed.
+            # Never present a completed queue candidate as unfinished.
+            if row is None or (row["human"] is not None and not saved.get("inspection")):
+                saved=dict(saved,event_id=None,inspection=False,shift=None,
+                           show_labels=False,revealed=False,seen=False)
+        return saved
+
+    @app.get("/api/session",dependencies=protected)
+    def get_session():
+        return {"session":current_session()}
+
+    @app.post("/api/session",dependencies=protected)
+    def save_session(body:Session):
+        # One shared operator checkpoint per state directory. This is UI
+        # metadata only; review answers remain independently transactional.
+        with mutex:
+            data=body.model_dump()
+            if data["event_id"]:
+                row=inspect_event(st,data["event_id"])
+                if row is None or (row["human"] is not None and not data["inspection"]):
+                    data.update(event_id=None,inspection=False,shift=None,
+                                show_labels=False,revealed=False,seen=False)
+            data["seen"]=bool(data["seen"] or data["show_labels"] or data["revealed"] or data["inspection"])
+            data["saved_at"]=time.time()
+            st.set("review_session",data)
+            return {"session":data}
 
     @app.get("/api/next",dependencies=protected)
     def get_next(mode:str=Query(default="smart",pattern="^(smart|unknown|hard|audit)$")):

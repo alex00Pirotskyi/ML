@@ -143,3 +143,15 @@ reviewed candidates are read-only. Back to smart queue resumes active learning.
 The detailed plot retains its original sampled data. Labels default to hidden
 for random audits, and manually selected candidates or revealing labels marks
 the review as evidence-exposed. Validation and final recordings stay inaccessible.
+
+### Save and resume
+Each review/undo commits to SQLite before the server acknowledges it. A shared
+operator session checkpoint in the same database stores the current candidate,
+inspection mode, peak adjustment, zoom, queue mode, label/evidence visibility,
+prior evidence exposure, and teacher refresh interval. It autosaves on view
+changes; Save progress forces a save and displays the server acknowledgement.
+On reconnect, the browser restores the last acknowledged checkpoint and skips a
+queue candidate already reviewed before shutdown. Session writes do not modify
+labels. Unfinished teacher/student jobs are not resumable mid-fit; a completed
+fit and all committed reviews remain on disk. Use the same --state directory
+and keep it backed up. Multiple browsers share a single operator checkpoint.

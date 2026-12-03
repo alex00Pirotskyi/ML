@@ -125,3 +125,36 @@ def test_recording_annotations_and_holdout(tmp_path):
     emg=np.zeros_like(t);emg[666]=9
     o=overview_series(t,acc,emg)
     assert max(o["acc"])==7 and max(o["emg"])==9 and len(o["t"])<=1600
+
+
+def test_session_survives_restart_and_committed_review(tmp_path):
+    from event_workstation.engine import answer
+    st=State(tmp_path)
+    ident="a"*64
+    with st.connect() as c:
+        c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(ident,"TAP.csv",1,"TAP","normal","checked",2000,""))
+        c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (ident,ident,1500,"contact","jolt","",1,-1,1,b"f",1490,1520))
+    view=dict(event_id=ident,mode="audit",zoom=1000,interval=25,show_labels=True,
+              revealed=False,seen=False,shift=12.5,inspection=False)
+    with TestClient(create_app(st,"",False,no_auth=True)) as c:
+        assert c.get("/api/session").json()["session"] is None
+        saved=c.post("/api/session",json=view).json()["session"]
+        assert saved["seen"] is True and saved["event_id"]==ident
+        assert saved["saved_at"]>0
+        assert c.post("/api/session",json=dict(view,zoom=123)).status_code==422
+    # New State and app instance: data comes from disk, not process memory.
+    st=State(tmp_path)
+    with TestClient(create_app(st,"",False,no_auth=True)) as c:
+        restored=c.get("/api/session").json()["session"]
+        assert restored==saved
+        assert c.post("/api/review",json=dict(event_id=ident,decision=1,evidence=True,
+            shift=12.5,request="persisted-answer")).status_code==200
+        assert c.get("/api/status").json()["stats"]["reviewed"]==1
+        # Simulate shutdown after review commit, before the UI can clear its cursor.
+        assert c.get("/api/session").json()["session"]["event_id"] is None
+        assert c.post("/api/session",json=view).json()["session"]["event_id"] is None
+        assert c.post("/api/session",json=dict(view,inspection=True)).json()["session"]["event_id"]==ident
+    with TestClient(create_app(State(tmp_path),"",False,no_auth=True)) as c:
+        assert c.get("/api/status").json()["stats"]["reviewed"]==1
+        assert c.get("/api/session").json()["session"]["inspection"] is True
