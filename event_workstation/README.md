@@ -127,3 +127,14 @@ off-beat negative seeds become unknown; previous automatic labels are cleared.
 Old student artifacts are retained but require retraining under the new policy.
 If an older worker is active, migration is scheduled by the status request once
 it releases its job lock. No rescan is needed for a completed inventory.
+
+### Recording overview and label inspection
+The review screen shows the original filename, category, event timestamp, file
+length, and per-recording counts. The full-record overview uses peak-preserving
+ACC/EMG decimation. All candidate markers use the current effective label and
+its provenance (human, seed, teacher, unresolved), not final regression targets.
+Click any candidate in the full-record or ±3s overview to inspect it; already
+reviewed candidates are read-only. Back to smart queue resumes active learning.
+The detailed plot retains its original sampled data. Labels default to hidden
+for random audits, and manually selected candidates or revealing labels marks
+the review as evidence-exposed. Validation and final recordings stay inaccessible.

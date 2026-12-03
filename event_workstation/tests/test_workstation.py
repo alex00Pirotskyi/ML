@@ -101,3 +101,27 @@ def test_fixed_negative_policy(tmp_path):
         assert row is None or row["kind"] in ("TAP","SWIPE")
     with pytest.raises(ValueError,match="immutable"):
         answer(st,b,1,False,None,"new-neg")
+
+
+def test_recording_annotations_and_holdout(tmp_path):
+    from event_workstation.engine import event_annotation,recording_annotations,inspect_event,overview_series
+    st=State(tmp_path)
+    with st.connect() as c:
+        for sha,fold,kind in (("a"*64,1,"TAP"),("b"*64,4,"TAP"),("c"*64,0,"SWIPE"),("d"*64,1,"FINGER")):
+            c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(sha,kind+".csv",fold,kind,"normal","checked",2000,""))
+            c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score,auto) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (sha,sha,1500,"contact","jolt","",1,1,0,b"f",1490,1520,.95,-1))
+        c.execute("INSERT INTO review(event_id,decision,evidence,at,created,request) VALUES(?,?,?,?,?,?)",
+                  ("a"*64,0,1,1515,1,"test-annotation"))
+    a=recording_annotations(st,"a"*64,1500)
+    assert len(a)==1 and a[0]["label"]==0 and a[0]["source"]=="human" and a[0]["t"]==15
+    assert a[0]["reviewed"] and a[0]["bounds"] is None
+    assert inspect_event(st,"a"*64) is not None
+    for key in ("b","c","d"):
+        assert inspect_event(st,key*64) is None
+        assert recording_annotations(st,key*64)==[]
+    t=np.arange(5000.)
+    acc=np.zeros_like(t);acc[321]=7
+    emg=np.zeros_like(t);emg[666]=9
+    o=overview_series(t,acc,emg)
+    assert max(o["acc"])==7 and max(o["emg"])==9 and len(o["t"])<=1600

@@ -467,6 +467,47 @@ def next_event(st,mode="smart"):
           +1-ABS(COALESCE(e.score,.5)-.5)*2
           ) DESC,e.id DESC LIMIT 1""").fetchone()
 
+def event_annotation(r,origin=0.):
+    """Effective event decision and provenance, not a final row-level target."""
+    v=decision(r)
+    if r["kind"] in NEG:source="locked"
+    elif r["human"] is not None:source="human"
+    elif r["seed"]>=0:source="seed"
+    elif r["auto"]>=0:source="teacher"
+    else:source="unresolved"
+    at=float(r["human_at"] if r["human_at"] is not None else r["at"])
+    # The stored bounds belong to the original proposed anchor. Do not
+    # display them as the final measured bounds if a human moved the peak.
+    bounds=None
+    if r["a"] is not None and r["b"] is not None and r["human_at"] is None:
+        bounds=[float(r["a"]-origin),float(r["b"]-origin)]
+    return dict(id=r["id"],t=at-origin,original_t=float(r["at"]-origin),
+                label=v,source=source,reviewed=r["human"] is not None,
+                role=r["role"],proposal=r["source"],teacher=r["score"],
+                audit=bool(r["audit"]),bounds=bounds)
+
+def recording_annotations(st,sha,origin=0.):
+    # Same eligible-file restriction as the review queue; never return
+    # recording-level annotations for validation or final folds.
+    with st.connect() as c:
+        rows=list(c.execute(LIGHT+" AND e.sha=? AND r.kind IN ('TAP','SWIPE') AND r.fold IN(1,2,3) ORDER BY e.at,e.id",(sha,)))
+    return [event_annotation(r,origin) for r in rows]
+
+def overview_series(t,acc,emg,max_bins=1600):
+    """Peak-preserving decimation: no narrow high-impact peak is averaged away."""
+    n=len(t)
+    if not n:return dict(t=[],acc=[],emg=[])
+    starts=np.arange(0,n,max(1,math.ceil(n/max_bins)))
+    ends=np.r_[starts[1:],n]
+    centers=(starts+ends-1)//2
+    return dict(t=np.round(t[centers],3).tolist(),
+                acc=np.round(np.maximum.reduceat(acc,starts),4).tolist(),
+                emg=np.round(np.maximum.reduceat(emg,starts),4).tolist())
+
+def inspect_event(st,ident):
+    with st.connect() as c:
+        return c.execute(LIGHT+" AND e.id=? AND r.kind IN ('TAP','SWIPE') AND r.fold IN(1,2,3)",(ident,)).fetchone()
+
 def clip(st,r):
     df,_=read_df(data_path(r["path"]),r["sha"])
     s=TS.signals(df);p=TS.prepare(s)
@@ -475,7 +516,18 @@ def clip(st,r):
     # For detailed +/-1s view keep raw samples; decimate only outside.
     ix=mask[((abs(t[mask]-a)<=1000)|(np.arange(len(mask))%4==0))]
     if len(ix)>3500:ix=ix[::2]
-    return {"id":r["id"],"t":np.round(t[ix]-a,3).tolist(),
+    annotations=recording_annotations(st,r["sha"],a)
+    overview=overview_series(t-a,p["ex"].max(1),p["exE"].mean(2).max(1))
+    counts={"tap":0,"not_tap":0,"unknown":0,"reviewed":0,"seed":0,"teacher":0}
+    for e in annotations:
+        counts[{1:"tap",0:"not_tap",-1:"unknown"}[e["label"]]]+=1
+        counts["reviewed"]+=int(e["reviewed"])
+        if e["source"] in ("seed","teacher"):counts[e["source"]]+=1
+    return {"id":r["id"],"filename":Path(r["path"]).name,"folder":r["kind"],
+            "file_sha":r["sha"],"event_at_ms":float(a),"duration_ms":float(t[-1]),
+            "annotation":event_annotation(r,a),"annotations":annotations,
+            "recording_counts":counts,"overview":overview,
+            "t":np.round(t[ix]-a,3).tolist(),
             "acc":np.round(p["ex"][ix],4).T.tolist(),
             "emg":np.round(p["exE"][ix].mean(2),4).T.tolist(),
             "pointer":s["ptr"][ix].tolist(),"beat":s["met"][ix].tolist(),

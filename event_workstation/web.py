@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse,FileResponse
 from pydantic import BaseModel,Field
 import uvicorn
 
-from .engine import State,ROOT,stats,next_event,clip,answer,undo,TRUTH_POLICY
+from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY
 from .jobs import Jobs
 
 WEB=Path(__file__).resolve().parent/"index.html"
@@ -94,6 +94,13 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     def get_next(mode:str=Query(default="smart",pattern="^(smart|unknown|hard|audit)$")):
         r=next_event(st,mode)
         return {"event":clip(st,r) if r is not None else None}
+
+    @app.get("/api/event/{ident}",dependencies=protected)
+    def get_event(ident:str):
+        if len(ident)!=64:raise HTTPException(404,"Event not found")
+        r=inspect_event(st,ident)
+        if r is None:raise HTTPException(404,"Event not found in the development review set")
+        return {"event":clip(st,r)}
 
     @app.post("/api/review",dependencies=protected)
     def review(body:Review):
