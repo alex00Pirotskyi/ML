@@ -304,6 +304,15 @@ SELECT = """SELECT e.*,r.fold,r.kind,r.subtype,r.path,r.quality,r.detail,
              LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL
              WHERE r.quality='checked'"""
 
+LIGHT = SELECT.replace("e.*", "e.id,e.sha,e.at,e.role,e.source,e.beat,e.anchor,e.seed,e.audit,e.a,e.b,e.score,e.auto")
+
+def revision(c):
+    row=c.execute("SELECT v FROM meta WHERE k='review_revision'").fetchone()
+    return int(json.loads(row[0])) if row else 0
+
+def bump(c):
+    c.execute("INSERT OR REPLACE INTO meta VALUES('review_revision',?)",(json.dumps(revision(c)+1),))
+
 def decision(r, allow_auto=True):
     if r["human"] is not None:return int(r["human"])
     if r["seed"]!=-1:return int(r["seed"])
@@ -367,13 +376,14 @@ def teacher(st):
                       [(float(s),int(a),r["id"]) for s,a,r in zip(score,auto,rows)])
         c.execute("INSERT OR REPLACE INTO meta VALUES('round',?)",(json.dumps(rnd),))
         c.execute("INSERT OR REPLACE INTO meta VALUES('gate',?)",(json.dumps(gate),))
+        c.execute("INSERT OR REPLACE INTO meta VALUES('teacher_revision',?)",(json.dumps(revision(c)),))
     atomic_json(folder/"report.json",{"round":rnd,"gate":gate,"scored":len(rows),
                   "promoted":int((auto>=0).sum()),"training":"seed + reviewed non-audit only"})
     print("TEACHER COMPLETE",gate,"promoted",int((auto>=0).sum()),flush=True)
 
 def stats(st):
     with st.connect() as c:
-        rows=list(c.execute(SELECT+" AND r.fold IN(1,2,3)"))
+        rows=list(c.execute(LIGHT+" AND r.fold IN(1,2,3)"))
         files=[dict(r) for r in c.execute("SELECT fold,quality,COUNT(*) files FROM rec GROUP BY fold,quality")]
     counts={"total":len(rows),"reviewed":sum(r["human"] is not None for r in rows),
             "tap":0,"not_tap":0,"unknown":0,"auto":0,"audit_remaining":0,
@@ -383,11 +393,11 @@ def stats(st):
         counts["auto"]+=int(r["auto"]>=0)
         counts["audit_remaining"]+=int(r["audit"] and r["human"] is None)
     return dict(counts,files=files,round=st.get("round",0),gate=st.get("gate",{}),
-                scan_complete=st.get("scan_complete",False))
+                scan_complete=st.get("scan_complete",False),review_revision=st.get("review_revision",0),teacher_revision=st.get("teacher_revision",0))
 
 def next_event(st,mode="smart"):
     with st.connect() as c:
-        rows=list(c.execute(SELECT+" AND r.fold IN(1,2,3) AND h.seq IS NULL"))
+        rows=list(c.execute(LIGHT+" AND r.fold IN(1,2,3) AND h.seq IS NULL"))
         reviewed=c.execute("SELECT COUNT(*) FROM review WHERE undone IS NULL").fetchone()[0]
     if mode=="audit" or (mode=="smart" and reviewed%7==6):
         cand=[r for r in rows if r["audit"]]
@@ -440,6 +450,7 @@ def answer(st,ident,label,evidence,shift,request):
         # Trusted negative instructions conflict with a trace judgment.
         # Preserve human decision but quarantine the recording, never silently
         # add a positive to a trusted-negative training file.
+        bump(c)
         if label==1 and r["kind"] in NEG:
             c.execute("UPDATE rec SET quality='conflict' WHERE sha=?",(r["sha"],))
 
@@ -449,4 +460,5 @@ def undo(st):
         if r:
             c.execute("UPDATE review SET undone=? WHERE seq=?",(time.time(),r["seq"]))
             c.execute("UPDATE rec SET quality='checked' WHERE sha=? AND quality='conflict'",(r["sha"],))
+            bump(c)
         return r["event_id"] if r else None

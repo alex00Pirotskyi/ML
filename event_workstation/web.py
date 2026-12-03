@@ -1,0 +1,165 @@
+"""Local web workstation. Remote access over SSH local forwarding (or trusted HTTPS)."""
+from __future__ import annotations
+import argparse
+from contextlib import asynccontextmanager
+import hmac
+import json
+import os
+from pathlib import Path
+import secrets
+import threading
+
+from fastapi import FastAPI, Depends, Header, HTTPException, Query
+from fastapi.responses import HTMLResponse,FileResponse
+from pydantic import BaseModel,Field
+import uvicorn
+
+from .engine import State,ROOT,stats,next_event,clip,answer,undo
+from .jobs import Jobs
+
+WEB=Path(__file__).resolve().parent/"index.html"
+
+class Review(BaseModel):
+    event_id:str=Field(min_length=64,max_length=64)
+    decision:int
+    evidence:bool=False
+    shift:float|None=None
+    request:str=Field(min_length=1,max_length=100)
+
+class Train(BaseModel):
+    confirm:bool=False
+    finger:float=Field(default=1.,gt=0,le=60)
+    fist:float=Field(default=1.,gt=0,le=60)
+    hand:float=Field(default=1.,gt=0,le=60)
+    other:float=Field(default=1.,gt=0,le=60)
+
+def create_app(st,token,autostart=True):
+    jobs=Jobs(st)
+    mutex=threading.RLock()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if autostart and not jobs.busy() and (not st.get("scan_complete") or not st.get("round")):
+            jobs.start("initialize")
+        yield
+
+    app=FastAPI(title="Tap event workstation",lifespan=lifespan,
+                docs_url=None,redoc_url=None,openapi_url=None)
+    def auth(authorization:str=Header(default="")):
+        if not hmac.compare_digest(authorization.encode(),("Bearer "+token).encode()):
+            raise HTTPException(401,"Invalid access token")
+    protected=[Depends(auth)]
+    def writable():
+        if jobs.busy():raise HTTPException(409,"A job is running; reviews are temporarily locked")
+        if st.get("final_used"):raise HTTPException(409,"Final evaluation frozen; no further tuning in this state")
+    def start(action,settings=None):
+        try:return jobs.start(action,settings)
+        except RuntimeError as e:raise HTTPException(409,str(e)) from e
+
+    @app.middleware("http")
+    async def headers(request,call_next):
+        r=await call_next(request)
+        r.headers["Cache-Control"]="no-store"
+        r.headers["X-Content-Type-Options"]="nosniff"
+        r.headers["Referrer-Policy"]="no-referrer"
+        r.headers["X-Frame-Options"]="DENY"
+        return r
+
+    @app.get("/",response_class=HTMLResponse)
+    def index():return HTMLResponse(WEB.read_text())
+
+    @app.get("/api/status",dependencies=protected)
+    def status():
+        return dict(job=jobs.status(),stats=stats(st),latest=st.get("latest_student"),
+                    frozen=bool(st.get("final_used")))
+
+    @app.get("/api/next",dependencies=protected)
+    def get_next(mode:str=Query(default="smart",pattern="^(smart|unknown|hard|audit)$")):
+        r=next_event(st,mode)
+        return {"event":clip(st,r) if r is not None else None}
+
+    @app.post("/api/review",dependencies=protected)
+    def review(body:Review):
+        with mutex:
+            writable()
+            try:answer(st,body.event_id,body.decision,body.evidence,body.shift,body.request)
+            except ValueError as e:raise HTTPException(409,str(e)) from e
+        return {"saved":True}
+
+    @app.post("/api/undo",dependencies=protected)
+    def review_undo():
+        with mutex:
+            writable()
+            return {"undone":undo(st)}
+
+    @app.post("/api/initialize",dependencies=protected)
+    def initialize():
+        with mutex:
+            writable()
+            if st.get("scan_complete") and st.get("round"):raise HTTPException(409,"Already initialized")
+            return start("initialize")
+
+    @app.post("/api/teacher",dependencies=protected)
+    def retrain():
+        with mutex:
+            writable()
+            if not st.get("scan_complete"):raise HTTPException(409,"Initialize first")
+            return start("teacher")
+
+    @app.post("/api/train",dependencies=protected)
+    def run_train(body:Train):
+        with mutex:
+            writable()
+            if not st.get("scan_complete") or not st.get("round"):raise HTTPException(409,"Initialize first")
+            if not body.confirm:raise HTTPException(400,"Confirm that unresolved events remain excluded")
+            if not stats(st)["reviewed"]:raise HTTPException(409,"Review at least one event first")
+            return start("train",body.model_dump(exclude={"confirm"}))
+
+    @app.get("/api/results",dependencies=protected)
+    def results():
+        id=st.get("latest_student")
+        if not id:return {}
+        out=st.path/"students"/id
+        result=json.loads((out/"report.json").read_text())
+        if (out/"final_report.json").exists():result["final"]=json.loads((out/"final_report.json").read_text())
+        return result
+
+    @app.get("/api/header",dependencies=protected)
+    def header():
+        id=st.get("latest_student")
+        if not id:raise HTTPException(404,"No trained student")
+        return FileResponse(st.path/"students"/id/"TAP_EVENT.h",filename="TAP_EVENT.h")
+
+    @app.post("/api/final",dependencies=protected)
+    def final(body:Train):
+        with mutex:
+            writable()
+            if not body.confirm:raise HTTPException(400,"Explicit final freeze confirmation required")
+            if not st.get("latest_student"):raise HTTPException(409,"Train first")
+            return start("final")
+    return app
+
+def get_token(st):
+    path=st.path/"access-token"
+    if path.exists():
+        os.chmod(path,0o600)
+        return path.read_text().strip()
+    tok=secrets.token_urlsafe(32)
+    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+    with os.fdopen(fd,"w") as f:f.write(tok+"\n")
+    return tok
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--state",type=Path,default=ROOT/"event_workstation"/"state")
+    p.add_argument("--port",type=int,default=8765)
+    p.add_argument("--no-init",action="store_true")
+    args=p.parse_args()
+    st=State(args.state)
+    os.chmod(st.path,0o700)
+    tok=get_token(st)
+    print("\nTAP EVENT WORKSTATION\nURL: http://127.0.0.1:"+str(args.port)+
+          "\nAccess token (keep private): "+tok+
+          "\nRemote Chrome: SSH local port forward to this port.\n",flush=True)
+    uvicorn.run(create_app(st,tok,not args.no_init),host="127.0.0.1",port=args.port)
+if __name__=="__main__":main()

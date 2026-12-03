@@ -12,7 +12,7 @@ from scipy.optimize import linear_sum_assignment
 from joblib import dump,load
 from xgboost import XGBRegressor,XGBClassifier
 
-from .engine import (ROOT,State,SELECT,DEV,VALID,FINAL,POS,NEG,TS,LG,digest,
+from .engine import (ROOT,State,SELECT,LIGHT,DEV,VALID,FINAL,POS,NEG,TS,LG,digest,
                      read_df,data_path,atomic_json,decision,proposals,contact_quality,
                      tight_bounds,subtype)
 import tap_f1_features as F
@@ -222,7 +222,7 @@ def assemble(st,wide=False):
         df,_=read_df(path,r["sha"])
         s=TS.signals(df);p=TS.prepare(s)
         with st.connect() as c:
-            ev=list(c.execute(SELECT+" AND e.sha=? ORDER BY e.at",(r["sha"],)))
+            ev=list(c.execute(LIGHT+" AND e.sha=? ORDER BY e.at",(r["sha"],)))
         t=s["t"]
         y,w,k,skip=make_targets(t,ev,r["kind"],s,p,wide)
         n+=k;omitted+=skip
@@ -263,7 +263,6 @@ def violation(m,caps):
     # Require evaluation examples of each crucial negative subtype.
     need=("finger","fist","hand")
     absent=[k for k in need if not vals.get(k,{}).get("minutes",0)]
-    v=sum(max(0,vals.get(k,{}).get("fp_min") or 0-caps[k]) for k in ())
     v=sum(max(0,(vals.get(k,{}).get("fp_min") or 0)-caps[k]) for k in need)
     v+=sum(max(0,(z.get("fp_min") or 0)-caps["other"]) for k,z in vals.items() if k not in need)
     v+=max(0,m["taplike_rate"]-.10)*10
@@ -274,8 +273,8 @@ def rank(m,stress,caps,size):
     a,missing=violation(m,caps);b,missing2=violation(stress,caps)
     # Strict cap first. Then robust peak coverage, actual firmware recall,
     # and small size. No hidden threshold sweep.
-    return (a+b<=1e-12,-(a+b),min(m["recall"],stress["recall"]),
-            min(m["four_fraction"],stress["four_fraction"]),m["double_both"],-size)
+    return (a+b<=1e-12,-(a+b),min(m["recall"],stress["recall"],m["four_fraction"],stress["four_fraction"]),
+            min(m["recall"],stress["recall"]),min(m["four_fraction"],stress["four_fraction"]),m["double_both"],-size)
 
 def train(st,settings):
     if not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Run scan and teacher first")
@@ -286,7 +285,7 @@ def train(st,settings):
     # Immutable event identity manifest. User decisions cannot be edited
     # during this job. Freeze hashes and source roadmap alongside targets.
     with st.connect() as c:
-        rows=list(c.execute(SELECT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
+        rows=list(c.execute(LIGHT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
     snapshot=[{"id":r["id"],"sha":r["sha"],"at":r["at"],"human_at":r["human_at"],
                "label":decision(r),"seed":r["seed"],"auto":r["auto"],"human":r["human"],
                "fold":r["fold"],"source":r["source"],"anchor":r["anchor"]} for r in rows]
