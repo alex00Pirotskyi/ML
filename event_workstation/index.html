@@ -12,6 +12,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <div class="card"><div class="metrics" id="metrics"></div><div class="progress"><div id="progress"></div></div></div>
 <div class="top"><div class="tabs"><button id="reviewTab" class="active">Review events</button><button id="trainTab">Training & results</button></div><span id="job" class="status"></span></div>
 <div class="error" id="error"></div>
+<section class="card" id="learningPanel"><div class="bar"><strong>Teacher learning · last 10 rounds</strong><span id="learningSummary" class="small right">Waiting for teacher metrics</span></div><div id="learningKpis" class="metrics" style="margin:12px 0"></div><div id="learningGraph" style="height:135px"><canvas id="learningChart"></canvas></div><p class="small" id="learningNote"></p><details><summary class="small" style="cursor:pointer">Round-by-round statistics</summary><div style="overflow:auto"><table><thead><tr><th>Round</th><th>Reviewed</th><th>Blind balanced</th><th>Score error ↓</th><th>Unresolved</th><th>Promoted</th><th>Likely non-event*</th><th>Ambiguous*</th><th>Negative high score*</th><th>Review agreement*</th></tr></thead><tbody id="learningRows"></tbody></table></div><p class="small">*Diagnostic only. Confidence is not a label. Review agreement on selected questions is not model accuracy; high scores on negative candidates are not firmware false activations per minute.</p></details></section>
 <section id="reviewPage" class="card">
 <div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Smart queue</option><option value="unknown">Unresolved events</option><option value="hard">Ambiguous off-beat / release</option><option value="audit">Blind random audit</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Reveal evidence [E]</button></div></div>
 <div class="filename" id="filename"></div>
@@ -43,6 +44,7 @@ const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
 let token='',event=null,revealed=false,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false,loading=false,resumePending=null;
 let checkpointWrites=Promise.resolve(),checkpointSeq=0;
+let learningKey='',learningData=null;
 const nonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
 async function api(path,body){const opt={headers:{Authorization:'Bearer '+token}};if(path==='session'&&body!==undefined)opt.keepalive=true;if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const res=await fetch('/api/'+path,opt);if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());return res.json()}
 function error(e){$('error').textContent=e?String(e.message||e):''}
@@ -115,6 +117,70 @@ function updateTeacherSchedule(){
  $('teacherSchedule').textContent=interval?'Automatic refresh every '+interval+' review changes':'Automatic refresh disabled';
  $('teacherCountdown').textContent=interval?(jobBusy?'Server job running':Math.min(pending,interval)+' / '+interval+' · '+Math.max(0,interval-pending)+' until refresh'):pending+' changes since last teacher';
 }
+const fmtPct=v=>v==null?'—':(100*v).toFixed(1)+'%';
+const fmtNum=v=>v==null?'—':Number(v).toLocaleString();
+function metricLine(name,value,sub){
+ const box=document.createElement('div');box.className='metric';
+ const a=document.createElement('span');a.textContent=name;
+ const b=document.createElement('strong');b.textContent=value;
+ const d=document.createElement('div');d.className='small';d.textContent=sub||'';
+ box.append(a,b,d);return box
+}
+function drawLearning(){
+ const canvas=$('learningChart'),r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;
+ const dpr=window.devicePixelRatio||1;canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);
+ const c=canvas.getContext('2d');c.scale(dpr,dpr);const w=r.width,h=r.height,L=38,R=w-15,T=9,B=h-23;
+ const rows=learningData?.rounds||[];
+ c.fillStyle='#16191d';c.fillRect(0,0,w,h);c.font='11px system-ui';
+ const x=i=>L+(R-L)*(rows.length===1?.5:i/Math.max(1,rows.length-1));
+ const y=v=>B-(B-T)*v;
+ for(const v of [0,.25,.5,.75,1]){
+  c.strokeStyle='#30343b';c.beginPath();c.moveTo(L,y(v));c.lineTo(R,y(v));c.stroke();
+  c.fillStyle='#9a9fa7';c.fillText(Math.round(v*100)+'%',3,y(v)+3)
+ }
+ if(!rows.length)return;
+ const line=(key,col)=>{
+  c.strokeStyle=col;c.fillStyle=col;c.lineWidth=2;let last=null;
+  rows.forEach((r,i)=>{const val=key(r);if(val==null){last=null;return}
+   const X=x(i),Y=y(val);
+   if(last){c.beginPath();c.moveTo(last[0],last[1]);c.lineTo(X,Y);c.stroke()}
+   c.beginPath();c.arc(X,Y,3,0,Math.PI*2);c.fill();last=[X,Y]
+  })
+ };
+ line(r=>r.audit.balanced,'#69cdb8');
+ line(r=>r.total?1-r.unresolved/r.total:null,'#6badd8');
+ c.fillStyle='#9a9fa7';rows.forEach((r,i)=>c.fillText('R'+r.round,x(i)-10,h-6));
+}
+function renderLearning(){
+ const d=learningData,rows=d?.rounds||[],m=$('learningKpis'),table=$('learningRows');
+ m.replaceChildren();table.replaceChildren();
+ if(!rows.length){$('learningSummary').textContent='No recorded teacher rounds yet';$('learningNote').textContent='Metrics will appear after a successful teacher refresh.';drawLearning();return}
+ const a=rows[0],b=rows.at(-1),co=d.cohort;
+ const delta=(v,old,scale=1,suffix='')=>v==null||old==null?'Collecting data':((v-old)>=0?'+':'')+((v-old)*scale).toFixed(scale===100?1:0)+suffix+' vs R'+a.round;
+ $('learningSummary').textContent='Round '+b.round+' · '+rows.length+' measured round'+(rows.length===1?'':'s');
+ m.append(
+  metricLine('Blind balanced agreement',fmtPct(b.audit.balanced),delta(b.audit.balanced,a.audit.balanced,100,' pp')),
+  metricLine('Unresolved',fmtNum(b.unresolved),delta(b.unresolved,a.unresolved)),
+  metricLine('Teacher promotions',fmtNum(b.promoted),delta(b.promoted,a.promoted)),
+  metricLine('Likely non-events, not labels',fmtNum(b.likely_non_event),'Score ≤ 0.02; not accepted'),
+  metricLine('Blind audit cohort',fmtNum(co.n),co.tap+' tap / '+co.not_tap+' not tap')
+ );
+ const interaction=new Map(d.reviewed_predictions.map(x=>[x.round,x]));
+ for(const r of rows){
+  const p=interaction.get(r.round),tr=document.createElement('tr');
+  const v=[r.round+(r.baseline?' (baseline)':''),fmtNum(r.reviewed),fmtPct(r.audit.balanced),r.audit.brier==null?'—':r.audit.brier.toFixed(4),fmtNum(r.unresolved),fmtNum(r.promoted),fmtNum(r.likely_non_event),fmtNum(r.ambiguous),r.negative_scored?fmtPct(r.negative_high/r.negative_scored):'—',p?fmtPct(p.correct/p.n)+' / '+p.n:'—'];
+  for(const value of v){const td=document.createElement('td');td.textContent=value;tr.append(td)}table.append(tr)
+ }
+ const msg=co.n<30||Math.min(co.tap,co.not_tap)<10?'Small audit sample: trend is preliminary; do not interpret as proven improvement. ':'Same blind binary audit cohort for every displayed round. ';
+ $('learningNote').textContent='Green: balanced agreement (needs both classes). Blue: accepted-label coverage. '+msg+'Score error (Brier, lower is better) and confidence diagnostics appear in the table. Audits are development-only; final holdout untouched. Earlier unavailable rounds are not reconstructed.';
+ drawLearning()
+}
+async function refreshLearning(){
+ const key=String(stats.round)+':'+String(stats.review_revision);
+ if(key===learningKey)return;
+ try{learningData=await api('learning');learningKey=key;renderLearning()}
+ catch(e){$('learningSummary').textContent='Learning metrics unavailable; retrying'}
+}
 function updateMetrics(){
  updateTeacherSchedule();
  const arr=[['TAP / SWIPE candidates',stats.total],['Reviewed',stats.reviewed],['Tap',stats.tap],['Non-event',stats.not_tap],['Unresolved',stats.unknown],['Locked negative events',stats.locked_negative_events],['Teacher round',stats.round]];
@@ -128,7 +194,7 @@ async function status(){
   const old=jobBusy,r=await api('status');stats=r.stats;latest=r.latest;jobBusy=r.job.status==='running';frozen=r.frozen;
   $('job').textContent=frozen?'Final holdout frozen':(r.job.action||'Server')+' · '+r.job.status;
   $('log').textContent=(r.job.error?r.job.error+'\n':'')+(r.job.log||'No log yet.');
-  updateMetrics();control();
+  updateMetrics();control();await refreshLearning();
   const interval=Number($('teacherInterval').value);
   // Do not retry a failed teacher job continuously. The user can retry manually.
   const failedTeacher=r.job.action==='teacher'&&['failed','interrupted'].includes(r.job.status);
@@ -308,7 +374,7 @@ function tab(train){$('reviewPage').classList.toggle('hidden',train);$('trainPag
 $('reviewTab').onclick=()=>tab(false);$('trainTab').onclick=()=>tab(true);
 $('toggleLog').onclick=()=>{$('log').classList.toggle('hidden');$('toggleLog').textContent=$('log').classList.contains('hidden')?'Show log':'Hide log'};
 document.addEventListener('keydown',e=>{if(!token||$('reviewPage').classList.contains('hidden')||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement?.tagName)||e.repeat)return;if(e.key==='1')save(1);else if(e.key==='2')save(0);else if(e.key==='3')save(-1);else if(e.key.toLowerCase()==='e'&&!$('evidence').disabled)$('evidence').click();else if(e.key.toLowerCase()==='l'&&!$('labels').disabled)$('labels').click();else if(e.key.toLowerCase()==='z'&&!$('undo').disabled)$('undo').click()});
-const observer=new ResizeObserver(()=>{if(event)render()});observer.observe($('plot'));observer.observe($('recording'));
+const observer=new ResizeObserver(()=>{if(event)render()});observer.observe($('plot'));observer.observe($('recording'));new ResizeObserver(drawLearning).observe($('learningGraph'));
 setInterval(status,5000);
 if(OPEN_ACCESS)login();
 </script></body></html>

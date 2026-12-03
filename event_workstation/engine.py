@@ -50,6 +50,14 @@ CREATE TABLE IF NOT EXISTS review(
  decision INTEGER NOT NULL CHECK(decision IN(-1,0,1)),evidence INTEGER NOT NULL,
  at REAL,created REAL NOT NULL,undone REAL,request TEXT NOT NULL UNIQUE);
 CREATE UNIQUE INDEX IF NOT EXISTS active_review ON review(event_id) WHERE undone IS NULL;
+CREATE TABLE IF NOT EXISTS learning_round(
+ round INTEGER PRIMARY KEY, report TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_prediction(
+ round INTEGER NOT NULL, event_id TEXT NOT NULL REFERENCES event(id),
+ score REAL NOT NULL, PRIMARY KEY(round,event_id));
+CREATE TABLE IF NOT EXISTS review_prediction(
+ seq INTEGER PRIMARY KEY REFERENCES review(seq), round INTEGER NOT NULL, score REAL NOT NULL,
+ prior INTEGER NOT NULL);
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 
@@ -367,9 +375,91 @@ def eligible(r,cls):
         return r["kind"] in POS and r["anchor"] and (r["role"] in ("contact","weak","second","recovered") or r["beat"]=="on_empty")
     return False  # negative folders are already fixed; no auto-negative promotion in TAP/SWIPE
 
+def learning_snapshot(c,rnd,baseline=False):
+    # Called in the same transaction that publishes a teacher, or once to
+    # capture the last deployed teacher when upgrading an existing state.
+    # Never invent missing historical predictions.
+    if c.execute("SELECT 1 FROM learning_round WHERE round=?",(rnd,)).fetchone():return
+    row=c.execute("""SELECT COUNT(*) total,
+        COALESCE(SUM(h.seq IS NOT NULL),0) reviewed,
+        COALESCE(SUM(h.decision IN (0,1)),0) human_binary,
+        COALESCE(SUM(h.decision=-1),0) unsure,
+        COALESCE(SUM(COALESCE(h.decision,NULLIF(e.seed,-1),e.auto)=-1),0) unresolved,
+        COALESCE(SUM(e.auto>=0 AND h.seq IS NULL),0) promoted,
+        COALESCE(SUM(h.seq IS NULL AND e.seed=-1 AND e.auto=-1 AND e.score IS NOT NULL),0) scored_unresolved,
+        COALESCE(SUM(h.seq IS NULL AND e.seed=-1 AND e.auto=-1 AND e.score>=.98),0) likely_tap,
+        COALESCE(SUM(h.seq IS NULL AND e.seed=-1 AND e.auto=-1 AND e.score<=.02),0) likely_non_event,
+        COALESCE(SUM(h.seq IS NULL AND e.seed=-1 AND e.auto=-1 AND e.score BETWEEN .25 AND .75),0) ambiguous
+        FROM event e JOIN rec r ON r.sha=e.sha
+        LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL
+        WHERE r.quality='checked' AND r.fold IN (1,2,3) AND r.kind IN ('TAP','SWIPE')""").fetchone()
+    data=dict(row,round=rnd,baseline=bool(baseline),recorded_at=time.time(),review_revision=revision(c))
+    # Known negative files are an event-level diagnostic, not firmware FP/min.
+    neg=c.execute("""SELECT COUNT(e.score) n,COALESCE(SUM(e.score>=.85),0) high
+        FROM event e JOIN rec r ON r.sha=e.sha WHERE r.quality='checked'
+        AND r.fold IN (1,2,3) AND r.kind IN ('FINGER','WRIST','ARM','BAND','NOTHING')""").fetchone()
+    data.update(negative_scored=neg["n"],negative_high=neg["high"])
+    c.execute("INSERT INTO learning_round VALUES(?,?)",(rnd,json.dumps(data,allow_nan=False)))
+    c.execute("""INSERT INTO audit_prediction(round,event_id,score)
+        SELECT ?,e.id,e.score FROM event e JOIN rec r ON r.sha=e.sha
+        WHERE e.audit=1 AND e.score IS NOT NULL AND r.quality='checked'
+        AND r.fold IN (1,2,3) AND r.kind IN ('TAP','SWIPE')""",(rnd,))
+
+def learning_baseline(st):
+    # An existing completed teacher predates the dashboard. Only its current
+    # scores are recoverable; earlier rounds are explicitly not reconstructed.
+    with st.connect() as c:
+        row=c.execute("SELECT v FROM meta WHERE k='round'").fetchone()
+        if not row:return
+        rnd=int(json.loads(row[0]))
+        if rnd<=0:return
+        if c.execute("SELECT 1 FROM learning_round WHERE round=?",(rnd,)).fetchone():return
+        if c.execute("SELECT 1 FROM event WHERE score IS NOT NULL LIMIT 1").fetchone():
+            learning_snapshot(c,rnd,baseline=True)
+
+def learning_history(st,limit=10):
+    # Same currently active, binary, evidence-hidden audits for every
+    # displayed round; compare only candidates scored in ALL these rounds.
+    # They are withheld from all teacher fitting but also used by the
+    # promotion gate, so this is development feedback, not a final test.
+    with st.connect() as c:
+        records=list(c.execute("SELECT round,report FROM learning_round ORDER BY round DESC LIMIT ?",(limit,)))[::-1]
+        history=[json.loads(r["report"]) for r in records]
+        if not history:return {"rounds":[],"cohort":{"n":0,"tap":0,"not_tap":0},"reviewed_predictions":[]}
+        ids=[r["round"] for r in records];marks=",".join("?" for _ in ids)
+        pairs=list(c.execute(f"""SELECT a.round,a.event_id,a.score,h.decision
+            FROM audit_prediction a JOIN review h ON h.event_id=a.event_id
+            JOIN event e ON e.id=a.event_id JOIN rec r ON r.sha=e.sha
+            WHERE a.round IN ({marks}) AND h.undone IS NULL AND h.evidence=0
+            AND h.decision IN (0,1) AND e.audit=1 AND r.quality='checked'
+            AND r.fold IN (1,2,3) AND r.kind IN ('TAP','SWIPE')""",ids))
+        samples={}
+        for r in pairs:
+            samples.setdefault(r["event_id"],{})[r["round"]]=(float(r["score"]),int(r["decision"]))
+        common=[v for v in samples.values() if all(i in v for i in ids)]
+        n=len(common);pos=sum(v[ids[0]][1] for v in common);neg=n-pos
+        for out in history:
+            vals=[v[out["round"]] for v in common]
+            tp=sum(s>=.5 and y==1 for s,y in vals);tn=sum(s<.5 and y==0 for s,y in vals)
+            out["audit"]={"n":n,"correct":tp+tn,"agreement":(tp+tn)/n if n else None,
+                "balanced":.5*(tp/pos+tn/neg) if pos and neg else None,
+                "tap_recall":tp/pos if pos else None,"not_tap_recall":tn/neg if neg else None,
+                "brier":sum((s-y)**2 for s,y in vals)/n if n else None}
+        interaction=list(c.execute(f"""SELECT p.round,COUNT(*) AS n,
+            SUM((p.score>=.5)=h.decision) AS correct,
+            SUM(h.evidence=0 AND e.audit=1) AS blind
+            FROM review_prediction p JOIN review h ON h.seq=p.seq
+            JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha
+            WHERE p.round IN ({marks}) AND h.undone IS NULL AND h.decision IN (0,1)
+            AND r.quality='checked' AND r.kind IN ('TAP','SWIPE') AND r.fold IN (1,2,3)
+            GROUP BY p.round ORDER BY p.round""",ids))
+    return {"rounds":history,"cohort":{"n":n,"tap":pos,"not_tap":neg},
+            "reviewed_predictions":[dict(r) for r in interaction]}
+
 def teacher(st):
     import lightgbm as lgb
     from joblib import dump
+    learning_baseline(st)
     with st.connect() as c: rows=list(c.execute(SELECT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
     if not rows:raise RuntimeError("Scan first")
     X=np.stack([np.frombuffer(r["feat"],dtype="<f4") for r in rows])
@@ -417,6 +507,7 @@ def teacher(st):
         c.execute("INSERT OR REPLACE INTO meta VALUES('round',?)",(json.dumps(rnd),))
         c.execute("INSERT OR REPLACE INTO meta VALUES('gate',?)",(json.dumps(gate),))
         c.execute("INSERT OR REPLACE INTO meta VALUES('teacher_revision',?)",(json.dumps(revision(c)),))
+        learning_snapshot(c,rnd)
     atomic_json(folder/"report.json",{"round":rnd,"gate":gate,"scored":len(rows),
                   "promoted":int((auto>=0).sum()),"training":"seed + reviewed non-audit only"})
     print("TEACHER COMPLETE",gate,"promoted",int((auto>=0).sum()),flush=True)
@@ -459,13 +550,22 @@ def next_event(st,mode="smart"):
         q=base+" AND e.audit=0"
         if mode=="unknown":q+=" AND COALESCE(NULLIF(e.seed,-1),e.auto)=-1"
         if mode=="hard":q+=" AND (e.beat='off' OR e.role IN ('release','inpress'))"
+        # In smart mode, spend human attention on genuine model uncertainty
+        # or seed disagreement instead of repeatedly selecting easy off-beat
+        # peaks. A soft recent-file penalty encourages diverse recordings;
+        # it never makes a candidate ineligible.
+        recent=[r[0] for r in c.execute("""SELECT e.sha FROM review h JOIN event e ON e.id=h.event_id
+            JOIN rec r ON r.sha=e.sha WHERE h.undone IS NULL AND r.kind IN ('TAP','SWIPE')
+            ORDER BY h.seq DESC LIMIT 3""")]
+        recent=list(dict.fromkeys(recent))
+        diversity=("-2*(e.sha IN ("+",".join("?" for _ in recent)+"))") if recent and mode=="smart" else ""
         return c.execute(q+""" ORDER BY (
-          5*((e.seed=0 AND COALESCE(e.score,.5)>=.5) OR (e.seed=1 AND COALESCE(e.score,.5)<.5))
+          7*((e.seed=0 AND COALESCE(e.score,.5)>=.5) OR (e.seed=1 AND COALESCE(e.score,.5)<.5))
           +2*(e.beat='off' OR e.role IN ('release','inpress'))
           +2*(e.role IN ('weak','second','recovered','missing_contact'))
-          +3*(COALESCE(NULLIF(e.seed,-1),e.auto)=-1)
-          +1-ABS(COALESCE(e.score,.5)-.5)*2
-          ) DESC,e.id DESC LIMIT 1""").fetchone()
+          +4*(COALESCE(NULLIF(e.seed,-1),e.auto)=-1)
+          +6*(1-ABS(COALESCE(e.score,.5)-.5)*2)
+          """+diversity+""") DESC,e.id DESC LIMIT 1""",recent if diversity else []).fetchone()
 
 def event_annotation(r,origin=0.):
     """Effective event decision and provenance, not a final row-level target."""
@@ -550,8 +650,12 @@ def answer(st,ident,label,evidence,shift,request):
         if r is None or r["human"] is not None:raise ValueError("candidate already reviewed or reserved")
         if shift is not None and (not math.isfinite(shift) or abs(shift)>100):raise ValueError("peak adjustment limited to +/-100 ms")
         at=float(r["at"]+shift) if shift is not None else None
-        c.execute("INSERT INTO review(event_id,decision,evidence,at,created,request) VALUES(?,?,?,?,?,?)",
+        cur=c.execute("INSERT INTO review(event_id,decision,evidence,at,created,request) VALUES(?,?,?,?,?,?)",
                   (ident,label,int(evidence),at,time.time(),request))
+        rnd=c.execute("SELECT v FROM meta WHERE k='round'").fetchone()
+        if rnd and r["score"] is not None:
+            c.execute("INSERT INTO review_prediction VALUES(?,?,?,?)",
+                      (cur.lastrowid,int(json.loads(rnd[0])),float(r["score"]),decision(r)))
         bump(c)
 
 def undo(st):

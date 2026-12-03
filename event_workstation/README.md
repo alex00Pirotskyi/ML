@@ -155,3 +155,21 @@ queue candidate already reviewed before shutdown. Session writes do not modify
 labels. Unfinished teacher/student jobs are not resumable mid-fit; a completed
 fit and all committed reviews remain on disk. Use the same --state directory
 and keep it backed up. Multiple browsers share a single operator checkpoint.
+
+### Live learning history
+The review page tracks the last 10 measured teacher rounds: accepted-label
+coverage, unresolved and promoted candidates, extreme-score unresolved
+candidates and the ambiguous score band. A fixed common cohort of active,
+binary, evidence-hidden audit decisions is rescored using stored out-of-fold
+predictions for each displayed round. Report balanced agreement, per-class
+recall and Brier score; small samples are explicitly preliminary. Audit
+labels are not fitted, but also inform the promotion gate, so this is a
+development diagnostic, not final accuracy. Pre-answer teacher scores are
+logged with future reviews and their agreement is reported separately
+(active questions are selected, not representative). Known negative
+candidate scores >=0.85 are a diagnostic, not firmware FP/min. Old rounds
+without saved scores cannot be reconstructed; the currently deployed round
+is captured as a baseline on first access or next teacher fit. The smart
+queue prioritizes model uncertainty and seed conflict, with a soft penalty
+for the three most recently reviewed recordings to increase diversity.
+No score-only negative labels or final-fold reads are introduced.

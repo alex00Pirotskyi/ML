@@ -158,3 +158,39 @@ def test_session_survives_restart_and_committed_review(tmp_path):
     with TestClient(create_app(State(tmp_path),"",False,no_auth=True)) as c:
         assert c.get("/api/status").json()["stats"]["reviewed"]==1
         assert c.get("/api/session").json()["session"]["inspection"] is True
+
+
+def test_learning_rounds_same_blind_cohort_and_preanswer(tmp_path):
+    from event_workstation.engine import learning_baseline,learning_history,learning_snapshot,answer,undo
+    st=State(tmp_path)
+    a,b,c,d=("a"*64,"b"*64,"c"*64,"d"*64)
+    with st.connect() as db:
+        for ident,score,audit in ((a,.2,1),(b,.8,1),(c,.2,1),(d,.7,0)):
+            db.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(ident,"TAP.csv",1,"TAP","normal","checked",2000,""))
+            db.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (ident,ident,1500,"contact","jolt","",1,-1,audit,b"f",1490,1520,score))
+    st.set("round",1)
+    learning_baseline(st)
+    answer(st,a,1,False,None,"a")
+    answer(st,b,0,False,None,"b")
+    answer(st,c,1,True,None,"c")
+    answer(st,d,0,False,None,"d")
+    with st.connect() as db:
+        db.execute("UPDATE event SET score=.9 WHERE id=?",(a,))
+        db.execute("UPDATE event SET score=.1 WHERE id=?",(b,))
+        learning_snapshot(db,2)
+    h=learning_history(st)
+    assert h["cohort"]=={"n":2,"tap":1,"not_tap":1}
+    assert h["rounds"][0]["audit"]["balanced"]==0
+    assert h["rounds"][1]["audit"]["balanced"]==1
+    assert h["rounds"][1]["audit"]["brier"]<h["rounds"][0]["audit"]["brier"]
+    assert h["reviewed_predictions"][0]["n"]==4
+    assert h["reviewed_predictions"][0]["correct"]==0
+    assert h["reviewed_predictions"][0]["blind"]==2
+    with TestClient(create_app(State(tmp_path),"",False,no_auth=True)) as client:
+        assert client.get("/api/learning").json()["cohort"]["n"]==2
+    assert undo(st)==d
+    assert learning_history(st)["reviewed_predictions"][0]["n"]==3
+    assert undo(st)==c
+    assert undo(st)==b
+    assert learning_history(st)["rounds"][-1]["audit"]["balanced"] is None

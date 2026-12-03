@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse,FileResponse
 from pydantic import BaseModel,Field
 import uvicorn
 
-from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY
+from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY,learning_baseline,learning_history
 from .jobs import Jobs
 
 WEB=Path(__file__).resolve().parent/"index.html"
@@ -96,6 +96,14 @@ def create_app(st,token,autostart=True,*,no_auth=False):
         if no_auth:
             html=html.replace("const OPEN_ACCESS = false;", "const OPEN_ACCESS = true;")
         return HTMLResponse(html)
+
+    @app.get("/api/learning",dependencies=protected)
+    def learning():
+        # Snapshot the existing deployed round once, even if the user
+        # upgrades between refreshes. Do not contend with a running fit.
+        with mutex:
+            if not jobs.busy():learning_baseline(st)
+            return learning_history(st)
 
     @app.get("/api/status",dependencies=protected)
     def status():
