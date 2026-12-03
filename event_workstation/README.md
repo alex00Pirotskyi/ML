@@ -1,0 +1,107 @@
+# Tap Event Workstation
+
+A self-hosted experimental labeling + teacher + regression-student workflow
+on top of tap-final-recipe-14kb. The existing production make train recipe,
+existing V1 database, data and deployed headers remain untouched.
+
+## Start
+
+From the repo root on Ubuntu, in your existing Python venv:
+
+    python -m pip install -r event_workstation/requirements.txt
+    python -m event_workstation
+
+Python serves the browser UI and an authenticated API on 127.0.0.1:8765.
+On first startup, the web server immediately launches a background inventory,
+contact screening, candidate generation and initial teacher job. Use the
+printed access token. It is persisted in event_workstation/state/access-token
+(mode 600), so no need to regenerate it at every restart. Do not share it.
+
+On your own Mac or Windows, open a second local terminal and forward the port
+through the same SSH hostname and username you already use:
+
+    ssh -N -L 8765:127.0.0.1:8765 root@YOUR_SERVER
+
+Then open http://127.0.0.1:8765 in Chrome. No Flutter, Node, separate web hosting,
+Cloudflare or GitHub Pages is required. Use HTTPS if exposing remotely through
+a managed proxy instead; never expose the bare HTTP service publicly.
+
+If port 8765 is occupied by the old V1 process, Ctrl+C that old process first,
+or use --port 8767 and forward 8767 instead. Use --state to create separate
+experiments; the default is distinct from the V1 state.
+
+## Workflow
+
+1. Scan exact DATA_TAP files in existing DATA/fold_roadmap_files.json.
+   SHA of decompressed content and original fold membership are checked.
+   Missing/mismatched files stop initialization; errors and suspected two-
+   electrode disconnections are quarantined. No DATA_LONG_PRESS data read.
+2. Ultra-tight silver seed: strict jolt/contact with EMG support and reliable
+   pointer; known negatives including tap-like off-beat proxy. Uncertain
+   candidates have no positive label. The original tap_signal machinery
+   supplies repaired pointer roles, and independent weak ACC, EMG and
+   missing-pointer/beat proposals complement it.
+3. Development folds 1-3 only: offline full-context per-axis/zone teacher,
+   leave-one-file-fold-out. The older pretrained teacher is deliberately not
+   used because its training may include the reserved folds. Human feedback
+   has priority. Random audit decisions are withheld from teacher fitting.
+4. Review 1/2/3 TAP/NOT TAP/UNSURE. Evidence hidden by default. Click near peak
+   to adjust anchor; an anchorless event can remain an event without a
+   trainable temporal core. User decisions are recorded append-only in SQLite.
+5. Retrain teacher after a batch of reviews (auto every 100, or manual button).
+   Auto proposals only on independently supported evidence + extreme score
+   and sufficient blind audits (at least 75, Wilson lower bound >=95%).
+   They do NOT recursively train their own teacher, avoiding cross-fold
+   feedback leakage. Teacher/human disagreements remain high-priority.
+   This is a conservative iterative supervised teacher, not a free-running
+   pseudo-label self-training loop. Uncertain events can remain unresolved.
+6. Training & results -> confirm freeze -> Start regression training.
+   Fresh teacher if answers changed. Freeze event identities. Train
+   experimental causal regressors with measured half-power cores and tapered
+   readiness labels, tight vs wider tails, binary control, fixed 0.85 FIRE,
+   14 KiB compact exported arrays, existing placement augmentation and
+   firmware twin replay. The default per-kind negative cap is 1 false/min,
+   user-adjustable. Selection prioritizes meeting caps under stress; if none
+   passes, a best experimental model is retained with explicit failure status.
+7. Download experimental TAP_EVENT.h from the browser. It is a regression
+   output, NOT a drop-in binary probability header. Clamp to [0,1] and
+   quantize round(score*20) before calling the actual gesture rule. No automatic
+   firmware replacement. Validate on-device C ABI, flash/code/cycles and parity.
+8. Optionally freeze and evaluate final fold 0 exactly once; thereafter the
+   server blocks further edits/training in this state. Use an independent new
+   reference dataset for further tuning.
+
+Fold 4 is development validation only (never reviewed/trained by teacher or
+student), fold 0 stays reserved until explicit evaluation. Physical truth is
+NOT established by traces, pointer, rhythm or model predictions. All replay
+results are weak-reference metrics. Four consecutive observed outputs >=.85
+are a conservative BLE-log proxy; exact four firmware inference runs require
+actual run-level logs. Core labels and taper values are proposed experimental
+targets; compare models before adoption. Known false positives and hard
+negative categories are reported separately. No result is production-ready
+without independent physical events and real device testing.
+
+## State
+
+event_workstation/state is gitignored; it contains database, token, logs,
+teacher rounds, immutable student event snapshots, model and C exports.
+Back up SQLite consistently and preserve manifest/roadmap. A changed source
+manifest or roadmap requires a new state (never silently remap decisions).
+Job failures are shown in the browser. Retry initialize on errors; training
+jobs are serialized. Do not run two server instances against the same state.
+A server restart does not automatically retrain a successfully initialized
+state. If a worker is still running it is detected by the job lock.
+
+## Standalone experimental trainer
+
+    python -m event_workstation.jobs --state event_workstation/state train
+
+This uses the same serialization lock as the browser. Use the browser to
+freeze decisions and control jobs, rather than running the standalone
+entry point concurrently.
+
+## Verification
+
+    python -m pytest -q event_workstation/tests
+
+These are small synthetic tests, not the full corpus or firmware bench.

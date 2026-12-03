@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Tap / Event Workstation</title>
+<style>
+:root{color-scheme:dark;--bg:#101215;--panel:#181b20;--line:#2b3037;--muted:#9a9fa7;--text:#eceeef;--green:#69cdb8;--red:#f08d89;--gold:#e2c081}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-system,sans-serif}main{max-width:1600px;margin:auto;padding:22px}h1{font-size:18px;letter-spacing:3px;margin:0}h2{font-size:18px;font-weight:600}p{line-height:1.6;color:var(--muted)}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:#24282e;border:1px solid var(--line);padding:10px 16px;border-radius:6px}button:hover:not(:disabled){border-color:#8f9aa5;background:#30353c}button:disabled{opacity:.38;cursor:default}input,select{background:#121418;border:1px solid var(--line);border-radius:6px;padding:10px}button.primary{background:var(--green);color:#10231e;border:0;font-weight:700}.top,.bar,.actions,.tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.top{justify-content:space-between;margin-bottom:20px}.muted,.small{color:var(--muted)}.small{font-size:12px}.card{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:16px;margin-bottom:12px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px}.metric span{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}.metric strong{display:block;font-size:25px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:3px}.progress{height:4px;border-radius:3px;background:#30343b;margin-top:15px;overflow:hidden}.progress div{height:100%;background:var(--green);width:0}.login{max-width:450px;margin:12vh auto}.login input{width:100%;margin-bottom:14px}.hidden{display:none!important}.status{color:var(--gold);font-size:13px}.error{color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}.review-head{justify-content:space-between}.canvas-wrap{height:clamp(360px,53vh,650px);border:1px solid var(--line);border-radius:8px;margin:12px 0;position:relative}canvas{width:100%;height:100%;display:block;cursor:crosshair}.context-wrap{height:112px;border:1px solid var(--line);border-radius:8px;margin-bottom:12px}#context{cursor:default}.actions{justify-content:center;margin-top:12px}.actions button{min-width:150px;font-weight:650;font-size:15px;padding:14px}.tap{color:var(--green);background:#18302c}.no{color:var(--red);background:#322322}.unsure{color:var(--gold);background:#332d20}.key{font-size:11px;opacity:.65;margin-right:12px}.tabs button.active{border-color:var(--green);color:var(--green)}pre{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;color:#b8c1cb;font:12px ui-monospace,monospace;max-height:360px}label{display:block;margin:10px 0}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;border-bottom:1px solid var(--line);padding:9px 6px}th{font-weight:500;color:var(--muted)}.right{margin-left:auto}.good{color:var(--green)}.warn{color:var(--gold)}.danger{color:var(--red)}@media(max-width:750px){main{padding:12px}.actions button{min-width:90px}.metric strong{font-size:19px}.canvas-wrap{height:450px}}
+</style></head>
+<body><main>
+<div class="top"><h1>TAP / EVENT <span class="muted">V1</span></h1><span id="connection" class="small">Local ML workstation</span></div>
+<section id="login" class="card login"><h2>Connect to the ML workstation</h2><p>All recordings, decisions and models stay on your server. Use its private access token.</p><input id="token" type="password" placeholder="Access token" autocomplete="off"><button class="primary" id="connect">Connect</button><p class="error" id="loginError"></p></section>
+<section id="app" class="hidden">
+<div class="card"><div class="metrics" id="metrics"></div><div class="progress"><div id="progress"></div></div></div>
+<div class="top"><div class="tabs"><button id="reviewTab" class="active">Review events</button><button id="trainTab">Training & results</button></div><span id="job" class="status"></span></div>
+<div class="error" id="error"></div>
+<section id="reviewPage" class="card">
+<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Smart queue</option><option value="unknown">Unresolved events</option><option value="hard">Hard negatives</option><option value="audit">Blind random audit</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Reveal evidence [E]</button></div></div>
+<div class="context-wrap"><canvas id="context"></canvas></div>
+<div class="canvas-wrap"><canvas id="plot"></canvas></div>
+<div id="details" class="small hidden"></div><div class="bar"><span class="small">Amber = proposed peak. Green = measured tight region. Click within ±100 ms of the peak to adjust it.</span><button id="resetPeak">Reset peak</button><span id="shift" class="small"></span></div>
+<div class="actions"><button id="tap" class="tap"><span class="key">1</span>TAP</button><button id="notTap" class="no"><span class="key">2</span>NOT TAP</button><button id="unsure" class="unsure"><span class="key">3</span>UNSURE</button><button id="undo"><span class="key">Z</span>Undo</button></div>
+<p class="small">Start blind. Reveal pointer, rhythm, folder and teacher only if needed. UNSURE stays excluded, rather than becoming a negative.</p>
+</section>
+<section id="trainPage" class="hidden">
+<div class="card"><h2>Recursive teacher</h2><p>Review difficult events, then refit the development-only teacher. Human answers never become overwritten. Audit decisions remain excluded from teacher fitting.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><label style="margin:0"><input type="checkbox" id="auto" checked> Automatically retrain after 100 new reviews</label></div><pre id="gate"></pre></div>
+<div class="card"><h2>Train embedded regression student</h2><p>Freeze current event decisions, refresh the teacher if needed, and train causal XGBoost regressors within 14 KiB. Compare with a binary control. Validate at FIRE 0.85, including four-sample peak coverage, double-tap recovery and placement stress.</p><div class="bar" id="caps"><label>Finger FP/min <input id="finger" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Fist FP/min <input id="fist" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Tap on hand FP/min <input id="hand" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Other FP/min <input id="other" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label></div><label><input id="confirm" type="checkbox"> Freeze current decisions for training. Leave unresolved events out.</label><button id="train" class="primary">Start regression training</button></div>
+<div class="card"><h2>Latest results</h2><div id="summary" class="muted">No trained model yet.</div><div class="bar" style="margin-top:12px"><button id="download">Download experimental C header</button><button id="final">Freeze and evaluate final fold once</button></div><pre id="result"></pre></div>
+</section>
+<section class="card"><div class="bar"><strong>Server activity</strong><button id="retry" class="right">Retry initialization</button><button id="toggleLog">Show log</button></div><pre class="hidden" id="log"></pre></section>
+</section></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let token='',event=null,revealed=false,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false;
+const nonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+async function api(path,body){const opt={headers:{Authorization:'Bearer '+token}};if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const res=await fetch('/api/'+path,opt);if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());return res.json()}
+function error(e){$('error').textContent=e?String(e.message||e):''}
+function control(){
+ const lock=busy||jobBusy||frozen;
+ for(const id of ['tap','notTap','unsure','resetPeak','evidence'])$(id).disabled=lock||!event;
+ $('undo').disabled=lock||!(stats.reviewed>0);$('teacher').disabled=lock||!stats.scan_complete;
+ $('train').disabled=lock||!stats.round||!(stats.reviewed>0)||!$('confirm').checked;
+ $('final').disabled=lock||!latest;$('download').disabled=!latest;
+ $('retry').disabled=lock||(stats.scan_complete&&stats.round);
+}
+function updateMetrics(){
+ const arr=[['Candidates',stats.total],['Reviewed',stats.reviewed],['Tap',stats.tap],['Not tap',stats.not_tap],['Unresolved',stats.unknown],['Teacher round',stats.round]];
+ const m=$('metrics');m.replaceChildren();for(const [name,value] of arr){const box=document.createElement('div');box.className='metric';const s=document.createElement('span');s.textContent=name;const b=document.createElement('strong');b.textContent=Number(value||0).toLocaleString();box.append(s,b);m.append(box)}
+ $('progress').style.width=(stats.total?100*(stats.total-stats.unknown)/stats.total:0)+'%';
+ $('gate').textContent=JSON.stringify({automatic:stats.auto,remaining_audits:stats.audit_remaining,seed_tap:stats.seed_tap,seed_negative:stats.seed_negative,inventory:stats.files,gate:stats.gate},null,2);
+}
+async function status(){
+ if(!token||polling)return;polling=true;
+ try{
+  const old=jobBusy,r=await api('status');stats=r.stats;latest=r.latest;jobBusy=r.job.status==='running';frozen=r.frozen;
+  $('job').textContent=frozen?'Final holdout frozen':(r.job.action||'Server')+' · '+r.job.status;
+  $('log').textContent=(r.job.error?r.job.error+'\n':'')+(r.job.log||'No log yet.');
+  updateMetrics();control();
+  if(old&&!jobBusy){await next();await results()}
+  else if(!event&&!jobBusy&&stats.round&&!busy&&!frozen)await next();
+  if($('auto').checked&&!jobBusy&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.review_revision-stats.teacher_revision>=100){
+   autoStarting=true;try{await startJob('teacher')}finally{autoStarting=false}
+  }
+ }catch(e){error(e)}finally{polling=false}
+}
+async function next(){
+ if(busy||jobBusy||frozen)return;
+ try{const r=await api('next?mode='+$('mode').value);event=r.event;revealed=false;seen=false;shift=null;request=nonce();render();control()}catch(e){error(e)}
+}
+function render(){
+ $('eventName').textContent=event?'Event '+event.id.slice(0,12):'No candidate in this queue';
+ $('anchor').textContent=event?(event.anchor?'Peak localized':'Needs a reliable peak'):'';
+ $('details').classList.toggle('hidden',!revealed);
+ $('evidence').textContent=revealed?'Hide evidence [E]':'Reveal evidence [E]';
+ if(event&&revealed)$('details').textContent='Folder: '+event.kind+' | Role: '+event.role+' | Source: '+event.source+' | Rhythm: '+event.rhythm+' | Teacher: '+(event.teacher==null?'not scored':event.teacher.toFixed(4))+' | Seed: '+event.seed+' | Auto: '+event.auto+' | Audit: '+event.audit;
+ $('shift').textContent=shift==null?'Original peak':(shift>=0?'+':'')+shift.toFixed(1)+' ms';
+ draw($('plot'),Number($('zoom').value),false);draw($('context'),3000,true)
+}
+function draw(canvas,zoom,context){
+ const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;
+ const dpr=window.devicePixelRatio||1;canvas.width=Math.round(rect.width*dpr);canvas.height=Math.round(rect.height*dpr);
+ const c=canvas.getContext('2d');c.scale(dpr,dpr);const w=rect.width,h=rect.height;
+ c.fillStyle='#16191d';c.fillRect(0,0,w,h);if(!event)return;
+ const left=62,right=12,top=8,bottom=20,W=w-left-right,H=h-top-bottom;
+ const x=t=>left+(t+zoom)/(2*zoom)*W;
+ const names=['ACC X','ACC Y','ACC Z','EMG 1','EMG 2','EMG 3'];
+ let v=[...event.acc,...event.emg],colors=['#6bceb7','#6badd8','#bba1df','#e2c081','#dca073','#dca0b8'];
+ if(context){v=[event.t.map((_,i)=>Math.max(...event.acc.map(a=>a[i]))),event.t.map((_,i)=>Math.max(...event.emg.map(a=>a[i])))];names.splice(0,names.length,'ACC max','EMG max');colors=['#69cdb8','#e2c081']}
+ if(revealed){names.push('Pointer','Beat');v.push(event.pointer,event.beat);colors.push('#ddd','#aaa')}
+ const lane=H/v.length;
+ c.font='11px system-ui';c.lineWidth=1;c.strokeStyle='#2b3037';c.fillStyle='#9a9fa7';
+ for(let i=0;i<=8;i++){const xx=left+W*i/8;c.beginPath();c.moveTo(xx,top);c.lineTo(xx,top+H);c.stroke();if(i%2===0)c.fillText(Math.round(-zoom+zoom*i/4),xx-13,h-4)}
+ if(event.bounds&&!context){c.fillStyle='rgba(105,205,184,.10)';c.fillRect(x(event.bounds[0]),top,x(event.bounds[1])-x(event.bounds[0]),H)}
+ const maxAbs=(arrays)=>Math.max(.5,...arrays.map(a=>a.reduce((m,z)=>Math.max(m,Math.abs(z)),0)));
+ const accMax=maxAbs(context?[v[0]]:v.slice(0,3)),emgMax=maxAbs(context?[v[1]]:v.slice(3,6));
+ v.forEach((arr,i)=>{
+  const start=top+i*lane;const isEvidence=i>=(context?2:6);const max=isEvidence?1:(context?i===0:i<3)?accMax:emgMax;
+  const baseline=start+lane*.78;c.fillStyle=colors[i];c.fillText(names[i],5,start+lane*.43);
+  c.strokeStyle='#2b3037';c.beginPath();c.moveTo(left,baseline);c.lineTo(left+W,baseline);c.stroke();
+  c.save();c.beginPath();c.rect(left,start,W,lane);c.clip();c.strokeStyle=colors[i];c.lineWidth=1.5;c.beginPath();
+  let first=true;for(let j=0;j<event.t.length;j++){const xx=x(event.t[j]),yy=baseline-arr[j]/max*lane*.65;if(first){c.moveTo(xx,yy);first=false}else c.lineTo(xx,yy)}c.stroke();c.restore();
+ });
+ c.strokeStyle='#e2c081';c.lineWidth=1.6;c.beginPath();c.moveTo(x(shift??0),top);c.lineTo(x(shift??0),top+H);c.stroke()
+}
+async function save(decision){
+ if(busy||jobBusy||frozen||!event)return;busy=true;control();error(null);
+ try{await api('review',{event_id:event.id,decision,evidence:seen,shift,request});event=null;render()}
+ catch(e){error(e)}
+ finally{busy=false;control();await status();if(!event)await next()}
+}
+async function startJob(action,body={}){
+ if(busy||jobBusy||frozen)return;busy=true;control();error(null);
+ try{await api(action,body);jobBusy=true;event=null;render();$('log').classList.remove('hidden');await status()}catch(e){error(e)}
+ finally{busy=false;control()}
+}
+async function results(){
+ try{const r=await api('results');$('result').textContent=Object.keys(r).length?JSON.stringify(r,null,2):'';
+ const m=r.winner?.nominal;const s=r.winner?.placement;
+ $('summary').textContent=m? r.status+' | '+r.size_bytes+' bytes | nominal recall '+(100*m.recall).toFixed(1)+'% | four observed samples '+(100*m.four_fraction).toFixed(1)+'% | shifted recall '+(100*s.recall).toFixed(1)+'%':'No trained model yet.'}
+ catch(e){error(e)}
+}
+async function login(){
+ token=$('token').value.trim();$('loginError').textContent='';
+ try{await api('status');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('token').value='';$('connection').textContent='Connected · private server';await status();await results()}
+ catch(e){$('loginError').textContent=e.message;token=''}
+}
+$('connect').onclick=login;$('token').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
+$('tap').onclick=()=>save(1);$('notTap').onclick=()=>save(0);$('unsure').onclick=()=>save(-1);
+$('undo').onclick=async()=>{if(busy||jobBusy)return;busy=true;try{await api('undo',{});event=null}catch(e){error(e)}finally{busy=false;await status();await next()}};
+$('evidence').onclick=()=>{revealed=!revealed;seen=seen||revealed;render()};
+$('resetPeak').onclick=()=>{shift=null;render()};
+$('plot').addEventListener('click',e=>{if(!event||busy||jobBusy)return;const r=e.currentTarget.getBoundingClientRect(),z=Number($('zoom').value);const at=(e.clientX-r.left-62)/(r.width-74)*2*z-z;if(Math.abs(at)<=100){shift=at;render()}});
+$('zoom').onchange=render;$('mode').onchange=next;$('confirm').onchange=control;
+$('teacher').onclick=()=>startJob('teacher');$('retry').onclick=()=>startJob('initialize');
+$('train').onclick=()=>{if(!$('confirm').checked)return;const body={confirm:true};for(const k of ['finger','fist','hand','other'])body[k]=Number($(k).value);startJob('train',body)};
+$('final').onclick=()=>{if(confirm('Open final fold 0 exactly once? This permanently freezes review and training in this state.'))startJob('final',{confirm:true})};
+$('download').onclick=async()=>{try{const res=await fetch('/api/header',{headers:{Authorization:'Bearer '+token}});if(!res.ok)throw new Error(await res.text());const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download='TAP_EVENT.h';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(e){error(e)}};
+function tab(train){$('reviewPage').classList.toggle('hidden',train);$('trainPage').classList.toggle('hidden',!train);$('reviewTab').classList.toggle('active',!train);$('trainTab').classList.toggle('active',train);if(train)results();else render()}
+$('reviewTab').onclick=()=>tab(false);$('trainTab').onclick=()=>tab(true);
+$('toggleLog').onclick=()=>{$('log').classList.toggle('hidden');$('toggleLog').textContent=$('log').classList.contains('hidden')?'Show log':'Hide log'};
+document.addEventListener('keydown',e=>{if(!token||$('reviewPage').classList.contains('hidden')||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement?.tagName)||e.repeat)return;if(e.key==='1')save(1);else if(e.key==='2')save(0);else if(e.key==='3')save(-1);else if(e.key.toLowerCase()==='e'&&!$('evidence').disabled)$('evidence').click();else if(e.key.toLowerCase()==='z'&&!$('undo').disabled)$('undo').click()});
+new ResizeObserver(()=>{if(event)render()}).observe($('plot'));
+setInterval(status,5000);
+</script></body></html>

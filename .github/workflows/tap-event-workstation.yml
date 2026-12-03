@@ -1,0 +1,30 @@
+name: Tap event workstation smoke
+on:
+  push:
+    branches: [tap-event-workstation]
+    paths: ['event_workstation/**', 'train_event_regression.py', '.github/workflows/tap-event-workstation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /event_workstation/
+            /claude_labeling/*.py
+            /fold_split.py
+            /export_plus.py
+            /tap_f1_features.py
+            /tap_f1_augment.py
+            /research/gesture/*.py
+            /train_event_regression.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r event_workstation/requirements.txt
+      - run: python -m compileall -q event_workstation train_event_regression.py
+      - run: python -m pytest -q event_workstation/tests
