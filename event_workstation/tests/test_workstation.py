@@ -243,3 +243,27 @@ def test_bidirectional_committee_gates_and_temporal_guard():
     assert gate["0"]["enabled"] and auto[-1]==0 and np.all(auto[:-1]==-1)
     auto,gate=gate_classes(allrows,cls,audit,y,wilson_lower,set())
     assert not gate["0"]["enabled"] and auto[-1]==-1
+
+
+def test_pattern_cache_and_committee_queue(tmp_path):
+    from event_workstation.active import patterns
+    from event_workstation.engine import next_event,answer
+    st=State(tmp_path)
+    ids=[f"{i:064x}" for i in range(1,13)]
+    rng=np.random.default_rng(11)
+    features=rng.normal(size=(12,17*39)).astype(np.float32)
+    rows=[dict(id=i,kind="TAP") for i in ids]
+    a,da=patterns(st,rows,features)
+    b,db=patterns(st,rows,features)
+    assert np.array_equal(a,b) and np.allclose(da,db)
+    with st.connect() as c:
+        for i,ident in enumerate(ids):
+            c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(ident,"TAP.csv",1,"TAP","normal","checked",2000,""))
+            c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (ident,ident,1500,"contact","jolt","",1,-1,0,features[i].tobytes(),1490,1520,.7))
+            c.execute("INSERT INTO pattern VALUES(?,?,?,?,?,?,?)",(ident,1,int(a[i]),float(da[i]),.7,.6,-1))
+    row,reason=next_event(st,"smart",with_reason=True)
+    assert row is not None and reason=="representative"
+    answer(st,row["id"],1,True,None,"rep",reason)
+    with st.connect() as c:
+        assert c.execute("SELECT kind FROM review_selection").fetchone()[0]=="representative"

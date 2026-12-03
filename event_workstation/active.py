@@ -117,7 +117,7 @@ def temporal_candidates(rows,a,b):
 def audit_partition(ident):
     return "verification" if int(ident[8],16)<8 else "audit"
 
-def gate_classes(rows,cls,audit,labels,wilson,verification):
+def gate_classes(rows,cls,audit,labels,wilson,verification,scores=None):
     """Empirical held-out checks by distinct recording; not formal risk control.
 
     The verification cohort informs promotion. Monitoring audits are separate.
@@ -127,7 +127,7 @@ def gate_classes(rows,cls,audit,labels,wilson,verification):
     for target in (0,1):
         chosen={}
         for i,r in enumerate(rows):
-            if (cls[i]==target and audit[i] and r["id"] in verification and
+            if (cls[i]==target and audit[i] and r["seed"]==-1 and r["id"] in verification and
                 audit_partition(r["id"])=="verification" and r["human"] in (0,1) and not r["evidence"]):
                 # deterministic one representative per recording
                 chosen.setdefault(r["sha"],i)
@@ -143,10 +143,10 @@ def gate_classes(rows,cls,audit,labels,wilson,verification):
     by={}
     for i in np.flatnonzero(auto==1):by.setdefault(rows[i]["sha"],[]).append(i)
     for group in by.values():
-        last=None
-        for i in sorted(group,key=lambda i:rows[i]["at"]):
+        accepted=[]
+        for i in sorted(group,key=lambda i:(-(scores[i] if scores is not None else 0),rows[i]["at"])):
             t=float(rows[i]["at"])
-            if last is not None and t-last<70:auto[i]=-1
-            else:last=t
+            if any(abs(t-v)<70 for v in accepted):auto[i]=-1
+            else:accepted.append(t)
     gate["1"]["promoted"]=int(np.sum(auto==1))
     return auto,gate

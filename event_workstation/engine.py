@@ -395,6 +395,8 @@ def learning_snapshot(c,rnd,baseline=False):
         COALESCE(SUM(h.decision=-1),0) unsure,
         COALESCE(SUM(COALESCE(h.decision,NULLIF(e.seed,-1),e.auto)=-1),0) unresolved,
         COALESCE(SUM(e.auto>=0 AND h.seq IS NULL),0) promoted,
+        COALESCE(SUM(e.auto=1 AND h.seq IS NULL AND e.seed=-1),0) promoted_tap,
+        COALESCE(SUM(e.auto=0 AND h.seq IS NULL AND e.seed=-1),0) promoted_not_tap,
         COALESCE(SUM(h.seq IS NULL AND e.seed=-1 AND e.auto=-1 AND e.score IS NOT NULL),0) scored_unresolved,
         COALESCE(SUM(h.seq IS NULL AND e.seed=-1 AND e.auto=-1 AND e.score>=.98),0) likely_tap,
         COALESCE(SUM(h.seq IS NULL AND e.seed=-1 AND e.auto=-1 AND e.score<=.02),0) likely_non_event,
@@ -523,7 +525,7 @@ def teacher(st):
     with st.connect() as c:
         verified={r[0] for r in c.execute("""SELECT h.event_id FROM review h
           JOIN review_selection q ON q.seq=h.seq WHERE h.undone IS NULL AND q.kind='verification' AND h.evidence=0""")}
-    auto,gate=active.gate_classes(rows,candidate,audit,y,wilson_lower,verified)
+    auto,gate=active.gate_classes(rows,candidate,audit,y,wilson_lower,verified,score)
     with st.connect() as c:
         c.execute("DELETE FROM pattern")
         c.executemany("INSERT INTO pattern VALUES(?,?,?,?,?,?,?)",
@@ -586,10 +588,10 @@ def next_event(st,mode="smart",with_reason=False):
                    FROM review h JOIN review_selection q ON q.seq=h.seq
                    JOIN event e ON e.id=h.event_id JOIN pattern p ON p.event_id=e.id
                    WHERE h.undone IS NULL AND h.evidence=0 AND q.kind='verification'
-                   AND p.eligible IN (0,1) GROUP BY p.eligible""")}
+                   AND e.seed=-1 AND p.eligible IN (0,1) GROUP BY p.eligible""")}
                 for target in sorted((0,1),key=lambda k:verified_counts.get(k,0)):
                     row=c.execute(joined+""" AND e.audit=1 AND substr(e.id,9,1) IN ('0','1','2','3','4','5','6','7')
-                      AND p.eligible=? AND NOT EXISTS (SELECT 1 FROM review h2 JOIN event e2 ON e2.id=h2.event_id
+                      AND e.seed=-1 AND p.eligible=? AND NOT EXISTS (SELECT 1 FROM review h2 JOIN event e2 ON e2.id=h2.event_id
                         JOIN review_selection q2 ON q2.seq=h2.seq
                         WHERE h2.undone IS NULL AND h2.evidence=0 AND q2.kind='verification' AND e2.sha=e.sha)
                       ORDER BY e.id LIMIT 1""",(target,)).fetchone()

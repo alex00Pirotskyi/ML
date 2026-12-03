@@ -164,7 +164,7 @@ function renderLearning(){
  const delta=(v,old,scale=1,suffix='')=>v==null||old==null?'Collecting data':((v-old)>=0?'+':'')+((v-old)*scale).toFixed(scale===100?1:0)+suffix+' vs R'+a.round;
  $('learningSummary').textContent='Round '+b.round+' · '+rows.length+' measured round'+(rows.length===1?'':'s');
  m.append(
-  metricLine('Verified auto-labels',fmtNum(b.promoted),'Accepted positives and negatives; confidence alone does not count'),
+  metricLine('Auto TAP / NOT TAP',b.promoted_tap==null?'—':fmtNum(b.promoted_tap)+' / '+fmtNum(b.promoted_not_tap),'Accepted by the empirical verification gates'),
   metricLine('Blind balanced agreement',fmtPct(b.audit.balanced),delta(b.audit.balanced,a.audit.balanced,100,' pp')),
   metricLine('Unresolved',fmtNum(b.unresolved),delta(b.unresolved,a.unresolved)),
   metricLine('Teacher promotions',fmtNum(b.promoted),delta(b.promoted,a.promoted)),
