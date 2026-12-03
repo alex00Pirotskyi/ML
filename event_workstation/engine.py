@@ -130,6 +130,14 @@ def event_features(s,p,at):
     result=np.stack([np.interp(grid,t,v[:,i]) for i in range(v.shape[1])],axis=1)
     return result.astype("<f4").ravel()
 
+class ContactModel:
+    """Same fixed contact ensemble, one thread per prediction for small recordings."""
+    def __init__(self):
+        self._model=LG.contact_models()
+        self.spec=self._model.spec
+    def predict(self,X,group):
+        return np.mean([m.predict(X,num_threads=1) for m in self._model.m],axis=0),-1
+
 def contact_quality(df,model):
     fields=TS.WL_COLS+[f"p_core->wl_{k}[CH{c}]" for k in ("head","tail") for c in (1,2,3)]
     fields+=TS.EMG_COLS+[f"p_core->emg_psd_mean[CH{c}][{z}]" for c in (1,2,3) for z in range(5)]
@@ -257,7 +265,8 @@ def scan(st):
     mf=digest(json.dumps(sorted(manifest)).encode())
     if st.get("manifest") not in (None,mf):raise RuntimeError("Recording inventory changed; use a new state")
     st.set("manifest",mf)
-    contact=LG.contact_models()
+    print('INVENTORY VERIFIED',len(manifest),'unique file hashes',flush=True)
+    contact=ContactModel()
     for sha,rel,fold,kind in manifest:
         counts["files"]+=1
         path=data_path(rel)
@@ -382,39 +391,44 @@ def teacher(st):
     print("TEACHER COMPLETE",gate,"promoted",int((auto>=0).sum()),flush=True)
 
 def stats(st):
+    # SQL aggregation avoids materializing feature blobs or the entire queue
+    # on every browser poll.
     with st.connect() as c:
-        rows=list(c.execute(LIGHT+" AND r.fold IN(1,2,3)"))
+        row=c.execute("""SELECT COUNT(*) total,
+            COALESCE(SUM(h.seq IS NOT NULL),0) reviewed,
+            COALESCE(SUM(COALESCE(h.decision,NULLIF(e.seed,-1),e.auto)=1),0) tap,
+            COALESCE(SUM(COALESCE(h.decision,NULLIF(e.seed,-1),e.auto)=0),0) not_tap,
+            COALESCE(SUM(COALESCE(h.decision,NULLIF(e.seed,-1),e.auto)=-1),0) unknown,
+            COALESCE(SUM(e.auto>=0),0) auto,
+            COALESCE(SUM(e.audit=1 AND h.seq IS NULL),0) audit_remaining,
+            COALESCE(SUM(e.seed=1),0) seed_tap,
+            COALESCE(SUM(e.seed=0),0) seed_negative
+            FROM event e JOIN rec r ON r.sha=e.sha
+            LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL
+            WHERE r.quality='checked' AND r.fold IN(1,2,3)""").fetchone()
+        counts=dict(row)
         files=[dict(r) for r in c.execute("SELECT fold,quality,COUNT(*) files FROM rec GROUP BY fold,quality")]
-    counts={"total":len(rows),"reviewed":sum(r["human"] is not None for r in rows),
-            "tap":0,"not_tap":0,"unknown":0,"auto":0,"audit_remaining":0,
-            "seed_tap":sum(r["seed"]==1 for r in rows),"seed_negative":sum(r["seed"]==0 for r in rows)}
-    for r in rows:
-        v=decision(r);counts[{1:"tap",0:"not_tap",-1:"unknown"}[v]]+=1
-        counts["auto"]+=int(r["auto"]>=0)
-        counts["audit_remaining"]+=int(r["audit"] and r["human"] is None)
     return dict(counts,files=files,round=st.get("round",0),gate=st.get("gate",{}),
-                scan_complete=st.get("scan_complete",False),review_revision=st.get("review_revision",0),teacher_revision=st.get("teacher_revision",0))
+                scan_complete=st.get("scan_complete",False),
+                review_revision=st.get("review_revision",0),teacher_revision=st.get("teacher_revision",0))
 
 def next_event(st,mode="smart"):
+    base=LIGHT+" AND r.fold IN(1,2,3) AND h.seq IS NULL"
     with st.connect() as c:
-        rows=list(c.execute(LIGHT+" AND r.fold IN(1,2,3) AND h.seq IS NULL"))
         reviewed=c.execute("SELECT COUNT(*) FROM review WHERE undone IS NULL").fetchone()[0]
-    if mode=="audit" or (mode=="smart" and reviewed%7==6):
-        cand=[r for r in rows if r["audit"]]
-        # Random fixed hash ordering, not score ordering, for audit.
-        if cand:return min(cand,key=lambda r:r["id"])
-        if mode=="audit":return None
-    cand=[r for r in rows if not r["audit"]]
-    if mode=="unknown":cand=[r for r in cand if decision(r)==-1]
-    if mode=="hard":cand=[r for r in cand if r["kind"] in NEG or r["beat"]=="off"]
-    if not cand:return None
-    def priority(r):
-        p=r["score"] if r["score"] is not None else .5
-        hard=r["kind"] in NEG or r["beat"]=="off"
-        conflict=(r["seed"]==0 and p>=.5) or (r["seed"]==1 and p<.5)
-        return (int(conflict)*5+int(hard)*2+int(r["role"] in ("weak","second","recovered","missing_contact"))*2
-                +int(decision(r)==-1)*3+(1-abs(p-.5)*2),r["id"])
-    return max(cand,key=priority)
+        if mode=="audit" or (mode=="smart" and reviewed%7==6):
+            r=c.execute(base+" AND e.audit=1 ORDER BY e.id LIMIT 1").fetchone()
+            if r is not None or mode=="audit":return r
+        q=base+" AND e.audit=0"
+        if mode=="unknown":q+=" AND COALESCE(NULLIF(e.seed,-1),e.auto)=-1"
+        if mode=="hard":q+=" AND (r.kind IN ('FINGER','WRIST','ARM','BAND','NOTHING') OR e.beat='off')"
+        return c.execute(q+""" ORDER BY (
+          5*((e.seed=0 AND COALESCE(e.score,.5)>=.5) OR (e.seed=1 AND COALESCE(e.score,.5)<.5))
+          +2*(r.kind IN ('FINGER','WRIST','ARM','BAND','NOTHING') OR e.beat='off')
+          +2*(e.role IN ('weak','second','recovered','missing_contact'))
+          +3*(COALESCE(NULLIF(e.seed,-1),e.auto)=-1)
+          +1-ABS(COALESCE(e.score,.5)-.5)*2
+          ) DESC,e.id DESC LIMIT 1""").fetchone()
 
 def clip(st,r):
     df,_=read_df(data_path(r["path"]),r["sha"])

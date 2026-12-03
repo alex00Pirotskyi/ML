@@ -14,7 +14,7 @@ from xgboost import XGBRegressor,XGBClassifier
 
 from .engine import (ROOT,State,SELECT,LIGHT,DEV,VALID,FINAL,POS,NEG,TS,LG,digest,
                      read_df,data_path,atomic_json,decision,proposals,contact_quality,
-                     tight_bounds,subtype)
+                     tight_bounds,subtype,ContactModel)
 import tap_f1_features as F
 import tap_f1_augment as AUG
 from export_plus import estimate_compact_tree_payload,export_to_c_header,validate_feature_schema_accessors
@@ -197,7 +197,7 @@ def validation_records(st,fold,final=False):
     with st.connect() as c:
         rows=list(c.execute("SELECT * FROM rec WHERE fold=? AND quality=? ORDER BY sha",
                             (fold,"reserved" if final else "checked")))
-    out=[];contact=LG.contact_models() if final else None
+    out=[];contact=ContactModel() if final else None
     errors=[]
     for r in rows:
         path=data_path(r["path"])
