@@ -267,3 +267,55 @@ def test_pattern_cache_and_committee_queue(tmp_path):
     answer(st,row["id"],1,True,None,"rep",reason)
     with st.connect() as c:
         assert c.execute("SELECT kind FROM review_selection").fetchone()[0]=="representative"
+
+
+def test_named_session_migration_shared_labels_and_scoped_undo(tmp_path):
+    from event_workstation.engine import answer
+    st=State(tmp_path)
+    ids=["a"*64,"b"*64,"c"*64,"d"*64]
+    with st.connect() as db:
+        for ident in ids:
+            db.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(ident,"TAP.csv",1,"TAP","normal","checked",2000,""))
+            db.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (ident,ident,1500,"contact","jolt","",1,-1,0,b"f",1490,1520,.7))
+    answer(st,ids[0],1,False,None,"legacy")
+    st.set("review_session",dict(event_id=ids[1],mode="hard",zoom=1000,interval=25,shift=12,seen=True))
+    with TestClient(create_app(st,"",False,no_auth=True)) as c:
+        imported=c.get("/api/sessions").json()["sessions"]
+        assert len(imported)==1 and imported[0]["name"]=="Recovered session"
+        recovered=imported[0]["id"]
+        assert imported[0]["reviewed"]==1 and imported[0]["tap"]==1
+        old=c.get("/api/sessions/"+recovered).json()["checkpoint"]
+        assert old["event_id"]==ids[1] and old["zoom"]==1000
+        new=c.post("/api/sessions",json={"name":"Second review"}).json()
+        sid=new["session"]["id"]
+        assert new["session"]["reviewed"]==0 and new["checkpoint"]["interval"]==10
+        assert c.post("/api/sessions",json={"name":" second REVIEW "}).status_code==409
+        assert c.post("/api/sessions",json={"name":" "}).status_code==409
+        assert c.post("/api/review",json=dict(event_id=ids[1],decision=0,request="missing-session")).status_code==409
+        assert c.post("/api/review",json=dict(event_id=ids[1],decision=0,request="named",session_id=sid)).status_code==200
+        assert c.post("/api/review",json=dict(event_id=ids[1],decision=0,request="named",session_id=sid)).status_code==200
+        assert c.post("/api/review",json=dict(event_id=ids[1],decision=0,request="named",session_id=recovered)).status_code==409
+        assert c.get("/api/status?session_id="+sid).json()["session"]["not_tap"]==1
+        assert c.get("/api/status").json()["stats"]["reviewed"]==2
+        # The old cursor points to a completed shared event and is skipped.
+        assert c.get("/api/sessions/"+recovered).json()["checkpoint"]["event_id"] is None
+        saved=c.post("/api/sessions/"+sid+"/checkpoint",json=dict(event_id=ids[2],zoom=250,interval=50,shift=-10,show_labels=True)).json()["session"]
+        assert saved["seen"]
+        assert c.post("/api/sessions/"+recovered+"/checkpoint",json=dict(event_id=ids[3],zoom=3000,interval=25)).status_code==200
+        # Undo from the first session does not undo the later answer in the second.
+        assert c.post("/api/undo?session_id="+recovered,json={}).json()["undone"]==ids[0]
+        assert c.post("/api/undo",json={}).status_code==409
+        assert c.get("/api/status?session_id="+sid).json()["session"]["reviewed"]==1
+    with TestClient(create_app(State(tmp_path),"",False,no_auth=True)) as c:
+        assert len(c.get("/api/sessions").json()["sessions"])==2
+        a=c.get("/api/sessions/"+recovered).json()
+        b=c.get("/api/sessions/"+sid).json()
+        assert a["session"]["reviewed"]==0 and a["checkpoint"]["event_id"]==ids[3]
+        assert b["session"]["reviewed"]==1 and b["checkpoint"]["event_id"]==ids[2]
+        assert b["checkpoint"]["zoom"]==250 and b["checkpoint"]["interval"]==50
+        assert b["checkpoint"]["shift"]==-10 and b["checkpoint"]["seen"] is True
+        assert c.post("/api/review",json=dict(event_id=ids[2],decision=1,request="cross-exposed",session_id=recovered,evidence=False)).status_code==200
+    with st.connect() as db:
+        assert db.execute("SELECT evidence FROM review WHERE request='cross-exposed'").fetchone()[0]==1
+        assert db.execute("SELECT evidence FROM review WHERE request='named'").fetchone()[0]==1

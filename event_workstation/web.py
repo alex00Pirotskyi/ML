@@ -19,6 +19,7 @@ import uvicorn
 from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY,learning_baseline,learning_history
 from .jobs import Jobs
 from .active import POLICY as ACTIVE_POLICY
+from . import sessions
 
 WEB=Path(__file__).resolve().parent/"index.html"
 
@@ -29,6 +30,7 @@ class Review(BaseModel):
     shift:float|None=None
     request:str=Field(min_length=1,max_length=100)
     queue_reason:Literal["discovery","challenge","audit","inspection","other","representative","rare","verification"]="other"
+    session_id:str|None=Field(default=None,pattern="^[0-9a-f]{32}$")
 
 class Session(BaseModel):
     event_id:str|None=Field(default=None,pattern="^[0-9a-f]{64}$")
@@ -41,6 +43,9 @@ class Session(BaseModel):
     revealed:bool=False
     seen:bool=False
     shift:float|None=Field(default=None,ge=-100,le=100,allow_inf_nan=False)
+
+class NewSession(BaseModel):
+    name:str=Field(min_length=1,max_length=80)
 
 class Train(BaseModel):
     confirm:bool=False
@@ -111,14 +116,18 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             return learning_history(st)
 
     @app.get("/api/status",dependencies=protected)
-    def status():
+    def status(session_id:str|None=Query(default=None,pattern="^[0-9a-f]{32}$")):
         with mutex:ensure_policy()
+        own=None
+        if session_id:
+            rows=sessions.summaries(st,session_id)
+            if not rows:raise HTTPException(404,"Session not found")
+            own=rows[0]
         return dict(job=jobs.status(),stats=stats(st),latest=st.get("latest_student"),
-                    frozen=bool(st.get("final_used")))
+                    frozen=bool(st.get("final_used")),session=own)
 
-    def current_session():
-        saved=st.get("review_session")
-        if not saved:return None
+    def valid_checkpoint(saved):
+        if not saved:return saved
         if saved.get("event_id"):
             row=inspect_event(st,saved["event_id"])
             # A review may have committed just before the browser closed.
@@ -128,15 +137,49 @@ def create_app(st,token,autostart=True,*,no_auth=False):
                            show_labels=False,revealed=False,seen=False)
         return saved
 
+    @app.get("/api/sessions",dependencies=protected)
+    def list_sessions():
+        with mutex:sessions.migrate(st)
+        return {"sessions":sessions.summaries(st)}
+
+    def named_info(ident):
+        rows=sessions.summaries(st,ident)
+        if not rows:raise HTTPException(404,"Session not found")
+        return {"session":rows[0],"checkpoint":valid_checkpoint(sessions.checkpoint(st,ident))}
+
+    @app.post("/api/sessions",dependencies=protected)
+    def new_session(body:NewSession):
+        with mutex:
+            sessions.migrate(st)
+            try:ident=sessions.create(st,body.name,Session().model_dump())
+            except ValueError as e:raise HTTPException(409,str(e)) from e
+            return named_info(ident)
+
+    @app.get("/api/sessions/{ident}",dependencies=protected)
+    def resume_session(ident:str):
+        return named_info(ident)
+
+    @app.post("/api/sessions/{ident}/checkpoint",dependencies=protected)
+    def named_checkpoint(ident:str,body:Session):
+        with mutex:
+            data=valid_checkpoint(body.model_dump())
+            data["seen"]=bool(data["seen"] or data["show_labels"] or data["revealed"] or data["inspection"])
+            try:data=sessions.save(st,ident,data)
+            except KeyError as e:raise HTTPException(404,"Session not found") from e
+            return {"session":data}
+
+    # Compatibility endpoints for older clients, before named sessions
+    # have been created. The browser now uses only the named APIs.
     @app.get("/api/session",dependencies=protected)
     def get_session():
-        return {"session":current_session()}
+        return {"session":valid_checkpoint(st.get("review_session"))}
 
     @app.post("/api/session",dependencies=protected)
     def save_session(body:Session):
         # One shared operator checkpoint per state directory. This is UI
         # metadata only; review answers remain independently transactional.
         with mutex:
+            if sessions.summaries(st):raise HTTPException(409,"Select a named session first")
             data=body.model_dump()
             if data["event_id"]:
                 row=inspect_event(st,data["event_id"])
@@ -164,15 +207,16 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     def review(body:Review):
         with mutex:
             writable()
-            try:answer(st,body.event_id,body.decision,body.evidence,body.shift,body.request,body.queue_reason)
+            try:answer(st,body.event_id,body.decision,body.evidence,body.shift,body.request,body.queue_reason,body.session_id)
             except ValueError as e:raise HTTPException(409,str(e)) from e
         return {"saved":True}
 
     @app.post("/api/undo",dependencies=protected)
-    def review_undo():
+    def review_undo(session_id:str|None=Query(default=None,pattern="^[0-9a-f]{32}$")):
         with mutex:
             writable()
-            return {"undone":undo(st)}
+            try:return {"undone":undo(st,session_id)}
+            except ValueError as e:raise HTTPException(409,str(e)) from e
 
     @app.post("/api/initialize",dependencies=protected)
     def initialize():

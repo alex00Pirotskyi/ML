@@ -4,11 +4,18 @@
 <style>
 :root{color-scheme:dark;--bg:#101215;--panel:#181b20;--line:#2b3037;--muted:#9a9fa7;--text:#eceeef;--green:#69cdb8;--red:#f08d89;--gold:#e2c081}*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-system,sans-serif}main{max-width:1600px;margin:auto;padding:22px}h1{font-size:18px;letter-spacing:3px;margin:0}h2{font-size:18px;font-weight:600}p{line-height:1.6;color:var(--muted)}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:#24282e;border:1px solid var(--line);padding:10px 16px;border-radius:6px}button:hover:not(:disabled){border-color:#8f9aa5;background:#30353c}button:disabled{opacity:.38;cursor:default}input,select{background:#121418;border:1px solid var(--line);border-radius:6px;padding:10px}button.primary{background:var(--green);color:#10231e;border:0;font-weight:700}.top,.bar,.actions,.tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.top{justify-content:space-between;margin-bottom:20px}.muted,.small{color:var(--muted)}.small{font-size:12px}.card{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:16px;margin-bottom:12px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px}.metric span{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}.metric strong{display:block;font-size:25px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:3px}.progress{height:4px;border-radius:3px;background:#30343b;margin-top:15px;overflow:hidden}.progress div{height:100%;background:var(--green);width:0}.login{max-width:450px;margin:12vh auto}.login input{width:100%;margin-bottom:14px}.hidden{display:none!important}.status{color:var(--gold);font-size:13px}.error{color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}.review-head{justify-content:space-between}.canvas-wrap{height:clamp(360px,53vh,650px);border:1px solid var(--line);border-radius:8px;margin:12px 0;position:relative}canvas{width:100%;height:100%;display:block;cursor:crosshair}.context-wrap{height:112px;border:1px solid var(--line);border-radius:8px;margin-bottom:12px}#context{cursor:default}.actions{justify-content:center;margin-top:12px}.actions button{min-width:150px;font-weight:650;font-size:15px;padding:14px}.tap{color:var(--green);background:#18302c}.no{color:var(--red);background:#322322}.unsure{color:var(--gold);background:#332d20}.key{font-size:11px;opacity:.65;margin-right:12px}.tabs button.active{border-color:var(--green);color:var(--green)}pre{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;color:#b8c1cb;font:12px ui-monospace,monospace;max-height:360px}label{display:block;margin:10px 0}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;border-bottom:1px solid var(--line);padding:9px 6px}th{font-weight:500;color:var(--muted)}.right{margin-left:auto}.good{color:var(--green)}.warn{color:var(--gold)}.danger{color:var(--red)}@media(max-width:750px){main{padding:12px}.actions button{min-width:90px}.metric strong{font-size:19px}.canvas-wrap{height:450px}}
-.recording-wrap{height:160px;border:1px solid var(--line);border-radius:8px;margin:10px 0}.recording-wrap canvas{cursor:pointer}.filename{font:13px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;color:#eceeef;margin:9px 0 4px}.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.file-status{font-size:12px;line-height:1.5;color:var(--muted);margin:7px 0}.selected-label{font-size:12px;color:var(--muted);margin:8px 0;overflow-wrap:anywhere}.outline{border-color:#7b8793!important}.overview-tip{color:var(--muted);font-size:12px}</style></head>
+.recording-wrap{height:160px;border:1px solid var(--line);border-radius:8px;margin:10px 0}.recording-wrap canvas{cursor:pointer}.filename{font:13px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;color:#eceeef;margin:9px 0 4px}.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.file-status{font-size:12px;line-height:1.5;color:var(--muted);margin:7px 0}.selected-label{font-size:12px;color:var(--muted);margin:8px 0;overflow-wrap:anywhere}.outline{border-color:#7b8793!important}.overview-tip{color:var(--muted);font-size:12px}.session-picker{max-width:760px;margin:8vh auto}.session-picker h2{margin-top:0}.session-name-input{width:100%;margin:6px 0 12px}.session-row{display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding:14px 0}.session-row strong{display:block;overflow-wrap:anywhere}.session-row button{flex-shrink:0}.session-row .small{margin-top:4px}.session-picker h3{font-size:14px;margin:22px 0 10px}.session-row:last-child{padding-bottom:0}</style></head>
 <body><main>
 <div class="top"><h1>TAP / EVENT <span class="muted">V1</span></h1><span id="connection" class="small">Local ML workstation</span></div>
 <section id="login" class="card login"><h2>Connect to the ML workstation</h2><p>All recordings, decisions and models stay on your server. Use its private access token.</p><input id="token" type="password" placeholder="Access token" autocomplete="off"><button class="primary" id="connect">Connect</button><p class="error" id="loginError"></p></section>
+<section id="sessionPicker" class="card session-picker hidden">
+<h2>Choose a review session</h2>
+<p>Start a named session or continue your previous work. All sessions share confirmed labels and the teacher; review progress and view settings are saved separately.</p>
+<form id="newSessionForm"><label for="newSessionName">Start a new session</label><input id="newSessionName" class="session-name-input" maxlength="80" required placeholder="Session name, e.g. Tap review — 5 Dec" autocomplete="off"><button class="primary" id="createSession" type="submit">Start new session</button></form>
+<h3>Resume session</h3><div id="savedSessions"></div><p class="error" id="sessionError"></p>
+</section>
 <section id="app" class="hidden">
+<div class="card bar"><div><div class="small">Active session</div><strong id="activeSessionName"></strong><div class="small" id="activeSessionCounts"></div></div><button class="right" id="switchSession">Save &amp; switch session</button></div>
 <div class="card"><div class="metrics" id="metrics"></div><div class="progress"><div id="progress"></div></div></div>
 <div class="top"><div class="tabs"><button id="reviewTab" class="active">Review events</button><button id="trainTab">Training & results</button></div><span id="job" class="status"></span></div>
 <div class="error" id="error"></div>
@@ -45,9 +52,9 @@ const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
 let token='',event=null,revealed=false,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false,loading=false,resumePending=null;
 let checkpointWrites=Promise.resolve(),checkpointSeq=0;
-let learningKey='',learningData=null;
+let learningKey='',learningData=null,sessionId='',sessionInfo=null,sessionOpening=false;
 const nonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
-async function api(path,body){const opt={headers:{Authorization:'Bearer '+token}};if(path==='session'&&body!==undefined)opt.keepalive=true;if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const res=await fetch('/api/'+path,opt);if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());return res.json()}
+async function api(path,body){const opt={headers:{Authorization:'Bearer '+token}};if((path==='session'||path.endsWith('/checkpoint'))&&body!==undefined)opt.keepalive=true;if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const res=await fetch('/api/'+path,opt);if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());return res.json()}
 function error(e){$('error').textContent=e?String(e.message||e):''}
 function sessionSnapshot(){
  const pending=!event&&resumePending?.event_id?resumePending:null;
@@ -61,14 +68,14 @@ function savedMessage(s){
  $('saveStatus').textContent=s?.saved_at?'Saved on server · '+new Date(s.saved_at*1000).toLocaleTimeString():'Answers are saved automatically';
 }
 function saveCheckpoint(){
- if(!token)return Promise.resolve(false);
- const snapshot=sessionSnapshot(),seq=++checkpointSeq;
+ if(!token||!sessionId)return Promise.resolve(false);
+ const snapshot=sessionSnapshot(),seq=++checkpointSeq,id=sessionId;
  $('saveStatus').textContent='Saving session…';
  // Serialize writes so a slower earlier request cannot overwrite a later view.
  const write=checkpointWrites.then(async()=>{
   try{
-   const r=await api('session',snapshot);
-   if(seq===checkpointSeq)savedMessage(r.session);
+   const r=await api('sessions/'+encodeURIComponent(id)+'/checkpoint',snapshot);
+   if(seq===checkpointSeq&&id===sessionId)savedMessage(r.session);
    return true
   }catch(e){
    if(seq===checkpointSeq)$('saveStatus').textContent='Session save failed · retry Save progress';
@@ -77,12 +84,62 @@ function saveCheckpoint(){
  });
  checkpointWrites=write;return write
 }
-async function restoreSession(){
- const r=await api('session'),s=r.session;
- if(!s)return;
- $('mode').value=s.mode;$('zoom').value=String(s.zoom);$('teacherInterval').value=String(s.interval);
+function restoreSession(s){
+ s=s||{};
+ $('mode').value=s.mode||'smart';$('zoom').value=String(s.zoom??500);$('teacherInterval').value=String(s.interval??10);
  resumePending=s.event_id?s:null;
  savedMessage(s);updateTeacherSchedule()
+}
+function updateSessionInfo(info){
+ if(info)sessionInfo=info;
+ $('activeSessionName').textContent=sessionInfo?.name||'';
+ $('activeSessionCounts').textContent=sessionInfo?
+   Number(sessionInfo.reviewed).toLocaleString()+' reviewed in this session · '+sessionInfo.tap+' TAP · '+sessionInfo.not_tap+' NOT TAP · '+sessionInfo.unsure+' unsure':'';
+}
+function pickerBusy(value){
+ sessionOpening=value;$('createSession').disabled=value;$('newSessionName').disabled=value;
+ for(const b of $('savedSessions').querySelectorAll('button'))b.disabled=value;
+}
+async function showSessions(){
+ $('app').classList.add('hidden');$('login').classList.add('hidden');$('sessionPicker').classList.remove('hidden');
+ $('connection').textContent='Choose a session';$('sessionError').textContent='';
+ pickerBusy(true);
+ try{
+  const r=await api('sessions');const list=$('savedSessions');list.replaceChildren();
+  if(!r.sessions.length){const p=document.createElement('p');p.className='small';p.textContent='No saved sessions yet.';list.append(p)}
+  for(const s of r.sessions){
+   const row=document.createElement('div');row.className='session-row';
+   const info=document.createElement('div'),name=document.createElement('strong'),detail=document.createElement('div'),date=document.createElement('div');
+   name.textContent=s.name;detail.className=date.className='small';
+   detail.textContent=s.reviewed.toLocaleString()+' reviewed · '+s.tap+' TAP · '+s.not_tap+' NOT TAP · '+s.unsure+' unsure';
+   date.textContent='Last saved '+new Date(s.updated*1000).toLocaleString();
+   info.append(name,detail,date);const b=document.createElement('button');b.textContent='Resume';b.onclick=()=>openSession(s.id);
+   row.append(info,b);list.append(row)
+  }
+ }catch(e){$('sessionError').textContent=e.message}
+ finally{pickerBusy(false)}
+}
+async function openSession(id,name){
+ if(sessionOpening||sessionId)return;pickerBusy(true);$('sessionError').textContent='';
+ try{
+  const r=id?await api('sessions/'+encodeURIComponent(id)):await api('sessions',{name});
+  sessionId=r.session.id;sessionInfo=r.session;
+  event=null;resumePending=null;revealed=false;showLabels=false;seen=false;shift=null;inspection=false;request='';
+  stats={};jobBusy=false;frozen=false;latest=null;learningKey='';learningData=null;
+  $('confirm').checked=false;restoreSession(r.checkpoint);updateSessionInfo(r.session);
+  $('newSessionName').value='';$('sessionPicker').classList.add('hidden');$('app').classList.remove('hidden');
+  $('connection').textContent='Connected · '+r.session.name;tab(false);control();await status();await results()
+ }catch(e){sessionId='';sessionInfo=null;$('app').classList.add('hidden');$('sessionPicker').classList.remove('hidden');$('sessionError').textContent=e.message}
+ finally{pickerBusy(false)}
+}
+async function switchSession(){
+ if(!sessionId||busy||loading||polling)return;
+ busy=true;control();
+ try{
+  if(!await saveCheckpoint()){error(new Error('Session checkpoint was not saved. Please retry.'));return}
+  sessionId='';sessionInfo=null;event=null;resumePending=null;checkpointSeq++;error(null);
+  await showSessions()
+ }finally{busy=false;control()}
 }
 async function restoreOrNext(){
  if(loading||busy||jobBusy)return;
@@ -102,13 +159,14 @@ async function restoreOrNext(){
  if(!frozen)await next()
 }
 function control(){
- const lock=busy||jobBusy||frozen||loading;
+ const lock=!sessionId||busy||jobBusy||frozen||loading;
+ $('switchSession').disabled=!sessionId||busy||loading||polling;
  for(const id of ['tap','notTap','unsure','resetPeak'])$(id).disabled=lock||!event||!!event.annotation?.reviewed;
  for(const id of ['evidence','labels'])$(id).disabled=!event;
  $('backQueue').disabled=busy||jobBusy||frozen||loading;
- $('saveProgress').disabled=!token||loading||busy;
+ $('saveProgress').disabled=!sessionId||loading||busy;
  $('backQueue').classList.toggle('hidden',!inspection);
- $('undo').disabled=lock||!(stats.reviewed>0);$('teacher').disabled=lock||!stats.scan_complete;
+ $('undo').disabled=lock||!(sessionInfo?.reviewed>0);$('teacher').disabled=lock||!stats.scan_complete;
  $('train').disabled=lock||!stats.round||!(stats.reviewed>0)||!$('confirm').checked;
  $('final').disabled=lock||!latest;$('download').disabled=!latest;
  $('retry').disabled=lock||(stats.scan_complete&&stats.round);
@@ -195,9 +253,9 @@ function updateMetrics(){
  $('gate').textContent=JSON.stringify({automatic:stats.auto,remaining_audits:stats.audit_remaining,seed_tap:stats.seed_tap,seed_negative:stats.seed_negative,locked_negative_files:stats.locked_negative_files,locked_negative_events:stats.locked_negative_events,inventory:stats.files,gate:stats.gate},null,2);
 }
 async function status(){
- if(!token||polling)return;polling=true;
+ if(!token||!sessionId||polling||busy)return;polling=true;control();
  try{
-  const old=jobBusy,r=await api('status');stats=r.stats;latest=r.latest;jobBusy=r.job.status==='running';frozen=r.frozen;
+  const old=jobBusy,r=await api('status?session_id='+encodeURIComponent(sessionId));stats=r.stats;latest=r.latest;jobBusy=r.job.status==='running';frozen=r.frozen;updateSessionInfo(r.session);
   $('job').textContent=frozen?'Final holdout frozen':(r.job.action||'Server')+' · '+r.job.status;
   $('log').textContent=(r.job.error?r.job.error+'\n':'')+(r.job.log||'No log yet.');
   updateMetrics();control();await refreshLearning();
@@ -210,7 +268,7 @@ async function status(){
   }
   if(old&&!jobBusy){await restoreOrNext();await results()}
   else if(!event&&!jobBusy&&stats.round&&!busy)await restoreOrNext();
- }catch(e){error(e)}finally{polling=false}
+ }catch(e){error(e)}finally{polling=false;control()}
 }
 function loadEvent(e,inspect=false,saved=null){
  event=e;inspection=inspect;revealed=!!saved?.revealed;showLabels=saved?!!saved.show_labels:!!e&&!e.audit;
@@ -219,7 +277,7 @@ function loadEvent(e,inspect=false,saved=null){
  seen=inspect||showLabels||revealed||!!saved?.seen||!!(event&&!event.audit&&event.teacher!=null);shift=saved?.shift??null;request=nonce();render();control();saveCheckpoint()
 }
 async function next(){
- if(busy||jobBusy||frozen||loading)return;
+ if(!sessionId||busy||jobBusy||frozen||loading)return;
  resumePending=null;loading=true;control();
  try{const r=await api('next?mode='+$('mode').value);loadEvent(r.event)}catch(e){error(e)}
  finally{loading=false;control()}
@@ -338,13 +396,13 @@ function draw(canvas,zoom,context){
  c.strokeStyle='#e2c081';c.lineWidth=1.6;c.beginPath();c.moveTo(x(shift??0),top);c.lineTo(x(shift??0),top+H);c.stroke()
 }
 async function save(decision){
- if(busy||jobBusy||frozen||loading||!event||event.annotation.reviewed)return;busy=true;control();error(null);
- try{await api('review',{event_id:event.id,decision,evidence:seen,shift,request,queue_reason:event.queue_reason||'other'});event=null;resumePending=null;render();saveCheckpoint()}
+ if(!sessionId||busy||jobBusy||frozen||loading||!event||event.annotation.reviewed)return;busy=true;control();error(null);
+ try{await api('review',{event_id:event.id,decision,evidence:seen,shift,request,queue_reason:event.queue_reason||'other',session_id:sessionId});event=null;resumePending=null;render();saveCheckpoint()}
  catch(e){error(e)}
  finally{busy=false;control();await status();if(!event)await next()}
 }
 async function startJob(action,body={}){
- if(busy||jobBusy||frozen||loading)return;busy=true;control();error(null);
+ if(!sessionId||busy||jobBusy||frozen||loading)return;busy=true;control();error(null);
  try{
   const saved=sessionSnapshot();
   await api(action,body);jobBusy=true;
@@ -361,12 +419,14 @@ async function results(){
 }
 async function login(){
  token=OPEN_ACCESS?'local-open':$('token').value.trim();$('loginError').textContent='';
- try{await api('status');await restoreSession();$('login').classList.add('hidden');$('app').classList.remove('hidden');$('token').value='';$('connection').textContent='Connected · private server';await status();await results()}
+ try{await api('status');$('token').value='';await showSessions()}
  catch(e){$('loginError').textContent=e.message;token=''}
 }
+$('newSessionForm').onsubmit=e=>{e.preventDefault();const name=$('newSessionName').value.trim();if(!name){$('sessionError').textContent='Please enter a session name.';return}openSession(null,name)};
+$('switchSession').onclick=switchSession;
 $('connect').onclick=login;$('token').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
 $('tap').onclick=()=>save(1);$('notTap').onclick=()=>save(0);$('unsure').onclick=()=>save(-1);
-$('undo').onclick=async()=>{if(busy||jobBusy||loading||frozen)return;busy=true;control();try{await api('undo',{});event=null;resumePending=null;saveCheckpoint()}catch(e){error(e)}finally{busy=false;control();await status();if(!event)await next()}};
+$('undo').onclick=async()=>{if(!sessionId||busy||jobBusy||loading||frozen)return;busy=true;control();try{await api('undo?session_id='+encodeURIComponent(sessionId),{});event=null;resumePending=null;saveCheckpoint()}catch(e){error(e)}finally{busy=false;control();await status();if(!event)await next()}};
 $('evidence').onclick=()=>{revealed=!revealed;seen=seen||revealed;render();saveCheckpoint()};
 $('labels').onclick=()=>{showLabels=!showLabels;seen=seen||showLabels;render();saveCheckpoint()};
 $('saveProgress').onclick=()=>saveCheckpoint();
@@ -391,7 +451,7 @@ $('download').onclick=async()=>{try{const res=await fetch('/api/header',{headers
 function tab(train){$('reviewPage').classList.toggle('hidden',train);$('trainPage').classList.toggle('hidden',!train);$('reviewTab').classList.toggle('active',!train);$('trainTab').classList.toggle('active',train);if(train)results();else render()}
 $('reviewTab').onclick=()=>tab(false);$('trainTab').onclick=()=>tab(true);
 $('toggleLog').onclick=()=>{$('log').classList.toggle('hidden');$('toggleLog').textContent=$('log').classList.contains('hidden')?'Show log':'Hide log'};
-document.addEventListener('keydown',e=>{if(!token||$('reviewPage').classList.contains('hidden')||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement?.tagName)||e.repeat)return;if(e.key==='1')save(1);else if(e.key==='2')save(0);else if(e.key==='3')save(-1);else if(e.key.toLowerCase()==='e'&&!$('evidence').disabled)$('evidence').click();else if(e.key.toLowerCase()==='l'&&!$('labels').disabled)$('labels').click();else if(e.key.toLowerCase()==='z'&&!$('undo').disabled)$('undo').click()});
+document.addEventListener('keydown',e=>{if(!token||!sessionId||$('app').classList.contains('hidden')||$('reviewPage').classList.contains('hidden')||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement?.tagName)||e.repeat)return;if(e.key==='1')save(1);else if(e.key==='2')save(0);else if(e.key==='3')save(-1);else if(e.key.toLowerCase()==='e'&&!$('evidence').disabled)$('evidence').click();else if(e.key.toLowerCase()==='l'&&!$('labels').disabled)$('labels').click();else if(e.key.toLowerCase()==='z'&&!$('undo').disabled)$('undo').click()});
 const observer=new ResizeObserver(()=>{if(event)render()});observer.observe($('plot'));observer.observe($('recording'));new ResizeObserver(drawLearning).observe($('learningGraph'));
 setInterval(status,5000);
 if(OPEN_ACCESS)login();

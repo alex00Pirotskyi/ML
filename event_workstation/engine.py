@@ -67,6 +67,13 @@ CREATE TABLE IF NOT EXISTS pattern(
  compact REAL NOT NULL, eligible INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS pattern_cluster ON pattern(cluster);
 CREATE INDEX IF NOT EXISTS pattern_eligible ON pattern(eligible);
+CREATE TABLE IF NOT EXISTS named_session(
+ id TEXT PRIMARY KEY,name TEXT NOT NULL,name_key TEXT UNIQUE NOT NULL,
+ created REAL NOT NULL,updated REAL NOT NULL,checkpoint TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS session_review(
+ seq INTEGER PRIMARY KEY REFERENCES review(seq),session_id TEXT NOT NULL REFERENCES named_session(id));
+CREATE INDEX IF NOT EXISTS session_review_id ON session_review(session_id);
+CREATE TABLE IF NOT EXISTS review_exposure(event_id TEXT PRIMARY KEY REFERENCES event(id));
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 
@@ -744,22 +751,35 @@ def clip(st,r):
             "auto":r["auto"],"audit":bool(r["audit"]),"anchor":bool(r["anchor"]),
             "bounds":[r["a"]-a,r["b"]-a] if r["a"] is not None else None}
 
-def answer(st,ident,label,evidence,shift,request,queue_reason='other'):
+def answer(st,ident,label,evidence,shift,request,queue_reason='other',session_id=None):
     if label not in (-1,0,1):raise ValueError("invalid label")
     with st.connect() as c:
         c.execute("BEGIN IMMEDIATE")
+        if session_id is not None and not c.execute("SELECT 1 FROM named_session WHERE id=?",(session_id,)).fetchone():
+            raise ValueError("Unknown review session")
+        if session_id is None and c.execute("SELECT 1 FROM named_session LIMIT 1").fetchone():
+            raise ValueError("Select a named session first")
         kind=c.execute("SELECT r.kind FROM event e JOIN rec r ON r.sha=e.sha WHERE e.id=?",(ident,)).fetchone()
         if kind is None or kind["kind"] not in POS:raise ValueError("Only TAP/SWIPE events can be reviewed; negative folders are immutable")
         old=c.execute("SELECT * FROM review WHERE request=?",(request,)).fetchone()
         if old:
-            if old["event_id"]!=ident or old["decision"]!=label or old["undone"] is not None:raise ValueError("request already used")
+            link=c.execute("SELECT session_id FROM session_review WHERE seq=?",(old["seq"],)).fetchone()
+            owner=link["session_id"] if link else None
+            if old["event_id"]!=ident or old["decision"]!=label or old["undone"] is not None or owner!=session_id:
+                raise ValueError("request already used")
             return
         r=c.execute(SELECT+" AND e.id=? AND r.fold IN(1,2,3)",(ident,)).fetchone()
         if r is None or r["human"] is not None:raise ValueError("candidate already reviewed or reserved")
         if shift is not None and (not math.isfinite(shift) or abs(shift)>100):raise ValueError("peak adjustment limited to +/-100 ms")
         at=float(r["at"]+shift) if shift is not None else None
+        # An exposed audit cannot become blind merely by switching sessions.
+        evidence=bool(evidence or c.execute("SELECT 1 FROM review_exposure WHERE event_id=?",(ident,)).fetchone())
+        if evidence:c.execute("INSERT OR IGNORE INTO review_exposure VALUES(?)",(ident,))
         cur=c.execute("INSERT INTO review(event_id,decision,evidence,at,created,request) VALUES(?,?,?,?,?,?)",
                   (ident,label,int(evidence),at,time.time(),request))
+        if session_id is not None:
+            c.execute("INSERT INTO session_review VALUES(?,?)",(cur.lastrowid,session_id))
+            c.execute("UPDATE named_session SET updated=? WHERE id=?",(time.time(),session_id))
         reason=queue_reason if queue_reason in ("discovery","challenge","audit","inspection","other","representative","rare","verification") else "other"
         if reason=="discovery" and (r["audit"] or decision(r)!=-1 or r["score"] is None or r["score"]<.5):
             reason="other"
@@ -773,10 +793,20 @@ def answer(st,ident,label,evidence,shift,request,queue_reason='other'):
                       (cur.lastrowid,int(json.loads(rnd[0])),float(r["score"]),decision(r)))
         bump(c)
 
-def undo(st):
+def undo(st,session_id=None):
     with st.connect() as c:
-        r=c.execute("SELECT h.seq,h.event_id,e.sha FROM review h JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha WHERE h.undone IS NULL AND r.kind IN ('TAP','SWIPE') ORDER BY h.seq DESC LIMIT 1").fetchone()
+        c.execute("BEGIN IMMEDIATE")
+        if session_id is not None:
+            if not c.execute("SELECT 1 FROM named_session WHERE id=?",(session_id,)).fetchone():
+                raise ValueError("Unknown review session")
+            owned=" AND EXISTS (SELECT 1 FROM session_review sr WHERE sr.seq=h.seq AND sr.session_id=?)"
+            args=(session_id,)
+        else:
+            if c.execute("SELECT 1 FROM named_session LIMIT 1").fetchone():raise ValueError("Select a named session first")
+            owned="";args=()
+        r=c.execute("SELECT h.seq,h.event_id,e.sha FROM review h JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha WHERE h.undone IS NULL AND r.kind IN ('TAP','SWIPE')"+owned+" ORDER BY h.seq DESC LIMIT 1",args).fetchone()
         if r:
             c.execute("UPDATE review SET undone=? WHERE seq=?",(time.time(),r["seq"]))
+            if session_id is not None:c.execute("UPDATE named_session SET updated=? WHERE id=?",(time.time(),session_id))
             bump(c)
         return r["event_id"] if r else None

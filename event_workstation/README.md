@@ -208,3 +208,18 @@ blind. Teacher score is not a calibrated probability. Prior reviews and
 models remain in place; new policy publishes only after a complete fit.
 This implementation does not yet include a temporal CNN, learned sequence
 model, whole-sequence annotation editing or validated cluster-level transfer.
+
+### Named review sessions
+The browser asks you to start a named session or resume a saved session on
+ every entry. New sessions start with zero personal answers and default view
+settings; the shared labels, teacher, folds, and training results are not reset.
+Each session stores its own cursor, peak adjustment, visibility, queue and
+refresh interval, and counts its own active review decisions. Save & switch
+session waits for the current checkpoint to be acknowledged before returning
+to the chooser. Undo affects only reviews belonging to the active session.
+Existing single-session checkpoints and review history are imported once as
+"Recovered session", without deleting or rescanning recordings. A cursor
+already answered in another session is skipped on resume. Exposure persists
+across sessions so an exposed audit does not become blind. The session name
+is a display label, not a separate dataset, user account, or access boundary.
+For independent ML experiments use separate --state directories instead.
