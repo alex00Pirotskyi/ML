@@ -134,6 +134,13 @@ class State:
             c.execute("INSERT OR IGNORE INTO meta VALUES('version',?)",(VERSION,))
             if c.execute("SELECT v FROM meta WHERE k='version'").fetchone()[0]!=VERSION:
                 raise RuntimeError("Use a new state directory for this event schema")
+            # Legacy counters are a conservative baseline. From this point
+            # audit-only answers do not advance the fitting revision.
+            for new,old,default in (("fit_revision","review_revision","0"),
+                    ("teacher_fit_revision","teacher_revision","-1"),
+                    ("acceptance_revision","teacher_revision","-1")):
+                row=c.execute("SELECT v FROM meta WHERE k=?",(old,)).fetchone()
+                c.execute("INSERT OR IGNORE INTO meta VALUES(?,?)",(new,row[0] if row else default))
     @contextlib.contextmanager
     def connect(self):
         c=sqlite3.connect(self.db,timeout=60)
@@ -173,6 +180,8 @@ def apply_truth_policy(st):
         c.execute("UPDATE event SET auto=-1,score=NULL")
         c.execute("INSERT OR REPLACE INTO meta VALUES('gate','{}')")
         c.execute("INSERT OR REPLACE INTO meta VALUES('teacher_revision','-1')")
+        c.execute("INSERT OR REPLACE INTO meta VALUES('teacher_fit_revision','-1')")
+        c.execute("INSERT OR REPLACE INTO meta VALUES('acceptance_revision','-1')")
         # Keep prior model artifacts but do not advertise a model fit under
         # the superseded policy as the latest valid student.
         c.execute("DELETE FROM meta WHERE k='latest_student'")
@@ -384,8 +393,14 @@ def revision(c):
     row=c.execute("SELECT v FROM meta WHERE k='review_revision'").fetchone()
     return int(json.loads(row[0])) if row else 0
 
-def bump(c):
+def counter(c,key,default=0):
+    r=c.execute("SELECT v FROM meta WHERE k=?",(key,)).fetchone()
+    return int(json.loads(r[0])) if r else default
+
+def bump(c,fit=False):
     c.execute("INSERT OR REPLACE INTO meta VALUES('review_revision',?)",(json.dumps(revision(c)+1),))
+    if fit:
+        c.execute("INSERT OR REPLACE INTO meta VALUES('fit_revision',?)",(json.dumps(counter(c,"fit_revision")+1),))
 
 def decision(r, allow_auto=True):
     if r["kind"] in NEG:return 0
@@ -505,7 +520,10 @@ def teacher(st):
     import lightgbm as lgb
     from joblib import dump
     learning_baseline(st)
-    with st.connect() as c: rows=list(c.execute(SELECT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
+    with st.connect() as c:
+        c.execute("BEGIN")
+        rows=list(c.execute(SELECT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
+        snapshot_revision=revision(c);snapshot_fit=counter(c,"fit_revision")
     if not rows:raise RuntimeError("Scan first")
     X=np.stack([np.frombuffer(r["feat"],dtype="<f4") for r in rows])
     compact=active.compact_view(X)
@@ -540,25 +558,55 @@ def teacher(st):
         print("TEACHER COMMITTEE",rnd,"fold",fold,"train",int(tr.sum()),"scored",int(va.sum()),flush=True)
     score=(waveform+morphology)/2
     if not np.isfinite(score).all():raise RuntimeError("Incomplete OOF predictions")
-    candidate=active.temporal_candidates(rows,waveform,morphology)
+    # Publish scores from the immutable fit snapshot. A human may have
+    # answered or added an event during the fit. Never publish decisions
+    # calculated against stale review state.
     with st.connect() as c:
-        verified={r[0] for r in c.execute("""SELECT h.event_id FROM review h
-          JOIN review_selection q ON q.seq=h.seq WHERE h.undone IS NULL AND q.kind='verification' AND h.evidence=0""")}
-    auto,gate=active.gate_classes(rows,candidate,audit,y,wilson_lower,verified,score)
-    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
         c.execute("DELETE FROM pattern")
         c.executemany("INSERT INTO pattern VALUES(?,?,?,?,?,?,?)",
-            [(r["id"],rnd,int(k),float(d),float(a),float(b),int(v)) for r,k,d,a,b,v in zip(rows,clusters,distances,waveform,morphology,candidate)])
+            [(r["id"],rnd,int(k),float(d),float(a),float(b),-1) for r,k,d,a,b in zip(rows,clusters,distances,waveform,morphology)])
+        c.execute("UPDATE event SET auto=-1")
+        c.executemany("UPDATE event SET score=? WHERE id=?",[(float(s),r["id"]) for s,r in zip(score,rows)])
         c.execute("INSERT OR REPLACE INTO meta VALUES('active_policy',?)",(json.dumps(active.POLICY),))
-        c.executemany("UPDATE event SET score=?,auto=? WHERE id=?",
-                      [(float(s),int(a),r["id"]) for s,a,r in zip(score,auto,rows)])
         c.execute("INSERT OR REPLACE INTO meta VALUES('round',?)",(json.dumps(rnd),))
-        c.execute("INSERT OR REPLACE INTO meta VALUES('gate',?)",(json.dumps(gate),))
-        c.execute("INSERT OR REPLACE INTO meta VALUES('teacher_revision',?)",(json.dumps(revision(c)),))
+        c.execute("INSERT OR REPLACE INTO meta VALUES('teacher_revision',?)",(json.dumps(snapshot_revision),))
+        c.execute("INSERT OR REPLACE INTO meta VALUES('teacher_fit_revision',?)",(json.dumps(snapshot_fit),))
+        gate=acceptance_in_transaction(c)
         learning_snapshot(c,rnd)
     atomic_json(folder/"report.json",{"round":rnd,"gate":gate,"scored":len(rows),
-                  "promoted":int((auto>=0).sum()),"training":"two-view committee; seed + reviewed non-audit only"})
-    print("TEACHER COMPLETE",gate,"promoted",int((auto>=0).sum()),flush=True)
+                  "promoted":sum(v.get("promoted",0) for v in gate.values()),
+                  "fit_revision":snapshot_fit,"review_revision":snapshot_revision,
+                  "training":"two-view committee; seed + reviewed non-audit only"})
+    print("TEACHER COMPLETE",gate,"snapshot fit revision",snapshot_fit,flush=True)
+
+def acceptance_in_transaction(c):
+    # A gate-only update does not fit any ML model. Recompute the temporal
+    # guard with the latest human answers, using the published score version.
+    q=LIGHT.replace("LEFT JOIN review","LEFT JOIN pattern p ON p.event_id=e.id LEFT JOIN review")
+    q=q.replace("SELECT e.id,","SELECT p.waveform,p.compact,e.id,",1)
+    rows=list(c.execute(q+" AND r.fold IN(1,2,3) ORDER BY e.id"))
+    a=np.array([np.nan if r["waveform"] is None else r["waveform"] for r in rows],float)
+    b=np.array([np.nan if r["compact"] is None else r["compact"] for r in rows],float)
+    audit=np.array([r["audit"] and r["kind"] in POS for r in rows],bool)
+    y=np.array([decision(r,False) for r in rows])
+    candidate=active.temporal_candidates(rows,a,b)
+    verified={r[0] for r in c.execute("""SELECT h.event_id FROM review h
+        JOIN review_selection q ON q.seq=h.seq WHERE h.undone IS NULL AND q.kind='verification' AND h.evidence=0""")}
+    auto,gate=active.gate_classes(rows,candidate,audit,y,wilson_lower,verified,(a+b)/2)
+    c.execute("UPDATE event SET auto=-1 WHERE auto>=0")
+    c.executemany("UPDATE event SET auto=? WHERE id=?",[(int(v),r["id"]) for v,r in zip(auto,rows) if v>=0])
+    c.executemany("UPDATE pattern SET eligible=? WHERE event_id=?",[(int(v),r["id"]) for v,r in zip(candidate,rows)])
+    c.execute("INSERT OR REPLACE INTO meta VALUES('gate',?)",(json.dumps(gate),))
+    c.execute("INSERT OR REPLACE INTO meta VALUES('acceptance_revision',?)",(json.dumps(revision(c)),))
+    return gate
+
+def refresh_acceptance(st):
+    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        gate=acceptance_in_transaction(c)
+    print("VERIFICATION UPDATED",gate,flush=True)
+
 
 def stats(st):
     # SQL aggregation avoids materializing feature blobs or the entire queue
@@ -586,7 +634,9 @@ def stats(st):
         files=[dict(r) for r in c.execute("SELECT fold,quality,COUNT(*) files FROM rec GROUP BY fold,quality")]
     return dict(counts,files=files,round=st.get("round",0),gate=st.get("gate",{}),
                 scan_complete=st.get("scan_complete",False),
-                review_revision=st.get("review_revision",0),teacher_revision=st.get("teacher_revision",0))
+                review_revision=st.get("review_revision",0),teacher_revision=st.get("teacher_revision",0),
+                fit_revision=st.get("fit_revision",0),teacher_fit_revision=st.get("teacher_fit_revision",-1),
+                acceptance_revision=st.get("acceptance_revision",-1))
 
 def next_event(st,mode="smart",with_reason=False):
     def result(row,reason):
@@ -816,7 +866,7 @@ def answer(st,ident,label,evidence,shift,request,queue_reason='other',session_id
         if rnd and r["score"] is not None:
             c.execute("INSERT INTO review_prediction VALUES(?,?,?,?)",
                       (cur.lastrowid,int(json.loads(rnd[0])),float(r["score"]),decision(r)))
-        bump(c)
+        bump(c,fit=not r["audit"] and (label>=0 or r["seed"]>=0))
 
 def undo(st,session_id=None,file_sha=None):
     with st.connect() as c:
@@ -831,9 +881,9 @@ def undo(st,session_id=None,file_sha=None):
             owned="";args=()
         if file_sha is not None:
             owned+=" AND e.sha=?";args=(*args,file_sha)
-        r=c.execute("SELECT h.seq,h.event_id,e.sha FROM review h JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha WHERE h.undone IS NULL AND r.kind IN ('TAP','SWIPE')"+owned+" ORDER BY h.seq DESC LIMIT 1",args).fetchone()
+        r=c.execute("SELECT h.seq,h.event_id,e.sha,h.decision,e.audit,e.seed FROM review h JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha WHERE h.undone IS NULL AND r.kind IN ('TAP','SWIPE')"+owned+" ORDER BY h.seq DESC LIMIT 1",args).fetchone()
         if r:
             c.execute("UPDATE review SET undone=? WHERE seq=?",(time.time(),r["seq"]))
             if session_id is not None:c.execute("UPDATE named_session SET updated=? WHERE id=?",(time.time(),session_id))
-            bump(c)
+            bump(c,fit=not r["audit"] and (r["decision"]>=0 or r["seed"]>=0))
         return r["event_id"] if r else None

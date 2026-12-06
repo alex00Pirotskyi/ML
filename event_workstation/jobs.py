@@ -10,7 +10,7 @@ import sys
 import time
 import traceback
 
-from .engine import State, ROOT, atomic_json, scan, teacher, apply_truth_policy
+from .engine import State, ROOT, atomic_json, scan, teacher, apply_truth_policy, refresh_acceptance
 
 class Jobs:
     def __init__(self,st):
@@ -62,10 +62,15 @@ def worker(st,action,settings):
             elif action=="teacher":
                 if st.get("final_used"):raise RuntimeError("Final fold already opened")
                 teacher(st)
+            elif action=="verify":
+                if st.get("final_used"):raise RuntimeError("Final fold already opened")
+                refresh_acceptance(st)
             elif action=="train":
                 from .student import train
-                if st.get("review_revision",0)!=st.get("teacher_revision",0):
+                if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
                     teacher(st)
+                elif st.get("review_revision",0)!=st.get("acceptance_revision",-1):
+                    refresh_acceptance(st)
                 train(st,settings)
             elif action=="final":
                 from .student import final_eval
@@ -81,7 +86,7 @@ def worker(st,action,settings):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--state",type=Path,required=True)
-    p.add_argument("action",choices=["initialize","teacher","train","final"])
+    p.add_argument("action",choices=["initialize","teacher","verify","train","final"])
     p.add_argument("--settings",default="{}")
     a=p.parse_args()
     worker(State(a.state),a.action,json.loads(a.settings))

@@ -382,3 +382,37 @@ def test_prepared_recording_cache(monkeypatch,tmp_path):
     E.prepared_recording(row)
     assert len(calls)==2
     E._prepared_recording.cache_clear()
+
+
+def test_fit_revision_ignores_audit_and_unsure(tmp_path):
+    from event_workstation.engine import answer,undo
+    st=State(tmp_path)
+    ids=["a"*64,"b"*64,"c"*64]
+    with st.connect() as c:
+        for ident,audit,seed in zip(ids,[1,0,0],[-1,-1,1]):
+            c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(ident,"TAP.csv",1,"TAP","normal","checked",2000,""))
+            c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (ident,ident,1500,"contact","jolt","",1,seed,audit,b"f",1490,1520,.8))
+    answer(st,ids[0],1,False,None,"audit")
+    answer(st,ids[1],-1,True,None,"unknown")
+    assert st.get("review_revision")==2 and st.get("fit_revision")==0
+    answer(st,ids[2],-1,True,None,"override-seed")
+    assert st.get("fit_revision")==1
+    undo(st);assert st.get("fit_revision")==2
+    undo(st);assert st.get("fit_revision")==2
+
+
+def test_acceptance_only_preserves_fit_revision(tmp_path):
+    from event_workstation.engine import refresh_acceptance,answer
+    st=State(tmp_path)
+    ident="a"*64
+    with st.connect() as c:
+        c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(ident,"TAP.csv",1,"TAP","normal","checked",2000,""))
+        c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (ident,ident,1500,"release","jolt","",1,-1,1,b"f",1490,1520,.001))
+        c.execute("INSERT INTO pattern VALUES(?,?,?,?,?,?,?)",(ident,1,0,0,.001,.001,0))
+    st.set("round",1);st.set("teacher_fit_revision",0)
+    answer(st,ident,0,False,None,"audit")
+    refresh_acceptance(st)
+    assert st.get("round")==1 and st.get("teacher_fit_revision")==0
+    assert st.get("acceptance_revision")==st.get("review_revision")==1

@@ -102,8 +102,14 @@ def create_app(st,token,autostart=True,*,no_auth=False):
         if not hmac.compare_digest(authorization.encode(),("Bearer "+token).encode()):
             raise HTTPException(401,"Invalid access token")
     protected=[Depends(auth)]
-    def writable():
-        if jobs.busy():raise HTTPException(409,"A job is running; reviews are temporarily locked")
+    def concurrent_review():
+        return (st.get("scan_complete") and st.get("round") and st.get("truth_policy")==TRUTH_POLICY
+                and st.get("active_policy")==ACTIVE_POLICY and not st.get("final_used")
+                and jobs.status().get("action") in ("teacher","verify"))
+
+    def writable(allow_teacher=False):
+        if jobs.busy() and not (allow_teacher and concurrent_review()):
+            raise HTTPException(409,"A scan, student training or final evaluation is running; reviews are temporarily locked")
         if autostart and st.get("truth_policy")!=TRUTH_POLICY and not st.get("final_used"):
             ensure_policy()
             raise HTTPException(409,"Refreshing fixed-negative policy and teacher")
@@ -145,7 +151,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             if not rows:raise HTTPException(404,"Session not found")
             own=rows[0]
         return dict(job=jobs.status(),stats=stats(st),latest=st.get("latest_student"),
-                    frozen=bool(st.get("final_used")),session=own)
+                    frozen=bool(st.get("final_used")),session=own,concurrent_review=bool(concurrent_review()))
 
     def valid_checkpoint(saved):
         if not saved:return saved
@@ -243,13 +249,13 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     @app.post("/api/gold/{sid}/plan/{ident}/review",dependencies=protected)
     def gold_review(sid:str,ident:str,body:GoldBatch):
         with mutex:
-            writable()
+            writable(allow_teacher=True)
             return gold_call(gold.batch,sid,ident,[v.model_dump() for v in body.answers])
 
     @app.post("/api/gold/{sid}/plan/{ident}/add",dependencies=protected)
     def gold_add(sid:str,ident:str,body:GoldAdd):
         with mutex:
-            writable()
+            writable(allow_teacher=True)
             return gold_call(gold.add_tap,sid,ident,body.at,body.request)
 
     @app.post("/api/gold/{sid}/plan/{ident}/finish",dependencies=protected)
@@ -273,7 +279,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     @app.post("/api/review",dependencies=protected)
     def review(body:Review):
         with mutex:
-            writable()
+            writable(allow_teacher=True)
             try:answer(st,body.event_id,body.decision,body.evidence,body.shift,body.request,body.queue_reason,body.session_id)
             except ValueError as e:raise HTTPException(409,str(e)) from e
         return {"saved":True}
@@ -282,7 +288,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     def review_undo(session_id:str|None=Query(default=None,pattern="^[0-9a-f]{32}$"),
                     file_sha:str|None=Query(default=None,pattern="^[0-9a-f]{64}$")):
         with mutex:
-            writable()
+            writable(allow_teacher=True)
             try:return {"undone":undo(st,session_id,file_sha)}
             except ValueError as e:raise HTTPException(409,str(e)) from e
 
@@ -300,13 +306,21 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             if not st.get("scan_complete"):raise HTTPException(409,"Initialize first")
             return start("teacher")
 
+    @app.post("/api/verify",dependencies=protected)
+    def verify():
+        with mutex:
+            writable()
+            if not st.get("round"):raise HTTPException(409,"Train teacher first")
+            return start("verify")
+
     @app.post("/api/train",dependencies=protected)
     def run_train(body:Train):
         with mutex:
             writable()
             if not st.get("scan_complete") or not st.get("round"):raise HTTPException(409,"Initialize first")
             if not body.confirm:raise HTTPException(400,"Confirm that unresolved events remain excluded")
-            if not stats(st)["reviewed"]:raise HTTPException(409,"Review at least one event first")
+            # A baseline from the conservative seeds and locked negatives
+            # is useful even before the first human correction.
             return start("train",body.model_dump(exclude={"confirm"}))
 
     @app.get("/api/results",dependencies=protected)

@@ -56,8 +56,8 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <p class="small">Gold review prioritizes useful questions inside one recording. Finishing a recording does not label skipped peaks. TAP / SWIPE only; trusted negatives remain locked to zero. UNSURE stays excluded. Use Blind random audit for independent verification.</p>
 </section>
 <section id="trainPage" class="hidden">
-<div class="card"><h2>Recursive teacher</h2><p>Review difficult events, then refit the development-only teacher. Human answers never become overwritten. Audit decisions remain excluded from teacher fitting.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><span class="small" id="teacherSchedule">Automatic refresh every 10 review changes</span></div><pre id="gate"></pre></div>
-<div class="card"><h2>Train embedded regression student</h2><p>Freeze current event decisions, refresh the teacher if needed, and train causal XGBoost regressors within 14 KiB. Compare with a binary control. Validate at FIRE 0.85, including four-sample peak coverage, double-tap recovery and placement stress.</p><div class="bar" id="caps"><label>Finger FP/min <input id="finger" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Fist FP/min <input id="fist" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Tap on hand FP/min <input id="hand" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Other FP/min <input id="other" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label></div><label><input id="confirm" type="checkbox"> Freeze current decisions for training. Leave unresolved events out.</label><button id="train" class="primary">Start regression training</button></div>
+<div class="card"><h2>Recursive teacher</h2><p>Review difficult events while the teacher fits a versioned snapshot. Independent audits update verification without fitting. Human decisions always take priority.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><button id="verifyGate">Refresh verification only</button><span class="small" id="teacherSchedule">Automatic refresh every 10 review changes</span></div><pre id="gate"></pre></div>
+<div class="card"><h2>Train embedded regression student</h2><p>Freeze current event decisions, refresh the teacher if needed, and train causal XGBoost regressors within 14 KiB. Compare with a binary control. Validate at FIRE 0.85, including four-sample peak coverage, double-tap recovery and placement stress.</p><div class="bar" id="caps"><label>Finger FP/min <input id="finger" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Fist FP/min <input id="fist" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Tap on hand FP/min <input id="hand" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Other FP/min <input id="other" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label></div><label><input id="confirm" type="checkbox"> Freeze current decisions for training. Leave unresolved events out.</label><button id="train" class="primary">Train baseline / checkpoint student</button></div>
 <div class="card"><h2>Latest results</h2><div id="summary" class="muted">No trained model yet.</div><div class="bar" style="margin-top:12px"><button id="download">Download experimental C header</button><button id="final">Freeze and evaluate final fold once</button></div><pre id="result"></pre></div>
 </section>
 <section class="card"><div class="bar"><strong>Server activity</strong><button id="retry" class="right">Retry initialization</button><button id="toggleLog">Show log</button></div><pre class="hidden" id="log"></pre></section>
@@ -67,7 +67,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
 let token='',event=null,revealed=false,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false,loading=false,resumePending=null;
-let checkpointWrites=Promise.resolve(),checkpointSeq=0;
+let checkpointWrites=Promise.resolve(),checkpointSeq=0,teacherRunning=false;
 let learningKey='',learningData=null,sessionId='',sessionInfo=null,sessionOpening=false;
 let goldPlan=null,goldBlock=null,goldReason='',goldPrefetch='',goldPrefetchToken=0,addMode=false;
 let waveCache=new Map(),batchDraft=new Map();
@@ -147,7 +147,7 @@ async function openSession(id,name){
   sessionId=r.session.id;sessionInfo=r.session;
   event=null;resumePending=null;revealed=false;showLabels=false;seen=false;shift=null;inspection=false;request='';
   resetGold();
-  stats={};jobBusy=false;frozen=false;latest=null;learningKey='';learningData=null;
+  stats={};jobBusy=false;teacherRunning=false;frozen=false;latest=null;learningKey='';learningData=null;
   $('confirm').checked=false;restoreSession(r.checkpoint);updateSessionInfo(r.session);
   $('newSessionName').value='';$('sessionPicker').classList.add('hidden');$('app').classList.remove('hidden');
   $('connection').textContent='Connected · '+r.session.name;tab(false);control();await status();await results()
@@ -190,10 +190,11 @@ function control(){
  $('backQueue').disabled=busy||jobBusy||frozen||loading;
  $('saveProgress').disabled=!sessionId||loading||busy;
  $('backQueue').classList.toggle('hidden',!inspection);
- $('undo').disabled=lock||!(sessionInfo?.reviewed>0);$('teacher').disabled=lock||!stats.scan_complete;
- $('train').disabled=lock||!stats.round||!(stats.reviewed>0)||!$('confirm').checked;
- $('final').disabled=lock||!latest;$('download').disabled=!latest;
- $('retry').disabled=lock||(stats.scan_complete&&stats.round);
+ $('undo').disabled=lock||!(sessionInfo?.reviewed>0);$('teacher').disabled=lock||teacherRunning||!stats.scan_complete;
+ $('train').disabled=lock||teacherRunning||!stats.round||!$('confirm').checked;
+ $('final').disabled=lock||teacherRunning||!latest;$('download').disabled=!latest;
+ $('retry').disabled=lock||teacherRunning||(stats.scan_complete&&stats.round);
+ $('verifyGate').disabled=lock||teacherRunning||!stats.round;
  $('finishFile').disabled=lock||!goldPlan;
  $('resumeTask').disabled=lock||!goldPlan||!goldPlan.remaining.length;
  $('newBlock').disabled=lock;
@@ -204,9 +205,9 @@ function control(){
 }
 function updateTeacherSchedule(){
  const interval=Number($('teacherInterval').value);
- const pending=Math.max(0,(stats.review_revision||0)-(stats.teacher_revision||0));
- $('teacherSchedule').textContent=interval?'Automatic refresh every '+interval+' review changes':'Automatic refresh disabled';
- $('teacherCountdown').textContent=interval?(jobBusy?'Server job running':Math.min(pending,interval)+' / '+interval+' · '+Math.max(0,interval-pending)+' until refresh'):pending+' changes since last teacher';
+ const pending=Math.max(0,(stats.fit_revision||0)-(stats.teacher_fit_revision??-1));
+ $('teacherSchedule').textContent=interval?'Automatic refresh every '+interval+' training changes':'Automatic refresh disabled';
+ $('teacherCountdown').textContent=teacherRunning?'Teacher updating · keep reviewing':jobBusy?'Server job running':interval?Math.min(pending,interval)+' / '+interval+' training changes · '+Math.max(0,interval-pending)+' until refresh':pending+' training changes since last fit';
 }
 const fmtPct=v=>v==null?'—':(100*v).toFixed(1)+'%';
 const fmtNum=v=>v==null?'—':Number(v).toLocaleString();
@@ -286,17 +287,20 @@ function updateMetrics(){
 async function status(){
  if(!token||!sessionId||polling||busy)return;polling=true;control();
  try{
-  const old=jobBusy,r=await api('status?session_id='+encodeURIComponent(sessionId));stats=r.stats;latest=r.latest;jobBusy=r.job.status==='running';frozen=r.frozen;updateSessionInfo(r.session);
+  const old=jobBusy,wasTeacher=teacherRunning,r=await api('status?session_id='+encodeURIComponent(sessionId));stats=r.stats;latest=r.latest;
+  teacherRunning=r.job.status==='running'&&r.concurrent_review;jobBusy=r.job.status==='running'&&!teacherRunning;frozen=r.frozen;updateSessionInfo(r.session);
   $('job').textContent=frozen?'Final holdout frozen':(r.job.action||'Server')+' · '+r.job.status;
   $('log').textContent=(r.job.error?r.job.error+'\n':'')+(r.job.log||'No log yet.');
   updateMetrics();control();await refreshLearning();
   const interval=Number($('teacherInterval').value);
   // Do not retry a failed teacher job continuously. The user can retry manually.
   const failedTeacher=r.job.action==='teacher'&&['failed','interrupted'].includes(r.job.status);
-  if(interval>0&&!failedTeacher&&!jobBusy&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.review_revision-stats.teacher_revision>=interval){
+  if(interval>0&&!failedTeacher&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&$('mode').value!=='audit'&&stats.fit_revision-stats.teacher_fit_revision>=interval){
    autoStarting=true;try{await startJob('teacher')}finally{autoStarting=false}
-   return
+  }else if(!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.fit_revision===stats.teacher_fit_revision&&stats.review_revision>stats.acceptance_revision&&!(r.job.action==='verify'&&['failed','interrupted'].includes(r.job.status))){
+   autoStarting=true;try{await startJob('verify')}finally{autoStarting=false}
   }
+  if(wasTeacher&&!teacherRunning&&!jobBusy&&!event&&goldReason==='no_high_value_tasks')goldReason='';
   if(old&&!jobBusy){await restoreOrNext();await results()}
   else if(!event&&!jobBusy&&stats.round&&!busy&&(!goldMode()||!['block_complete','no_high_value_tasks'].includes(goldReason)))await restoreOrNext();
  }catch(e){error(e)}finally{polling=false;control()}
@@ -589,12 +593,13 @@ async function save(decision){
  finally{busy=false;control();await status();if(!event)await next()}
 }
 async function startJob(action,body={}){
- if(!sessionId||busy||jobBusy||frozen||loading)return;busy=true;control();error(null);
+ if(!sessionId||busy||jobBusy||teacherRunning||frozen||loading)return;busy=true;control();error(null);
  try{
   const saved=sessionSnapshot();
-  await api(action,body);jobBusy=true;
-  resumePending=saved.event_id?saved:null;event=null;render();
-  saveCheckpoint();$('log').classList.remove('hidden');await status()
+  await api(action,body);
+  if(['teacher','verify'].includes(action)){teacherRunning=true;updateTeacherSchedule()}
+  else{jobBusy=true;resumePending=saved.event_id?saved:null;event=null;render();saveCheckpoint()}
+  $('log').classList.remove('hidden')
  }catch(e){error(e)}
  finally{busy=false;control()}
 }
@@ -659,7 +664,7 @@ $('applyBatch').onclick=()=>{
  const answers=[...batchDraft].map(([event_id,decision])=>({event_id,decision,request:nonce()}));
  if(confirm('Save '+answers.length+' explicit answers? Unselected peaks remain unchanged.'))saveGoldAnswers(answers)
 };
-$('teacher').onclick=()=>startJob('teacher');$('retry').onclick=()=>startJob('initialize');
+$('teacher').onclick=()=>startJob('teacher');$('verifyGate').onclick=()=>startJob('verify');$('retry').onclick=()=>startJob('initialize');
 try{const saved=localStorage.getItem('eventTeacherInterval');if(['0','10','25','50','100'].includes(saved))$('teacherInterval').value=saved}catch(e){}
 $('teacherInterval').onchange=()=>{try{localStorage.setItem('eventTeacherInterval',$('teacherInterval').value)}catch(e){}updateTeacherSchedule();saveCheckpoint();status()};
 updateTeacherSchedule();

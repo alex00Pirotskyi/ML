@@ -248,3 +248,16 @@ is explicit and must be submitted; unsubmitted selections are temporary.
 Click empty timeline space to inspect a missed contact, use Add missing TAP,
 and confirm the location. Undo in Gold mode is scoped to the active file and
 named session. Advanced queues and the blind audit mode remain available.
+
+### Non-blocking teacher refresh
+Training revision counts actual supervised fit changes, including seed
+corrections/undo, not blind audit or unresolved UNSURE answers. A teacher job
+reads a consistent SQLite snapshot, fits outside the write transaction and
+publishes scores atomically. The server permits review during a normal teacher
+or gate-only update once the current policies are initialized. Publication
+recalculates acceptance against the latest human decisions and temporal guards;
+new events absent from the snapshot remain unscored until the next fit.
+A separate verification job recomputes gates without fitting models. Student
+training and final evaluation still lock editing to preserve their snapshot.
+The browser does not auto-fit in blind audit mode. Initial baseline student
+training no longer requires a prior human review if usable seeds exist.
