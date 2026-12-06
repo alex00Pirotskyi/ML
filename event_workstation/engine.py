@@ -141,6 +141,10 @@ CREATE TABLE IF NOT EXISTS selflearn_lease(
  PRIMARY KEY(run,sha),UNIQUE(session_id,client_id));
 CREATE TABLE IF NOT EXISTS selflearn_review_client(
  seq INTEGER PRIMARY KEY REFERENCES selflearn_review(seq),client_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS selflearn_auto_review(
+ seq INTEGER PRIMARY KEY REFERENCES selflearn_review(seq),batch TEXT NOT NULL,
+ teacher REAL NOT NULL,selflearn REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS selflearn_auto_batch ON selflearn_auto_review(batch);
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 

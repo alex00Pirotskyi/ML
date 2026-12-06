@@ -236,3 +236,63 @@ def test_simultaneous_claims_are_atomic(tmp_path):
     assert {a["sha"] for a in claimed if a}=={sha for sha,_ in files}
     assert sum(a is None for a in claimed)==1
     assert len(H.leases(st,run))==2
+
+
+def test_auto_label_only_current_file_strict_threshold_and_batch_undo(tmp_path,monkeypatch):
+    from event_workstation import selflearn_review as H
+    st=E.State(tmp_path);run="20261206-170000-3";folder=st.path/"selflearn"/run
+    (folder/"labels").mkdir(parents=True)
+    sha="a"*64;other="b"*64
+    rows=[dict(sha=s,path=s+".csv",fold=1,kind="TAP",rows=18,uncertain=8,
+        original_tap=0,tap=0,recovered_tap_rows=0,removed_tap_rows=0) for s in (sha,other)]
+    state=np.zeros(18,np.int8);state[1:3]=-1;state[5:7]=-1;state[9:11]=-1;state[13:15]=-1
+    teacher=np.zeros(18);prob=np.zeros(18)
+    teacher[1:3]=.974;prob[1:3]=.998
+    teacher[5:7]=.95;prob[5:7]=.99
+    teacher[9:11]=.99;prob[9:11]=.95
+    teacher[13:15]=.96;prob[13:15]=.97
+    ts=np.arange(18)*4+100
+    for row in rows:
+        np.savez(folder/"labels"/(row["sha"]+".npz"),t=(ts-ts[0]).astype(float),timestamp=ts,
+            original=np.zeros(18,np.int8),state=state,certainty=np.zeros(18),
+            ml_prob=prob,ml_prob_prev=prob,ml_prob_initial=teacher,disagreed=state<0)
+    E.atomic_json(folder/"manifest.json",rows);E.atomic_json(st.path/"selflearn"/"latest.json",{"run":run,"policy":W.M.POLICY})
+    monkeypatch.setattr(W.E,"data_path",lambda rel:tmp_path/rel)
+    monkeypatch.setattr(W.E,"read_df",lambda path,sha:(pd.DataFrame({"Timestamp":ts}),sha))
+    client="1"*32
+    with TestClient(W.create_app(st,"",no_auth=True)) as c:
+        sid=c.post("/api/start",json={"name":"Auto","client_id":client}).json()["session"]["id"]
+        body=dict(session_id=sid,client_id=client,run=run,sha=sha)
+        assert c.post("/api/claim",json=dict(body,automatic=False)).status_code==200
+        assert c.get("/api/plot/"+sha,params={"run":run}).json()["auto_eligible"]==2
+        result=c.post("/api/auto-label",json=body)
+        assert result.status_code==200,result.text
+        q=result.json()
+        assert q["dots"]==2 and q["rows"]==4 and q["gate"]["uncertain_rows"]==12
+        assert c.post("/api/auto-label",json=body).json()["dots"]==0
+        plot=c.get("/api/plot/"+sha,params={"run":run}).json()
+        assert plot["state"][1:3]==[1,1] and plot["state"][13:15]==[1,1]
+        assert plot["state"][5:7]==[-1,-1] and plot["state"][9:11]==[-1,-1]
+        assert not any(plot["human"])
+        assert sum(d["auto_accepted"] for d in plot["dots"])==2
+        assert c.get("/api/plot/"+other,params={"run":run}).json()["state"]==state.tolist()
+        assert not H.snapshot(st)[1]  # auto labels are not permanent human answers
+        _,history=H.snapshot(st,run)
+        y,h=H.apply(state,history[sha]);assert not h.any() and y[1]==1
+        assert c.post("/api/undo",json={"session_id":sid,"client_id":client}).json()["gate"]["uncertain_rows"]==16
+        assert c.post("/api/auto-label",json=body).json()["dots"]==2
+        manual=dict(body,row_index=1,lo=1,hi=2,decision=0,request="manual-override")
+        assert c.post("/api/review",json=manual).status_code==200
+        plot=c.get("/api/plot/"+sha,params={"run":run}).json()
+        assert plot["state"][1:3]==[0,0] and plot["human"][1:3]==[1,1]
+        assert c.post("/api/auto-label",json=body).json()["dots"]==0
+        _,history=H.snapshot(st,"20261206-170000-4")
+        assert len(history[sha])==1 and not history[sha][0]["auto_batch"]
+
+def test_auto_rule_does_not_accept_human_deferred_or_missing_teacher():
+    from event_workstation import selflearn_review as H
+    good=dict(label=-1,source="automatic",teacher_score=.974,selflearn_score=.998)
+    assert H.eligible_dot(good)
+    for patch in (dict(source="human"),dict(source="mixed"),dict(teacher_score=None),
+                  dict(teacher_score=.95),dict(selflearn_score=.95),dict(label=1)):
+        assert not H.eligible_dot(good|patch)

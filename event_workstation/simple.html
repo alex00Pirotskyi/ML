@@ -28,7 +28,8 @@
  <div class="bar"><input id="filter" class="grow" type="search" placeholder="Filter filename / gesture"><button id="prev" disabled>Previous</button><button id="next" disabled>Next</button></div>
  <select id="file" aria-label="Recording" disabled><option>Waiting for self-learning results</option></select>
  <p id="fileStats" class="small">Start a session to review the results.</p>
- <div class="bar view-controls"><label>Visible samples <select id="sampleCount" disabled><option value="32">32</option><option value="64">64</option><option value="128">128</option><option value="160" selected>160</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label><label><input id="showChannels" type="checkbox" disabled> Show individual channels</label><span id="windowInfo" class="small grow"></span><button id="nextDot" disabled>Next uncertain dot</button></div>
+ <div class="bar view-controls"><label>Visible samples <select id="sampleCount" disabled><option value="32">32</option><option value="64">64</option><option value="128">128</option><option value="160" selected>160</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label><label><input id="showChannels" type="checkbox" disabled> Show individual channels</label><span id="windowInfo" class="small grow"></span><button id="nextDot" disabled>Next uncertain dot</button><button id="autoLabel" disabled title="Auto-label yellow dots in this file only if both TAP scores are strictly above 95%">Auto-label TAPs</button></div>
+ <p id="autoStatus" class="small" aria-live="polite"></p>
  <div class="legend"><span><b style="color:#e3c076">●</b> Needs review</span><span><b style="color:#78d5ad">●</b> All labeled TAPs</span><span><b style="color:#78d5ad">◉</b> Human-confirmed TAP</span><span><b style="color:#f28d92">●</b> Rejected</span></div>
  <div class="plot-wrap"><canvas id="overview" aria-label="Recording overview with event dots"></canvas><canvas id="detail" aria-label="Selected event waveform"></canvas></div>
  <div class="bar" style="margin:12px 0"><div class="grow"><strong id="reviewTarget">Select a yellow dot</strong><div class="score-row"><div><span class="small">Teacher TAP score</span><strong id="teacherScore">—</strong></div><div><span class="small">Self-learning TAP score</span><strong id="selflearnScore" style="color:var(--blue)">—</strong></div></div><p id="dotInfo" class="dot-info small"></p></div><button id="tap" disabled style="background:#237c65">1 · TAP</button><button id="notTap" disabled style="background:#78383e">2 · NOT TAP</button><button id="undo" disabled>Undo Z</button></div>
@@ -269,8 +270,12 @@ function nav(){
  $('prev').disabled=reviewBusy||claimBusy||i<=0;$('next').disabled=reviewBusy||claimBusy||i<0||i>=visible.length-1;
  $('file').disabled=reviewBusy||claimBusy||!visible.length;$('filter').disabled=reviewBusy||claimBusy;
  const locked=lastJob?.status==='running'||starting||serverFrozen;
- const editable=!!session&&!!wave&&ownLease()&&['TAP','SWIPE'].includes(wave.record.kind)&&!!target&&!reviewBusy&&!claimBusy&&!locked;
+ const canEdit=!!session&&!!wave&&ownLease()&&['TAP','SWIPE'].includes(wave.record.kind)&&!reviewBusy&&!claimBusy&&!locked;
+ const editable=canEdit&&!!target;
  for(const k of ['tap','notTap'])$(k).disabled=!editable;
+ const autoCount=wave?.auto_eligible||0;
+ $('autoLabel').disabled=!canEdit||autoCount===0;
+ $('autoLabel').textContent='Auto-label TAPs'+(autoCount?' ('+autoCount+')':'');
  $('sampleCount').disabled=!wave;$('showChannels').disabled=!wave;
  $('nextDot').disabled=!session||reviewBusy||claimBusy||locked||!gateState.pending?.length;
  $('undo').disabled=!session||reviewBusy||claimBusy||locked;
@@ -300,7 +305,7 @@ async function loadPlot(sha,resume=null,automatic=false){
   if(!visible.some(r=>r.sha===sha)){
    $('filter').value='';filterFiles()
   }
-  $('file').value=sha;target=null;
+  $('file').value=sha;target=null;$('autoStatus').textContent='';
   $('fileStats').textContent='Loading recording…';wave=null;draw();renderParallel();
   const v=await api('plot/'+sha+'?run='+encodeURIComponent(requested));
   if(seq!==plotSeq||run!==requested)return;
@@ -347,7 +352,7 @@ function setTarget(dot){
  if(!wave||!dot)return;
  target=dot;setView(dot.row);
  const t=wave.t;
- const source=dot.source==='human'?'human-confirmed':dot.source==='mixed'?'human + automatic':'automatic';
+ const source=dot.source==='human'?'human-confirmed':dot.source==='mixed'?'human + automatic':dot.source==='auto-accepted'?'auto-accepted (95% + 95%)':'automatic';
  $('reviewTarget').textContent=dot.label===-1?'Is this a TAP?':dot.label===1?'TAP · '+source:'NOT TAP · '+source;
  $('teacherScore').textContent=pct(dot.teacher_score);
  $('selflearnScore').textContent=pct(dot.selflearn_score??dot.score);
@@ -399,6 +404,29 @@ async function saveReview(decision){
   if(run===currentRun&&selected===sha){wave=refreshed;refreshFileStats();chooseRegion(b+1,true)}
  }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}
 }
+async function autoLabel(){
+ if($('autoLabel').disabled||!ownLease())return;
+ const sha=selected,currentRun=run;
+ reviewBusy=true;nav();err(null);$('autoStatus').textContent='Auto-labeling this recording…';
+ try{
+  const response=await api('auto-label',{session_id:session.id,client_id:clientId,run,sha});
+  renderGate(response.gate);humanRevision=response.revision;
+  const refreshed=await api('plot/'+sha+'?run='+encodeURIComponent(currentRun));
+  if(run===currentRun&&selected===sha){
+   wave=refreshed;refreshFileStats();
+   // Stay on this file. The newly accepted green dots can be inspected
+   // and overridden immediately, even when no yellow dots remain.
+   const dot=(wave.dots||[]).find(d=>d.label===1&&d.lo<=response.first&&d.hi>=response.first);
+   if(response.dots&&dot)setTarget(dot);
+   else chooseRegion(target?.lo||0,false);
+   $('autoStatus').textContent=response.dots
+     ?'Auto-labeled '+response.dots+' TAP dots ('+num(response.rows)+' samples). Review green dots or press Next uncertain dot. Undo Z reverses this batch.'
+     :'No unresolved dots meet both >95% thresholds.';
+  }
+ }catch(e){$('autoStatus').textContent='Auto-label failed';err(e)}
+ finally{reviewBusy=false;nav();poll()}
+}
+$('autoLabel').onclick=autoLabel;
 $('tap').onclick=()=>saveReview(1);$('notTap').onclick=()=>saveReview(0);
 $('nextDot').onclick=()=>chooseRegion(target?target.hi+1:0,true);
 $('undo').onclick=async()=>{if(!session||reviewBusy)return;reviewBusy=true;nav();try{
@@ -446,6 +474,8 @@ function drawDots(q,y,top,bottom,overview){
   c.fillStyle=color;c.beginPath();c.arc(x,y,radius,0,Math.PI*2);c.fill();
   if(d.source==='human'||d.source==='mixed'){
    c.strokeStyle='#dce5e2';c.lineWidth=.9;c.beginPath();c.arc(x,y,radius+1.5,0,Math.PI*2);c.stroke()
+  }else if(d.auto_accepted){
+   c.strokeStyle='#78d5ad';c.lineWidth=1;c.setLineDash([2,2]);c.beginPath();c.arc(x,y,radius+2,0,Math.PI*2);c.stroke();c.setLineDash([])
   }
   if(chosen){c.strokeStyle='#fff';c.lineWidth=1.8;c.beginPath();c.arc(x,y,9,0,Math.PI*2);c.stroke()}
  }

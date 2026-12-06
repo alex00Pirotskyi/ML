@@ -109,7 +109,7 @@ def review_state(st,cache=None):
         cache.clear()
         cache["arrays"]={r["sha"]:automatic_labels(folder,r) for r in rows}
         cache["run"]=run_id
-    revision,reviews=H.snapshot(st)
+    revision,reviews=H.snapshot(st,run_id)
     pending=[];total=0;regions=0;reviewed=0
     for row in rows:
         if row["fold"] not in E.DEV:continue
@@ -323,7 +323,7 @@ def run(st,rounds=ROUNDS):
         # Only development features are prepared before fitting. Validation
         # data cannot influence masks, selection, thresholds or any model fit.
         dev=defaultdict(list)
-        human_revision_new,human_reviews=H.snapshot(st)
+        human_revision_new,human_reviews=H.snapshot(st,parent["run"] if parent else None)
         development=[r for r in rows if r["fold"] in E.DEV]
         for i,row in enumerate(development,1):
             if parent:
@@ -339,9 +339,13 @@ def run(st,rounds=ROUNDS):
                 it=prepare(st,row,names,cache)
                 automatic=it["y"].copy()
             it["original"]=it["y"].copy()
-            it["auto_input"]=automatic
-            it["human"]=human_reviews.get(row["sha"],[]) if row["kind"] in E.POS else []
-            it["y"],it["human_mask"]=H.apply(automatic,it["human"])
+            reviews=human_reviews.get(row["sha"],[]) if row["kind"] in E.POS else []
+            # Previous cycle auto accepts enter the new teacher as ordinary
+            # labels. They are not locked and are never re-applied to its
+            # new output. Only explicit human decisions remain protected.
+            it["auto_input"],_=H.apply(automatic,[z for z in reviews if z.get("auto_batch")])
+            it["human"]=[z for z in reviews if not z.get("auto_batch")]
+            it["y"],it["human_mask"]=H.apply(it["auto_input"],it["human"])
             if not np.isin(it["y"],[0,1]).all():raise RuntimeError("All uncertain labels must be resolved before the next teacher")
             dev[row["fold"]].append(it)
             if i%25==0 or i==len(development):progress("previous_labels" if parent else "v10_baseline",files=i,total_files=len(development))
@@ -458,7 +462,7 @@ def copy_labels(st,records,label_dir):
     manifest={r["sha"]:r for r in rows}
     if set(manifest)!={r["sha"] for _,r in records}:raise RuntimeError("Recording inventory changed; rerun self-learning")
     summaries=[]
-    _,human_reviews=H.snapshot(st)
+    _,human_reviews=H.snapshot(st,latest["run"])
     for rec,row in records:
         m=manifest[row["sha"]]
         if any(m[k]!=row[k] for k in ("path","fold","kind")):raise RuntimeError("Recording metadata changed")

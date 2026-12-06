@@ -619,3 +619,21 @@ pre-device corrections are retained. The uncertainty count and training
 gate are shared by every reviewer; model jobs still run one at a time.
 Use the same server URL and named session on both devices; do not expose
 an unauthenticated server to the public internet.
+
+
+### Optional Auto-label TAPs
+The file-local button displays how many unresolved dots have **both** the
+first teacher score and final self-learning score strictly greater than 0.95
+at their displayed marker sample. It resolves their actual unknown runs as
+TAP in one atomic batch, never auto-rejects a TAP, never overrides explicit
+human corrections, and leaves other files untouched. Missing initial scores
+and human-deferred/mixed dots are not eligible. The file stays open for
+inspection; automatically accepted green dots have a dashed outline and can
+be corrected. Undo reverses the batch if it is the last action on this device.
+Auto accepts are ordinary labels, not protected human decisions: they enter
+the next teacher's inputs but can become uncertain again. The global gate
+counts their effective labels, and the final F1 trainer consumes them.
+Scores are not calibrated guarantees of physical correctness, and a score
+at the marker does not prove that every row of a long uncertain run is TAP.
+No fixed width, AUC criterion, or threshold change to the self-learning
+algorithm is introduced.

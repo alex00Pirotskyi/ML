@@ -81,7 +81,7 @@ def manifest(st,run):
     # Inspection never exposes the held-out validation or final fold.
     return [r for r in json.loads(source.read_text()) if r["fold"] in E.DEV]
 
-def review_dots(state,human,acc,prob,input_state,certainty,teacher=None):
+def review_dots(state,human,acc,prob,input_state,certainty,teacher=None,auto_accepted=None):
     """Unresolved runs, all effective positive runs, and human rejections.
 
     Green markers include V10, self-learning and human TAPs. Ordinary
@@ -99,10 +99,14 @@ def review_dots(state,human,acc,prob,input_state,certainty,teacher=None):
             peak=a+int(np.argmax(strength[a:b+1]))
             h=human[a:b+1]
             source="human" if h.all() else "mixed" if h.any() else "automatic"
-            out.append(dict(lo=a,hi=b,row=peak,label=value,source=source,
+            accepted=bool(value==1 and auto_accepted is not None and np.any(auto_accepted[a:b+1]&~h))
+            if accepted and source=="automatic":source="auto-accepted"
+            dot=dict(lo=a,hi=b,row=peak,label=value,source=source,auto_accepted=accepted,
                 score=float(prob[peak]),selflearn_score=float(prob[peak]),
                 teacher_score=float(teacher[peak]) if teacher is not None else None,
-                certainty=float(certainty[peak]),previous=int(input_state[peak])))
+                certainty=float(certainty[peak]),previous=int(input_state[peak]))
+            dot["auto_eligible"]=bool(H.eligible_dot(dot))
+            out.append(dot)
     return sorted(out,key=lambda d:(d["row"],d["label"]))
 
 def plot_record(st,run,sha):
@@ -124,17 +128,23 @@ def plot_record(st,run,sha):
     acc=np.log1p(np.maximum(s["acc"][:,:,1:6].sum(2),0)).T
     emg=np.log1p(np.abs(s["emg"]).sum(2)).T
     initial=data.get("ml_prob_initial",data["ml_prob_prev"])
-    _,reviews=H.snapshot(st)
+    _,reviews=H.snapshot(st,run)
     automatic=data.get("automatic_state",data["state"])
-    state,human=H.apply(automatic,reviews.get(sha,[]))
+    history=reviews.get(sha,[])
+    state,human=H.apply(automatic,history)
+    auto_accepted=np.zeros(n,bool)
+    for z in history:
+        if z.get("auto_batch"):auto_accepted[z["lo"]:z["hi"]+1]=True
+    auto_accepted&=(state==1)&~human
     # UNSURE is not a binary answer, even if a human already inspected it.
     pending=(state<0) if row["kind"] in E.POS else np.zeros(n,bool)
     tasks=[dict(lo=int(a),hi=int(b)) for a,b in M.runs(pending)]
-    dots=review_dots(state,human,acc,data["ml_prob"],data.get("input_state",data["original"]),data["certainty"],data.get("ml_prob_initial")) if row["kind"] in E.POS else []
+    dots=review_dots(state,human,acc,data["ml_prob"],data.get("input_state",data["original"]),data["certainty"],data.get("ml_prob_initial"),auto_accepted) if row["kind"] in E.POS else []
     def series(a):return np.round(np.nan_to_num(a,nan=0.,posinf=0.,neginf=0.),5).tolist()
     return dict(record=row,t=t.tolist(),acc=series(acc),emg=series(emg),
         pointer=s["ptr"].tolist(),original=data["original"].tolist(),state=state.tolist(),
         automatic_state=automatic.tolist(),human=human.astype(int).tolist(),tasks=tasks,dots=dots,
+        auto_eligible=sum(d["auto_eligible"] for d in dots),auto_threshold=H.AUTO_TAP_THRESHOLD,
         acc_max=series(acc.max(axis=0)),emg_max=series(emg.max(axis=0)),
         uncertain=data["disagreed"].astype(int).tolist(),certainty=series(data["certainty"]),
         initial=series(initial),prob=series(data["ml_prob"]),initial_available="ml_prob_initial" in data)
@@ -274,6 +284,19 @@ def create_app(st,token,*,no_auth=False):
                 H.save(st,body.session_id,body.run,row,row["rows"],body.lo,body.hi,body.decision,body.positive,body.request,body.client_id)
                 return {"saved":True,"revision":st.get("selflearn_review_revision",0),"gate":gate()}
             except ValueError as e:raise HTTPException(409,str(e)) from e
+
+    @app.post("/api/auto-label",dependencies=protected)
+    def auto_label(body:Lease):
+        with mutex:
+            editable()
+            try:
+                if (M.status(st)["latest"] or {}).get("run")!=body.run:
+                    raise ValueError("Open the latest completed learning round")
+                H.heartbeat(st,body.session_id,body.client_id,body.run,body.sha)
+                plot=plot_record(st,body.run,body.sha)
+                result=H.save_auto(st,body.session_id,body.run,plot["record"],plot["dots"],body.client_id)
+                return dict(result,gate=gate(),revision=st.get("selflearn_review_revision",0))
+            except (ValueError,RuntimeError,OSError,KeyError) as e:raise HTTPException(409,str(e)) from e
 
     @app.post("/api/undo",dependencies=protected)
     def undo(body:Undo):

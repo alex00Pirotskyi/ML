@@ -2,12 +2,14 @@
 from __future__ import annotations
 from collections import defaultdict
 import json
+import secrets
 import time
 import numpy as np
 from . import engine as E, sessions
 
 VISIBLE_SAMPLES=(0,32,64,128,160,256,512,1024,2048)
 LEASE_SECONDS=120
+AUTO_TAP_THRESHOLD=.95
 
 def _view_key(sid,client=None):
     return "selflearn_view:"+sid+(":"+client if client else "")
@@ -110,26 +112,66 @@ def checkpoint(st,sid,run,sha,index,client=None):
         _require_lease(c,sid,client,run,sha)
         _cursor(c,sid,run,sha,index,client)
 
-def snapshot(st):
+def snapshot(st,run=None):
+    """Human history persists across rounds; auto accepts are round-local."""
     out=defaultdict(list)
     with st.connect() as c:
         c.execute("BEGIN")
         rev=E.counter(c,"selflearn_review_revision")
-        for r in c.execute("SELECT * FROM selflearn_review WHERE undone IS NULL ORDER BY seq"):
+        for r in c.execute("""SELECT r.*,a.batch AS auto_batch FROM selflearn_review r
+            LEFT JOIN selflearn_auto_review a ON r.seq=a.seq
+            WHERE r.undone IS NULL AND (a.seq IS NULL OR r.run=?) ORDER BY r.seq""",(run,)):
             z=dict(r);z["positive"]=json.loads(z["positive"]);out[z["sha"]].append(z)
     return rev,out
 
 def apply(y,reviews):
-    """Explicit human labels supersede automatic labels, newest answer wins."""
+    """Auto accepts resolve unknown rows without creating protected human labels."""
     result=np.asarray(y,np.int8).copy()
     mask=np.zeros(len(result),bool)
     for z in reviews:
         lo,hi=z["lo"],z["hi"]
-        if not 0<=lo<=hi<len(result):raise ValueError("Human correction outside recording")
+        if not 0<=lo<=hi<len(result):raise ValueError("Correction outside recording")
+        if z.get("auto_batch"):
+            part=result[lo:hi+1]
+            part[(part<0)&~mask[lo:hi+1]]=1
+            continue
         mask[lo:hi+1]=True
         result[lo:hi+1]=0 if z["decision"]==1 else z["decision"]
         for a,b in z["positive"]:result[a:b+1]=1
     return result,mask
+
+def eligible_dot(dot):
+    a,b=dot.get("teacher_score"),dot.get("selflearn_score")
+    return (dot["label"]==-1 and dot.get("source")=="automatic"
+            and a is not None and b is not None
+            and np.isfinite(a) and np.isfinite(b)
+            and a>AUTO_TAP_THRESHOLD and b>AUTO_TAP_THRESHOLD)
+
+def save_auto(st,sid,run,row,dots,client):
+    """Persist one server-verified file batch atomically under its lease.
+
+    The caller builds dots from current effective labels under the server
+    mutex, never from browser-submitted scores or intervals.
+    """
+    if row["fold"] not in E.DEV or row["kind"] not in E.POS:raise ValueError("Only development TAP/SWIPE recordings are editable")
+    chosen=[d for d in dots if eligible_dot(d)]
+    if any(not 0<=d["lo"]<=d["hi"]<row["rows"] for d in chosen):raise ValueError("Invalid automatic dot")
+    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _require_lease(c,sid,client,run,row["sha"])
+        if not chosen:return dict(dots=0,rows=0,first=None)
+        batch=secrets.token_hex(16)
+        for i,d in enumerate(chosen):
+            lo,hi=d["lo"],d["hi"]
+            result=c.execute("""INSERT INTO selflearn_review(session_id,run,sha,lo,hi,decision,positive,request,created)
+                VALUES(?,?,?,?,?,1,?,?,?)""",(sid,run,row["sha"],lo,hi,json.dumps([[lo,hi]]),batch+":"+str(i),time.time()))
+            seq=result.lastrowid
+            c.execute("INSERT INTO selflearn_review_client VALUES(?,?)",(seq,client))
+            c.execute("INSERT INTO selflearn_auto_review VALUES(?,?,?,?)",(seq,batch,d["teacher_score"],d["selflearn_score"]))
+        first=chosen[0]["lo"]
+        _cursor(c,sid,run,row["sha"],first,client)
+        _bump(c)
+        return dict(dots=len(chosen),rows=sum(d["hi"]-d["lo"]+1 for d in chosen),first=first)
 
 def _bump(c):
     c.execute("INSERT OR REPLACE INTO meta VALUES('selflearn_review_revision',?)",(json.dumps(E.counter(c,"selflearn_review_revision")+1),))
@@ -169,21 +211,28 @@ def undo(st,sid,client=None,latest_run=None):
     with st.connect() as c:
         c.execute("BEGIN IMMEDIATE")
         if client:
-            row=c.execute("""SELECT r.* FROM selflearn_review r JOIN selflearn_review_client d ON r.seq=d.seq
-                WHERE r.session_id=? AND d.client_id=? AND r.undone IS NULL ORDER BY r.seq DESC LIMIT 1""",(sid,client)).fetchone()
+            row=c.execute("""SELECT r.*,a.batch AS auto_batch FROM selflearn_review r
+                JOIN selflearn_review_client d ON r.seq=d.seq LEFT JOIN selflearn_auto_review a ON r.seq=a.seq
+                WHERE r.session_id=? AND d.client_id=? AND r.undone IS NULL
+                AND (a.seq IS NULL OR r.run=COALESCE(?,r.run)) ORDER BY r.seq DESC LIMIT 1""",(sid,client,latest_run)).fetchone()
         else:
-            row=c.execute("""SELECT r.* FROM selflearn_review r LEFT JOIN selflearn_review_client d ON r.seq=d.seq
+            row=c.execute("""SELECT r.*,NULL AS auto_batch FROM selflearn_review r LEFT JOIN selflearn_review_client d ON r.seq=d.seq
                 WHERE r.session_id=? AND d.seq IS NULL AND r.undone IS NULL ORDER BY r.seq DESC LIMIT 1""",(sid,)).fetchone()
         if row is None:return None
-        if c.execute("""SELECT 1 FROM selflearn_review WHERE sha=? AND seq>? AND undone IS NULL AND lo<=? AND hi>=? LIMIT 1""",
-                     (row["sha"],row["seq"],row["hi"],row["lo"])).fetchone():
-            raise ValueError("A later correction overlaps this answer. Inspect the current dot instead.")
+        batch=row["auto_batch"]
+        group=list(c.execute("""SELECT r.* FROM selflearn_review r JOIN selflearn_auto_review a ON r.seq=a.seq
+            WHERE a.batch=? AND r.undone IS NULL ORDER BY r.seq""",(batch,))) if batch else [row]
+        for item in group:
+            if c.execute("""SELECT 1 FROM selflearn_review WHERE sha=? AND seq>? AND undone IS NULL AND lo<=? AND hi>=? LIMIT 1""",
+                         (item["sha"],item["seq"],item["hi"],item["lo"])).fetchone():
+                raise ValueError("A later correction overlaps this answer. Inspect the current dot instead.")
+        row=group[0]
         run=latest_run or row["run"]
         if client:
             if _claim(c,sid,client,run,[(row["sha"],row["lo"])]) is None:
                 raise ValueError("Another reviewer is using this recording; undo is unavailable until they finish.")
         else:_require_lease(c,sid,None,run,row["sha"])
-        c.execute("UPDATE selflearn_review SET undone=? WHERE seq=?",(time.time(),row["seq"]))
+        c.executemany("UPDATE selflearn_review SET undone=? WHERE seq=?",[(time.time(),item["seq"]) for item in group])
         _cursor(c,sid,run,row["sha"],row["lo"],client)
         _bump(c)
         return dict(run=run,sha=row["sha"],row_index=row["lo"])
