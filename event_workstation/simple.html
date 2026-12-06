@@ -37,7 +37,7 @@
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
 let token='',connected=OPEN_ACCESS,loading=false,starting=false,run=null,listKey='',all=[],visible=[],wave=null,lo=0,hi=0,drag=null,plotSeq=0,selected='',lastJob=null;
-let session=null,savedCursor=null,sessionKey='',target=null,contact=null,reviewBusy=false,detailDrag=null,humanRevision=0,modelRevision=0,sessionChoice='',sessionInit=false;
+let session=null,savedCursor=null,sessionKey='',target=null,contact=null,reviewBusy=false,detailDrag=null,humanRevision=0,modelRevision=0,sessionChoice='',sessionInit=false,pendingUpdate=false;
 try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
 connected=connected||!!token;$('auth').hidden=connected;
 const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
@@ -119,8 +119,12 @@ async function poll(){
   if(q.job.error)err(new Error(q.job.error));
   $('log').textContent=q.job.log||'';renderResults(q.latest);
   if(session&&q.plot_run&&q.available){
-   // Keep an active review on its immutable run until the user explicitly
-   // opens a newer result. During an initial run, grow the available list.
+   // Keep the old plot during fitting; switch only once the requested new
+   // generation is complete and no answer is being submitted.
+   if(pendingUpdate&&!busy&&!reviewBusy&&q.latest?.run&&q.latest.run!==run){
+    savedCursor=selected?{sha:selected,row_index:target?.lo||lo}:null;
+    run=null;listKey='';selected='';wave=null;target=null;contact=null;plotSeq++;pendingUpdate=false
+   }
    const wanted=run||q.plot_run;
    const key=wanted+':'+(wanted===q.plot_run?q.available:'saved');
    if(key!==listKey){
@@ -146,7 +150,7 @@ async function openSession(retrain=false){
   if(response.started){$('stage').textContent='Worker started';$('logDetails').open=true}
   // Resume on the saved recording, even if a newer model has since finished.
   run=savedCursor?.run||null;listKey='';selected='';wave=null;target=null;contact=null;plotSeq++;draw();
-  if(retrain){run=null;savedCursor=null}
+  if(retrain&&response.started)pendingUpdate=true;
   await poll()
  }catch(e){err(e);$('sessionStatus').textContent=e.message}
  finally{starting=false;$('start').disabled=false;await poll()}
@@ -169,7 +173,8 @@ function filterFiles(){
 }
 function nav(){
  const i=visible.findIndex(r=>r.sha===selected);
- $('prev').disabled=i<=0;$('next').disabled=i<0||i>=visible.length-1;
+ $('prev').disabled=reviewBusy||i<=0;$('next').disabled=reviewBusy||i<0||i>=visible.length-1;
+ $('file').disabled=reviewBusy||!visible.length;$('filter').disabled=reviewBusy;
  for(const k of ['zoomIn','zoomOut','reset'])$(k).disabled=!wave;
  const editable=!!session&&!!wave&&['TAP','SWIPE'].includes(wave.record.kind)&&!!target&&!reviewBusy;
  for(const k of ['tap','notTap','unsure'])$(k).disabled=!editable;
@@ -220,8 +225,8 @@ async function saveReview(decision){
  try{
   const response=await api('review',{session_id:session.id,run,sha,row_index:a,lo:a,hi:b,decision,positive:decision===1?[contact]:[],request:(crypto.randomUUID?.()||Date.now()+'-'+Math.random())});
   $('sessionStatus').textContent=session.name+' · correction saved';humanRevision=response.revision;
-  wave=await api('plot/'+sha+'?run='+encodeURIComponent(currentRun));
-  if(run===currentRun&&selected===sha)chooseRegion(b+1,true)
+  const refreshed=await api('plot/'+sha+'?run='+encodeURIComponent(currentRun));
+  if(run===currentRun&&selected===sha){wave=refreshed;chooseRegion(b+1,true)}
  }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}
 }
 $('tap').onclick=()=>saveReview(1);$('notTap').onclick=()=>saveReview(0);$('unsure').onclick=()=>saveReview(-1);

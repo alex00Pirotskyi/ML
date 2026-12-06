@@ -80,7 +80,8 @@ def plot_record(st,run,sha):
     emg=np.log1p(np.abs(s["emg"]).sum(2)).T
     initial=data.get("ml_prob_initial",data["ml_prob_prev"])
     _,reviews=H.snapshot(st)
-    state,human=H.apply(data["state"],reviews.get(sha,[]))
+    automatic=data.get("automatic_state",data["state"])
+    state,human=H.apply(automatic,reviews.get(sha,[]))
     # Only unresolved automatic regions are mandatory candidates. Explicit
     # human UNSURE is already reviewed and is not queued again.
     pending=(state<0)&~human if row["kind"] in E.POS else np.zeros(n,bool)
@@ -88,7 +89,7 @@ def plot_record(st,run,sha):
     def series(a):return np.round(np.nan_to_num(a,nan=0.,posinf=0.,neginf=0.),5).tolist()
     return dict(record=row,t=t.tolist(),acc=series(acc),emg=series(emg),
         pointer=s["ptr"].tolist(),original=data["original"].tolist(),state=state.tolist(),
-        automatic_state=data["state"].tolist(),human=human.astype(int).tolist(),tasks=tasks,
+        automatic_state=automatic.tolist(),human=human.astype(int).tolist(),tasks=tasks,
         uncertain=data["disagreed"].astype(int).tolist(),certainty=series(data["certainty"]),
         initial=series(initial),prob=series(data["ml_prob"]),initial_available="ml_prob_initial" in data)
 

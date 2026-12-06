@@ -202,11 +202,12 @@ def counts(y,state,ever):
 def _sum(rows):
     return {k:sum(int(r[k]) for r in rows) for k in rows[0]} if rows else {}
 
-def save_labels(folder,it,state,certainty,previous,current,ever,validation=False,initial=None):
+def save_labels(folder,it,state,certainty,previous,current,ever,validation=False,initial=None,automatic_state=None):
     row=it["row"];sha=row["sha"];y=it["y"]
     target=folder/"labels"/(sha+".npz")
     initial=previous if initial is None else initial
-    R._atomic_npz(target,t=it["t"],timestamp=it["ts"],original=y,state=state,certainty=certainty,
+    automatic_state=state if automatic_state is None else automatic_state
+    R._atomic_npz(target,t=it["t"],timestamp=it["ts"],original=y,state=state,automatic_state=automatic_state,certainty=certainty,
                   ml_prob=current,ml_prob_prev=previous,ml_prob_initial=initial,disagreed=ever)
     # Portable per-row diagnostics, keyed by the immutable source SHA and
     # original row index. No copying millions of raw sensor feature columns.
@@ -300,9 +301,9 @@ def run(st,rounds=ROUNDS):
             for i,it in enumerate(dev[fold],1):
                 row=it["row"];sha=row["sha"]
                 state,certainty=resolve(it["y"],previous[sha],predictions[sha],uncertain[sha],row["kind"] in E.NEG)
+                automatic_state=state
                 state,human=H.apply(state,it.get("human",[]))
-                certainty[human]=0. # model certainty is not human ground truth
-                manifests.append(save_labels(folder,it,state,certainty,previous[sha],predictions[sha],uncertain[sha],initial=initial[sha]))
+                manifests.append(save_labels(folder,it,state,certainty,previous[sha],predictions[sha],uncertain[sha],initial=initial[sha],automatic_state=automatic_state))
                 if i%25==0 or i==len(dev[fold]):
                     E.atomic_json(folder/"manifest.partial.json",manifests)
                     progress("saving_labels",fold=fold,files=len(manifests),total_files=len(development))
@@ -373,7 +374,7 @@ def copy_labels(st,records,label_dir):
         if any(m[k]!=row[k] for k in ("path","fold","kind")):raise RuntimeError("Recording metadata changed")
         if E.digest(E.raw(E.data_path(row["path"])))!=row["sha"]:raise RuntimeError("Recording content changed; rerun self-learning")
         with np.load(folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
-            y=z["state"];original=z["original"]
+            y=z["automatic_state"] if "automatic_state" in z.files else z["state"];original=z["original"]
         if not np.isin(y,[-1,0,1]).all() or len(y)!=m["rows"]:raise RuntimeError("Invalid self-learned labels")
         if row["fold"]==S.VALID and (not m["validation_original"] or not np.array_equal(y,original)):
             raise RuntimeError("Validation labels must remain V10")
