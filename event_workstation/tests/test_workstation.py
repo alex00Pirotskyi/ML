@@ -335,9 +335,9 @@ def test_gold_priority_and_file_plan(tmp_path):
         for f,fold in ((sha,1),(other,2),(hold,4)):
             c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(f,f+".csv",fold,"TAP","normal","checked",5000,""))
             c.execute("INSERT INTO gold_exposure VALUES(?,0)",(f,))
-        specs=[(sha,1000,"release",.001,0),(sha,1300,"weak",.001,0),
+        specs=[(sha,1000,"release",.001,0),(sha,1300,"weak",.3,0),
                (sha,1500,"other",.5,0),(sha,1800,"contact",.99,1),
-               (other,1000,"release",.001,0),(hold,1200,"weak",.001,0)]
+               (other,1000,"release",.85,0),(hold,1200,"weak",.001,0)]
         for ident,(f,at,role,score,audit) in zip(ids,specs):
             c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (ident,f,at,role,"jolt","",1,-1,audit,b"f",at,at+20,score))
@@ -348,6 +348,10 @@ def test_gold_priority_and_file_plan(tmp_path):
     assert [x["id"] for x in p["tasks"]]==[ids[1],ids[2],ids[0]]
     assert [x["phase"] for x in p["tasks"]]==["priority","priority","sweep"]
     assert ids[3] not in [x["id"] for x in p["metadata"]["events"]]
+    assert p["automatic"]==1
+    assert [x["id"] for x in p["remaining"]]==[ids[1],ids[2]]
+    marker=next(x for x in p["metadata"]["events"] if x["id"]==ids[0])
+    assert marker["label"]==0 and marker["source"]=="teacher" and not marker["reviewed"]
     assert gold.current(st,sid)["plan"]["id"]==p["id"]
     other_plan=gold.current(st,sid2)["plan"]
     assert other_plan["sha"]==other
@@ -360,15 +364,14 @@ def test_gold_priority_and_file_plan(tmp_path):
         assert client.get("/api/status").json()["stats"]["reviewed"]==0
         good=[dict(event_id=ids[1],decision=1,request="a"),dict(event_id=ids[2],decision=-1,request="b")]
         got=client.post(root+"/review",json={"answers":good}).json()
-        assert got["completed"]==2 and got["unsure"]==1
-        assert [x["id"] for x in got["remaining"]]==[ids[0]]
+        assert got["completed"]==3 and got["unsure"]==1 and not got["remaining"]
         assert client.post(root+"/review",json={"answers":good}).status_code==200
-        # Even a legacy client requesting explicit deferral cannot finish.
-        assert client.post(root+"/finish",json={"defer":True}).status_code==409
-        # A resumed session continues from the skipped low-score point.
-        assert gold.current(State(tmp_path),sid)["plan"]["remaining"][0]["id"]==ids[0]
-        got=client.post(root+"/review",json={"answers":[dict(event_id=ids[0],decision=0,request="c")]}).json()
+        # Restart keeps automatic resolution; manually correcting red is allowed.
+        assert not gold.current(State(tmp_path),sid)["plan"]["remaining"]
+        got=client.post(root+"/review",json={"answers":[dict(event_id=ids[0],decision=1,request="c")]}).json()
         assert got["completed"]==3 and not got["remaining"] and got["unsure"]==1
+        marker=next(x for x in got["metadata"]["events"] if x["id"]==ids[0])
+        assert marker["source"]=="human" and marker["label"]==1 and got["automatic"]==0
         assert client.post(root+"/finish",json={}).json()["block"]["done"]==1
     with st.connect() as c:
         assert c.execute("SELECT auto,seed FROM event WHERE id=?",(ids[0],)).fetchone()[:]==(-1,-1)
@@ -710,7 +713,7 @@ def test_complete_file_sweep_migrates_old_plan_and_requires_all_answers(tmp_path
             auto=0 if i==2 else -1
             audit=int(i==4)
             c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score,auto) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      (ident,sha,1000+100*i,"other","jolt","",1,seed,audit,b"f",None,None,.01,auto))
+                      (ident,sha,1000+100*i,"other","jolt","",1,seed,audit,b"f",None,None,[.01,.95,.25,.85,.01][i],auto))
         c.execute("INSERT INTO gold_block VALUES(?,?,?,?)",(sid,1,10,0))
         # Simulate a saved plan created by the former priority-only version.
         import json
@@ -719,12 +722,16 @@ def test_complete_file_sweep_migrates_old_plan_and_requires_all_answers(tmp_path
     st.set("round",1)
     p=gold.current(st,sid)["plan"]
     assert p["id"]=="legacy"
-    assert [v["id"] for v in p["remaining"]]==[ids[3],ids[0],ids[1],ids[2]]
+    assert [v["id"] for v in p["remaining"]]==[ids[3],ids[2]]
+    assert p["automatic"]==2
+    labels={v["id"]:v for v in p["metadata"]["events"]}
+    assert labels[ids[0]]["label"]==0 and labels[ids[1]]["label"]==1
+    assert all(labels[i]["source"]=="teacher" and not labels[i]["reviewed"] for i in ids[:2])
     def answer(ident,decision,request):
         return gold.batch(st,sid,"legacy",[dict(event_id=ident,decision=decision,request=request)])
     answer(ids[3],1,"one")
-    answer(ids[0],0,"two")
-    answer(ids[1],1,"three")
+    answer(ids[0],1,"two")
+    answer(ids[1],0,"three")
     p=answer(ids[2],-1,"four")
     assert not p["remaining"] and p["unsure"]==1 and p["completed"]==4
     assert undo(st,sid,sha)==ids[2]
@@ -738,3 +745,14 @@ def test_complete_file_sweep_migrates_old_plan_and_requires_all_answers(tmp_path
     with st.connect() as c:
         assert c.execute("SELECT COUNT(*) FROM review WHERE event_id=?",(ids[4],)).fetchone()[0]==0
         assert c.execute("SELECT outcome FROM gold_file WHERE id='legacy'").fetchone()[0]=="reviewed"
+
+
+
+def test_confidence_label_strict_boundaries_and_audit_isolation():
+    from event_workstation.engine import confidence_label
+    r=dict(kind="TAP",audit=0,human=None,score=None)
+    for score,expected in ((None,None),(.249999,0),(.25,None),(.5,None),(.85,None),(.850001,1),(1.,1)):
+        assert confidence_label(dict(r,score=score))==expected
+    assert confidence_label(dict(r,score=.99,audit=1)) is None
+    assert confidence_label(dict(r,score=.99,human=0)) is None
+    assert confidence_label(dict(r,score=.99,kind="FINGER")) is None

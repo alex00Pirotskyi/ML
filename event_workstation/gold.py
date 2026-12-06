@@ -17,7 +17,7 @@ from . import engine as E
 BLOCK_SIZE=10
 PROTECTED={"contact","weak","second","recovered","missing_contact","verified"}
 RARE={"weak","second","recovered","missing_contact"}
-POLICY="file-first-v2"
+POLICY="file-first-v3-confidence"
 
 def _round(c):
     x=c.execute("SELECT v FROM meta WHERE k='round'").fetchone()
@@ -123,7 +123,7 @@ def _candidates(c,rnd,exclude=()):
     for r in all_rows:
         if r["sha"] in blocked:continue
         if r["sha"] not in prior and int(r["sha"][:8],16)%100<15:continue
-        if r["human"] is not None:continue
+        if r["human"] is not None or E.confidence_label(r) is not None:continue
         pending[r["sha"]].append(r)
         p=priority(r,len(covered[_stratum(r)]))
         if p:by[r["sha"]].append((r,p))
@@ -145,9 +145,8 @@ def _candidates(c,rnd,exclude=()):
         cost=3+2.5*len(selected) # initial cost model; instrument before tuning
         tasks=[dict(id=r["id"],reason=why,priority=v) for r,v,why in sorted(selected,key=lambda x:x[0]["at"])]
         ranked.append((total/cost,sha,tasks))
-    # A low-score candidate is still an ordinary point needing an
-    # explicit answer. If no high-value files remain, continue the
-    # complete-review queue instead of declaring the work done.
+    # Continue with ambiguous or unscored ordinary points.
+    # Files containing only automatic decisions need no scheduled questions.
     if not ranked:
         for sha,rows in pending.items():
             tasks=[dict(id=r["id"],reason="Complete recording review",priority=0.) for r in rows]
@@ -162,12 +161,12 @@ def _metadata(c,sha):
     counts={"tap":0,"not_tap":0,"unknown":0,"reviewed":0,"seed":0,"teacher":0}
     items=[]
     for row in rows:
-        a=E.event_annotation(row,0.)
+        a=E.event_annotation(row,0.,confidence=True)
         counts[{1:"tap",0:"not_tap",-1:"unknown"}[a["label"]]]+=1
         counts["reviewed"]+=int(a["reviewed"])
         if a["source"] in ("seed","teacher"):counts[a["source"]]+=1
         items.append(dict(a,at=float(row["at"]),kind=row["subtype"],rhythm=row["beat"],anchor=bool(row["anchor"]),
-            seed=row["seed"],auto=row["auto"],committee=dict(waveform=row["waveform"],compact=row["compact"])
+            seed=row["seed"],auto=a["label"] if a["confidence_auto"] else row["auto"],committee=dict(waveform=row["waveform"],compact=row["compact"])
             if row["waveform"] is not None else None,cluster=row["cluster"]))
     return dict(sha=sha,filename=Path(rec["path"]).name,folder=rec["kind"],duration_ms=rec["duration"],
                 events=items,counts=counts,round=_round(c))
@@ -175,11 +174,9 @@ def _metadata(c,sha):
 def _plan_view(c,row):
     meta=_metadata(c,row["sha"])
     by={e["id"]:e for e in meta["events"]}
-    # Keep the original acquisition plan as the first pass. Then visit
-    # EVERY other visible ordinary event in chronological order, including
-    # low-confidence non-events and existing seed/teacher decisions.
-    # Rebuild from live metadata so older saved plans, undo, newly added
-    # points and cross-session answers all reconcile without migration.
+    # Keep acquisition priority, but automatically resolve extremes using
+    # the latest teacher round. All markers remain visible and editable.
+    # Rebuild from live metadata so old plans and undo reconcile.
     tasks=[];seen=set()
     for task in json.loads(row["tasks"]):
         ident=task["id"]
@@ -190,10 +187,12 @@ def _plan_view(c,row):
         if event["id"] in seen:continue
         tasks.append(dict(id=event["id"],reason="Complete recording review",priority=0.,phase="sweep"))
         seen.add(event["id"])
-    remaining=[t for t in tasks if not by[t["id"]]["reviewed"]]
+    remaining=[t for t in tasks if not by[t["id"]]["reviewed"] and not by[t["id"]]["confidence_auto"]]
     unsure=sum(e["reviewed"] and e["label"]==-1 for e in meta["events"])
+    automatic=sum(e["confidence_auto"] for e in meta["events"])
     return dict(id=row["id"],sha=row["sha"],round=row["round"],tasks=tasks,remaining=remaining,
-                completed=len(tasks)-len(remaining),unsure=unsure,metadata=meta,block=_block(c,row["session_id"]))
+                completed=len(tasks)-len(remaining),automatic=automatic,unsure=unsure,
+                metadata=meta,block=_block(c,row["session_id"]))
 
 def current(st,sid,preferred=None):
     with st.connect() as c:
@@ -290,8 +289,8 @@ def finish(st,sid,ident,defer=False):
         if row is None or row["id"]!=ident:raise ValueError("No matching active recording")
         v=_plan_view(c,row)
         # Legacy clients may still send defer=true. Do not allow them to
-        # bypass whole-file supervision. UNSURE is a saved answer, not a
-        # binary label; blind-audit markers remain in their separate queue.
+        # bypass ambiguous-point supervision. UNSURE is a saved answer,
+        # not a binary label; blind audits remain in their separate queue.
         if v["remaining"]:
             raise ValueError(f"Review all {len(v['remaining'])} remaining points before moving to the next recording")
         c.execute("UPDATE gold_file SET finished=?,outcome=? WHERE id=?",(time.time(),"reviewed",ident))

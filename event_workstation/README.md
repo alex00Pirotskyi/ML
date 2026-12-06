@@ -224,13 +224,20 @@ across sessions so an exposed audit does not become blind. The session name
 is a display label, not a separate dataset, user account, or access boundary.
 For independent ML experiments use separate --state directories instead.
 
-### Gold V2 file-first backend
-A ten-recording review block belongs to a named session. Each file has a frozen
-high-value first pass, selected by approximate benefit per review cost. Once the
-priority questions are answered, the plan automatically sweeps every other
-visible ordinary point in chronological order, including low-score non-events
-and seed/teacher-labeled points. A file can finish only after every ordinary
-point has a saved human decision (including UNSURE, which remains unknown).
+### Gold V3 file-first backend
+A ten-recording review block belongs to a named session. Each file has a
+high-value first pass, followed by ambiguous or unscored ordinary points.
+Scores below 0.25 receive a provisional NOT TAP label; scores above 0.85
+receive a provisional TAP label. Both boundary scores and missing scores
+require review. All markers remain visible and editable with 1/2/3 or batch
+review. Human decisions take priority; automatic decisions are never counted
+as human reviews or fed back to the teacher. The original binary F1 adapter
+uses provisional corrections only in ordinary development data, masking
+automatic negatives that contradict a baseline contact instead of forcing
+false negatives. The standard pressed top block replaces the tight block
+(10 ms before to 50 ms after, 0.4-decade cutoff, at least three rows).
+A recording can finish when all mandatory questions have answers
+(including UNSURE, which remains unknown).
 Existing partial plans resume with their remaining points; old partial files
 can be selected again in a subsequent block. Blind-audit markers remain in
 their separate queue. Queue grouping never changes labels. A
@@ -312,9 +319,9 @@ Review keyboard shortcuts: 1 TAP, 2 NOT TAP, 3 UNSURE, Z undo, E evidence,
 L labels, Enter Next recording (Gold review only). The Next recording button
 is alongside the other review actions. Enter works even when a review button
 retains focus after a click; text inputs and unrelated controls keep their
-normal behavior. Enter / Next recording is enabled only after the whole
-ordinary recording review is complete. Answers 1/2/3 automatically advance
-to the next unreviewed point using the cached waveform. The server also
+normal behavior. Enter / Next recording is enabled only after all mandatory questions
+are answered. Answers 1/2/3 automatically advance to the next required
+point using the cached waveform; automatic labels remain editable. The server also
 rejects attempts to defer or close an incomplete recording, including older
 clients. Unsubmitted batches cannot be silently discarded. The ten-recording block
 still ends at its normal checkpoint.

@@ -28,11 +28,15 @@ def test_binary_labels_preserve_weak_contacts_and_human_override(monkeypatch):
         assert opts["weak"]=="tap" and not opts.get("confirm")
         return base.copy(),J,{"taps":2}
     monkeypatch.setattr(TS,"label",label)
-    # Teacher score by itself is not a veto of weak / short contacts.
+    assert BF.LABEL_OPTIONS["top"]==(0.4,50.)
+    # Unpromoted score by itself is not a veto of weak / short contacts.
     unanswered=dict(at=t[25],human=None,human_at=None,auto=-1,seed=-1,score=.001)
     df=pd.DataFrame({"Timestamp":t})
     y,_=BF.binary_labels(df,"TAP","soft.csv",[unanswered])
     assert np.array_equal(y,base) and set(np.unique(y))=={0,1}
+    automatic=dict(unanswered,auto=0)
+    y,_=BF.binary_labels(df,"TAP","soft.csv",[automatic])
+    assert not np.any(y[20:35]==1) and np.any(y[20:35]==-1) and np.any(y[45:60]==1)
     neg=dict(unanswered,human=0)
     y,_=BF.binary_labels(df,"TAP","soft.csv",[neg])
     assert not np.any(y[20:35]==1) and np.any(y[45:60]==1)

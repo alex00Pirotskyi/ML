@@ -435,6 +435,19 @@ def decision(r, allow_auto=True):
     if r["seed"]!=-1:return int(r["seed"])
     return int(r["auto"]) if allow_auto else -1
 
+# Provisional triage for ordinary development events. Scores are not
+# calibrated probabilities. Never feed these suggestions back into teacher fit.
+REVIEW_AUTO_LOW=0.25
+REVIEW_AUTO_HIGH=0.85
+
+def confidence_label(r):
+    if r["kind"] not in POS or r["audit"] or r["human"] is not None:return None
+    score=r["score"]
+    if score is None or not math.isfinite(score):return None
+    if score<REVIEW_AUTO_LOW:return 0
+    if score>REVIEW_AUTO_HIGH:return 1
+    return None
+
 def wilson_lower(ok,n):
     if not n:return 0.
     z=1.96;p=ok/n
@@ -810,11 +823,13 @@ def next_event(st,mode="smart",with_reason=False):
           """+diversity+""") DESC,e.id DESC LIMIT 1""",recent if diversity else []).fetchone()
         return result(row,"challenge" if mode=="smart" else "other")
 
-def event_annotation(r,origin=0.):
+def event_annotation(r,origin=0.,confidence=False):
     """Effective event decision and provenance, not a final row-level target."""
-    v=decision(r)
+    suggested=confidence_label(r) if confidence else None
+    v=decision(r) if suggested is None else suggested
     if r["kind"] in NEG:source="locked"
     elif r["human"] is not None:source="human"
+    elif suggested is not None:source="teacher"
     elif r["seed"]>=0:source="seed"
     elif r["auto"]>=0:source="teacher"
     else:source="unresolved"
@@ -827,7 +842,7 @@ def event_annotation(r,origin=0.):
     return dict(id=r["id"],t=at-origin,original_t=float(r["at"]-origin),
                 label=v,source=source,reviewed=r["human"] is not None,
                 role=r["role"],proposal=r["source"],teacher=r["score"],
-                audit=bool(r["audit"]),bounds=bounds)
+                audit=bool(r["audit"]),bounds=bounds,confidence_auto=suggested is not None)
 
 def recording_annotations(st,sha,origin=0.):
     # Same eligible-file restriction as the review queue; never return

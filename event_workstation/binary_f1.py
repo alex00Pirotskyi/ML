@@ -1,9 +1,9 @@
 """Workstation adapter for the repository's ORIGINAL binary F1 trainer.
 
-Signal labels use tap_signal's existing pressed preset with the tight top
-block. Human decisions override their own contact blocks. Only gate-approved
-automatic event decisions alter that baseline; a low score alone never
-removes a soft or second contact. All remaining binary trainer logic,
+Signal labels use the original pressed preset with the standard top block.
+Human decisions override their own contact blocks. Extreme teacher scores
+supply provisional corrections; a conflicting automatic negative masks
+rather than forces a baseline contact to zero. All remaining binary trainer logic,
 feature elimination, row weighting, augmentation, CV and Pareto fitting
 come from the existing repository code.
 """
@@ -23,14 +23,14 @@ from joblib import dump,load
 import lightgbm as lgb
 import optuna
 from . import student as S
-from .engine import ROOT,LIGHT,POS,NEG,TS,decision,data_path,read_df,atomic_json,digest,load_roadmap,FILE_PLAN
+from .engine import ROOT,LIGHT,POS,NEG,TS,decision,confidence_label,data_path,read_df,atomic_json,digest,load_roadmap,FILE_PLAN
 import build_tap_f1_dataset as B
 import train_tap_f1 as T
 
 TOTAL_TRIALS=40
 TRIALS_PER_FAMILY=TOTAL_TRIALS//2
-BINARY_POLICY="legacy-f1-human-corrections-v1"
-LABEL_OPTIONS=dict(TS.PRESETS["pressed"],top=TS.PRESETS["tight"]["top"])
+BINARY_POLICY="legacy-f1-human-corrections-confidence-v2"
+LABEL_OPTIONS=dict(TS.PRESETS["pressed"],top=(TS.TOP_DROP,TS.TOP_AFTER_MS))
 TOP_DROP,TOP_AFTER=LABEL_OPTIONS["top"]
 
 def binary_labels(df,folder,name,events=()):
@@ -84,8 +84,8 @@ def binary_labels(df,folder,name,events=()):
             masks[key][block(at)]=True
     ap,an=masks["auto_pos"],masks["auto_neg"]
     y[ap&~an]=1
-    # A gated non-event can contradict a baseline contact; uncertain
-    # conflicting automatic evidence stays unknown rather than forcing 0.
+    # A provisional non-event can contradict a baseline contact; conflicting
+    # automatic evidence stays unknown rather than teaching a false negative.
     auto_conflict=an&(y==1)
     y[an&~auto_conflict]=0
     y[auto_conflict|(ap&an)]=-1
@@ -118,10 +118,15 @@ def canonical_records(st):
         rows=[dict(v) for v in c.execute("SELECT * FROM rec WHERE quality='checked' AND fold IN(1,2,3,4) ORDER BY path")]
         events=defaultdict(list)
         for e in c.execute(LIGHT+" AND r.fold IN(1,2,3) AND r.kind IN('TAP','SWIPE') ORDER BY e.sha,e.at,e.id"):
-            # The baseline labels do not depend on teacher score. The
-            # only teacher-derived corrections are existing gated auto labels.
-            if e["human"] is not None or e["auto"] in (0,1):
-                events[e["sha"]].append({k:e[k] for k in ("id","at","human_at","human","auto","seed","role")})
+            # Freeze score-derived suggestions only for ordinary development
+            # events. Human decisions win; no score-derived audit or holdout
+            # targets. The teacher itself still fits human/seed.
+            proposed=confidence_label(e)
+            auto=e["auto"] if proposed is None else proposed
+            if e["human"] is not None or (not e["audit"] and auto in (0,1)):
+                item={k:e[k] for k in ("id","at","human_at","human","auto","seed","role")}
+                item["auto"]=auto
+                events[e["sha"]].append(item)
     recs=[]
     for row in rows:
         rel=row["path"].removesuffix(".gz")
@@ -337,7 +342,7 @@ def train(st,settings):
                 "completed_trials":finished,"requested_models":S.TOP_MODELS,"exported_models":len(selected),
                 "export_errors":errors,"threshold_optimized":False},
             "validation_fold":S.VALID,"final_fold":S.FINAL,
-            "reference":"Original binary signal labels with human and gated teacher corrections; fold 4 development validation; physical truth not independently established",
+            "reference":"Original pressed binary labels with human and provisional teacher corrections; fold 4 development validation; physical truth not independently established",
             "firmware":"Native binary TAP header and tap_* functions, not the experimental regression API"}
         atomic_json(out/"report.json",report)
         # Remove suggestions from the superseded regression student. Human
