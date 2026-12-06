@@ -56,7 +56,9 @@ def worker(st,action,settings):
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         try:
             atomic_json(st.path/"job.json",{"status":"running","action":action,"started":time.time(),"pid":os.getpid()})
-            apply_truth_policy(st)
+            # Automatic self-learning is independent of all previous review
+            # policies. Do not migrate or mutate the old event database.
+            if action!="selflearn":apply_truth_policy(st)
             if action=="initialize":
                 scan(st)
                 expand_impacts(st)

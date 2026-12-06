@@ -83,9 +83,44 @@ def status(st):
     return dict(progress=_read(root/"progress.json"),latest=_read(root/"latest.json"))
 
 def _records(st):
-    # Reuse the existing checked, gesture-aware canonical inventory.
-    _,records,_=BF.canonical_records(st)
-    return [row for _,row in records]
+    # Use the existing checked recording inventory, not old event labels.
+    # If no workstation inventory exists, check source files directly
+    # without creating event candidates, fitting a teacher or opening fold 0.
+    root=E.ROOT/"DATA"
+    roadmap=root/"fold_roadmap_files.json"
+    client=E.load_roadmap(roadmap,root)
+    if client.plan!=E.FILE_PLAN or client.n_folds!=5:raise RuntimeError("Expected five gesture-aware recording folds")
+    if st.get("scan_complete"):
+        if st.get("roadmap") not in (None,E.digest(roadmap.read_bytes())):
+            raise RuntimeError("Recording roadmap changed; use a new state or migrate explicitly")
+        expected={BF.B._rel(rec):rec for rec in client.get_records("DATA_TAP") if rec.fold_id in (1,2,3,4)}
+        with st.connect() as c:
+            rows=[dict(r) for r in c.execute("SELECT * FROM rec WHERE quality='checked' AND fold IN(1,2,3,4) ORDER BY path")]
+        for row in rows:
+            rec=expected.get(row["path"].removesuffix(".gz"))
+            if rec is None or rec.fold_id!=row["fold"] or rec.category!=row["kind"]:
+                raise RuntimeError("Recording no longer matches canonical roadmap: "+row["path"])
+        return rows
+    contact=E.ContactModel()
+    rows=[];seen={}
+    for rec in client.get_records("DATA_TAP"):
+        if rec.fold_id not in (1,2,3,4) or rec.category not in E.POS|E.NEG:continue
+        path=rec.path.resolve()
+        rel=str(path.relative_to(root))
+        df,sha=E.read_df(path)
+        info=client.get_file_info(path,"DATA_TAP")
+        if info.organized_content_sha256 and sha!=info.organized_content_sha256:
+            raise RuntimeError("Roadmap content hash mismatch: "+path.name)
+        identity=(rec.fold_id,rec.category)
+        if sha in seen:
+            if seen[sha]!=identity:raise RuntimeError("Duplicate crosses folds or category")
+            continue
+        seen[sha]=identity
+        if E.contact_quality(df,contact)!="checked":continue
+        rows.append(dict(sha=sha,path=rel,fold=rec.fold_id,kind=rec.category,
+            subtype=E.subtype(rec.category,path.name),quality="checked"))
+        if len(rows)%50==0:print("SELFLEARN INVENTORY",len(rows),"checked recordings",flush=True)
+    return rows
 
 def prepare(st,row,names,cache):
     sha=row["sha"];rel=row["path"].removesuffix(".gz")
@@ -161,17 +196,18 @@ def counts(y,state,ever):
 def _sum(rows):
     return {k:sum(int(r[k]) for r in rows) for k in rows[0]} if rows else {}
 
-def save_labels(folder,it,state,certainty,previous,current,ever,validation=False):
+def save_labels(folder,it,state,certainty,previous,current,ever,validation=False,initial=None):
     row=it["row"];sha=row["sha"];y=it["y"]
     target=folder/"labels"/(sha+".npz")
+    initial=previous if initial is None else initial
     R._atomic_npz(target,t=it["t"],timestamp=it["ts"],original=y,state=state,certainty=certainty,
-                  ml_prob=current,ml_prob_prev=previous,disagreed=ever)
+                  ml_prob=current,ml_prob_prev=previous,ml_prob_initial=initial,disagreed=ever)
     # Portable per-row diagnostics, keyed by the immutable source SHA and
     # original row index. No copying millions of raw sensor feature columns.
     csv=folder/"labels"/(sha+".csv.gz")
     tmp=csv.with_suffix(".tmp")
     pd.DataFrame(dict(row=np.arange(len(y)),timestamp=it["ts"],state_original=y,
-        state=state,ml_prob=current,ml_prob_prev=previous,label_certainty=certainty,
+        state=state,ml_prob=current,ml_prob_prev=previous,ml_prob_initial=initial,label_certainty=certainty,
         label_uncertain=(state<0).astype(np.int8),label_disagreed=ever.astype(np.int8))).to_csv(
         tmp,index=False,compression="gzip",float_format="%.7g")
     tmp.replace(csv)
@@ -198,8 +234,6 @@ def validation_report(model,items):
 def run(st,rounds=ROUNDS):
     if st.get("final_used"):raise RuntimeError("Final fold already opened")
     if not 2<=rounds<=5:raise ValueError("Use 2–5 self-learning rounds")
-    rows=_records(st)
-    if {r["fold"] for r in rows}!={1,2,3,4}:raise RuntimeError("Checked inventory must contain development folds 1–3 and validation 4")
     root=st.path/"selflearn";root.mkdir(parents=True,exist_ok=True)
     stamp=time.strftime("%Y%m%d-%H%M%S")+"-"+str(time.time_ns())
     folder=root/stamp;folder.mkdir();(folder/"labels").mkdir()
@@ -208,6 +242,9 @@ def run(st,rounds=ROUNDS):
     def progress(stage,**extra):
         E.atomic_json(root/"progress.json",dict(policy=POLICY,run=stamp,stage=stage,rounds=rounds,**extra))
     try:
+        progress("inventory")
+        rows=_records(st)
+        if {r["fold"] for r in rows}!={1,2,3,4}:raise RuntimeError("Checked inventory must contain development folds 1–3 and validation 4")
         names=BF.B.F.legacy_model_inputs()
         # Only development features are prepared before fitting. Validation
         # data cannot influence masks, selection, thresholds or any model fit.
@@ -225,7 +262,7 @@ def run(st,rounds=ROUNDS):
         for fold in E.DEV:
             other=[pools[f] for f in E.DEV if f!=fold]
             masks=[np.ones(len(p["y"]),bool) for p in other]
-            predictions={};previous={};uncertain={it["row"]["sha"]:np.zeros(len(it["y"]),bool) for it in dev[fold]}
+            predictions={};previous={};initial={};uncertain={it["row"]["sha"]:np.zeros(len(it["y"]),bool) for it in dev[fold]}
             for step in range(1,rounds+1):
                 progress("fitting",fold=fold,round=step,kept_training_rows=sum(int(m.sum()) for m in masks))
                 model,size=fit(other,masks);sizes.append(size)
@@ -236,6 +273,7 @@ def run(st,rounds=ROUNDS):
                     row=it["row"];sha=row["sha"];y=it["y"]
                     with np.load(it["feature"],allow_pickle=False) as z:p=predict(model,z["x"])
                     predictions[sha]=p
+                    if step==1:initial[sha]=p.copy()
                     uncertain[sha]|=disagreement(y,p,row["kind"] in E.NEG)
                     R.add_counts(conf,R.confusion(y,p>=S.FIRE))
                     if reviewed.get(sha) and row["kind"] in E.POS:
@@ -250,10 +288,13 @@ def run(st,rounds=ROUNDS):
                 if step<rounds:
                     progress("cleaning_training_folds",fold=fold,round=step)
                     masks=clean_pair(other,masks)
-            for it in dev[fold]:
+            for i,it in enumerate(dev[fold],1):
                 row=it["row"];sha=row["sha"]
                 state,certainty=resolve(it["y"],previous[sha],predictions[sha],uncertain[sha],row["kind"] in E.NEG)
-                manifests.append(save_labels(folder,it,state,certainty,previous[sha],predictions[sha],uncertain[sha]))
+                manifests.append(save_labels(folder,it,state,certainty,previous[sha],predictions[sha],uncertain[sha],initial=initial[sha]))
+                if i%25==0 or i==len(dev[fold]):
+                    E.atomic_json(folder/"manifest.partial.json",manifests)
+                    progress("saving_labels",fold=fold,files=len(manifests),total_files=len(development))
         del other,masks,model
         # Train one baseline and one cleaned reference model using all
         # development folds. Validation 4 is opened only after both are fixed.
@@ -278,7 +319,8 @@ def run(st,rounds=ROUNDS):
             y=it["y"]
             cert=np.where(y==1,p,1-p).astype(np.float32)
             if row["kind"] in E.NEG:cert[:]=1
-            manifests.append(save_labels(folder,it,y,cert,p,p,np.zeros(len(y),bool),validation=True))
+            with np.load(it["feature"],allow_pickle=False) as z:p0=predict(baseline,z["x"])
+            manifests.append(save_labels(folder,it,y,cert,p,p,np.zeros(len(y),bool),validation=True,initial=p0))
         progress("evaluating_validation")
         comparison=dict(v10=validation_report(baseline,valid),selflearn=validation_report(final,valid),
                         baseline_bytes=size0,selflearn_bytes=size1)

@@ -532,11 +532,12 @@ def main():
     p.add_argument("--host",default="127.0.0.1",help="Use 0.0.0.0 for direct network access")
     p.add_argument("--no-auth",action="store_true",help="Skip login on a trusted, firewall-restricted network")
     p.add_argument("--no-init",action="store_true")
+    p.add_argument("--legacy-ui",action="store_true",help=argparse.SUPPRESS)
     args=p.parse_args()
     st=State(args.state)
     os.chmod(st.path,0o700)
     tok="" if args.no_auth else get_token(st)
-    print("\nTAP EVENT WORKSTATION\nListening: http://"+args.host+":"+str(args.port),flush=True)
+    print("\n"+("TAP EVENT WORKSTATION (legacy)" if args.legacy_ui else "V10 SELF-LEARNING")+"\nListening: http://"+args.host+":"+str(args.port),flush=True)
     if args.host=="0.0.0.0":
         print("Chrome: http://<SERVER_IP>:"+str(args.port)+"/",flush=True)
         print("Restrict this HTTP port to your own trusted client; do not expose it publicly.",flush=True)
@@ -544,5 +545,10 @@ def main():
         print("WARNING: No login. Anyone who can reach this port can read data, edit labels and run training.",flush=True)
     else:
         print("Access token (keep private): "+tok,flush=True)
-    uvicorn.run(create_app(st,tok,not args.no_init,no_auth=args.no_auth),host=args.host,port=args.port)
+    if args.legacy_ui:
+        app=create_app(st,tok,not args.no_init,no_auth=args.no_auth)
+    else:
+        from .simple_web import create_app as simple_app
+        app=simple_app(st,tok,no_auth=args.no_auth)
+    uvicorn.run(app,host=args.host,port=args.port)
 if __name__=="__main__":main()

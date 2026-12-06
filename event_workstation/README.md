@@ -517,3 +517,17 @@ before and after disagreement cleaning, strictly for evaluation. The reviewed
 sample is selected, so this is a diagnostic rather than unbiased real-world
 accuracy. Exported timestamps are original raw timestamps (not replay-relative
 milliseconds); the NPZ includes both.
+
+### Minimal default server (automatic V10 only)
+The normal command now opens a single Start dashboard, with no review tabs,
+review sessions, event teacher refresh, or automatic 64 KiB reference job.
+Start runs the existing three-round V10 self-learning process. During label
+export, atomically published partial manifests make completed development
+recordings inspectable. The canvas shows original and cleaned labels, initial
+and final model probabilities, certainty, disagreements, ACC, EMG and pointer
+state, with a full-file overview, zoom, filtering and row-level hover values.
+The completed dashboard compares fixed validation metrics and confusion
+matrices. No validation/final recordings are available in the plot picker.
+Previous code and saved reviews are retained for recovery only; the old UI
+is not routed by the default server. The 14 KiB trainer remains available
+in the repository but is deliberately absent from this single-purpose UI.
