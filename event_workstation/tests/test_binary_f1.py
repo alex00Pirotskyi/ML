@@ -66,7 +66,9 @@ def test_f1_adapter_uses_original_builder_and_trainer(tmp_path,monkeypatch):
             if fold==0:continue
             path=transformed/category/name;path.parent.mkdir(exist_ok=True)
             y=np.tile([0,1],200) if cls==1 else np.zeros(400,dtype=int)
-            pd.DataFrame({feature_names[0]:y*100+fold,feature_names[1]:y*100+3,
+            # Identical class support in each synthetic fold: the test exercises
+            # integration, not extrapolation across a shifted histogram boundary.
+            pd.DataFrame({feature_names[0]:y*100,feature_names[1]:y*100+3,
                           "state":y,"class_id":cls,"weight":1.}).to_csv(path,index=False)
     roadmap=root/"fold_roadmap_files.json"
     roadmap.write_text(json.dumps(dict(n_folds=5,default_fold_plan="file_level_gesture_aware",
