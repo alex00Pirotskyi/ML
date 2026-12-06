@@ -13,13 +13,14 @@ from typing import Literal
 
 from fastapi import FastAPI, Depends, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse,FileResponse
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel,Field
 import uvicorn
 
 from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY,learning_baseline,learning_history
 from .jobs import Jobs
 from .active import POLICY as ACTIVE_POLICY
-from . import sessions
+from . import sessions,gold
 
 WEB=Path(__file__).resolve().parent/"index.html"
 
@@ -46,6 +47,25 @@ class Session(BaseModel):
 
 class NewSession(BaseModel):
     name:str=Field(min_length=1,max_length=80)
+
+class GoldCurrent(BaseModel):
+    preferred:str|None=Field(default=None,pattern="^[0-9a-f]{64}$")
+
+class GoldAnswer(BaseModel):
+    event_id:str=Field(pattern="^[0-9a-f]{64}$")
+    decision:Literal[-1,0,1]
+    shift:float|None=Field(default=None,ge=-100,le=100,allow_inf_nan=False)
+    request:str=Field(min_length=1,max_length=100)
+
+class GoldBatch(BaseModel):
+    answers:list[GoldAnswer]=Field(min_length=1,max_length=128)
+
+class GoldAdd(BaseModel):
+    at:float=Field(ge=0,allow_inf_nan=False)
+    request:str=Field(min_length=1,max_length=100)
+
+class GoldFinish(BaseModel):
+    defer:bool=False
 
 class Train(BaseModel):
     confirm:bool=False
@@ -75,6 +95,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
 
     app=FastAPI(title="Tap event workstation",lifespan=lifespan,
                 docs_url=None,redoc_url=None,openapi_url=None)
+    app.add_middleware(GZipMiddleware,minimum_size=1024)
     def auth(authorization:str=Header(default="")):
         if no_auth:
             return
@@ -190,6 +211,52 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             data["saved_at"]=time.time()
             st.set("review_session",data)
             return {"session":data}
+
+    def gold_call(fn,*args):
+        try:return fn(st,*args)
+        except ValueError as e:raise HTTPException(409,str(e)) from e
+
+    @app.post("/api/gold/{sid}/current",dependencies=protected)
+    def gold_current(sid:str,body:GoldCurrent):
+        with mutex:
+            if st.get("final_used"):raise HTTPException(409,"Final evaluation frozen")
+            return gold_call(gold.current,sid,body.preferred)
+
+    @app.post("/api/gold/{sid}/block",dependencies=protected)
+    def gold_block(sid:str):
+        with mutex:
+            if st.get("final_used"):raise HTTPException(409,"Final evaluation frozen")
+            return {"block":gold_call(gold.new_block,sid)}
+
+    @app.get("/api/gold/{sid}/prefetch",dependencies=protected)
+    def gold_prefetch(sid:str):
+        return {"sha":gold_call(gold.prefetch,sid)}
+
+    @app.get("/api/gold/{sid}/waveform/{sha}",dependencies=protected)
+    def gold_waveform(sid:str,sha:str):
+        return gold_call(gold.waveform,sid,sha)
+
+    @app.get("/api/gold/{sid}/plan/{ident}",dependencies=protected)
+    def gold_metadata(sid:str,ident:str):
+        return gold_call(gold.metadata,sid,ident)
+
+    @app.post("/api/gold/{sid}/plan/{ident}/review",dependencies=protected)
+    def gold_review(sid:str,ident:str,body:GoldBatch):
+        with mutex:
+            writable()
+            return gold_call(gold.batch,sid,ident,[v.model_dump() for v in body.answers])
+
+    @app.post("/api/gold/{sid}/plan/{ident}/add",dependencies=protected)
+    def gold_add(sid:str,ident:str,body:GoldAdd):
+        with mutex:
+            writable()
+            return gold_call(gold.add_tap,sid,ident,body.at,body.request)
+
+    @app.post("/api/gold/{sid}/plan/{ident}/finish",dependencies=protected)
+    def gold_finish(sid:str,ident:str,body:GoldFinish):
+        with mutex:
+            if st.get("final_used"):raise HTTPException(409,"Final evaluation frozen")
+            return {"block":gold_call(gold.finish,sid,ident,body.defer)}
 
     @app.get("/api/next",dependencies=protected)
     def get_next(mode:str=Query(default="smart",pattern="^(smart|unknown|hard|audit)$")):

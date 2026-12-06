@@ -319,3 +319,66 @@ def test_named_session_migration_shared_labels_and_scoped_undo(tmp_path):
     with st.connect() as db:
         assert db.execute("SELECT evidence FROM review WHERE request='cross-exposed'").fetchone()[0]==1
         assert db.execute("SELECT evidence FROM review WHERE request='named'").fetchone()[0]==1
+
+
+def test_gold_priority_and_file_plan(tmp_path):
+    from event_workstation import gold
+    from event_workstation import sessions
+    st=State(tmp_path)
+    sid=sessions.create(st,"Gold",{})
+    sid2=sessions.create(st,"Other",{})
+    # Use reviewed/exposed file identities so hash reservation does not
+    # constrain the synthetic queue fixture.
+    sha="1"*64;other="2"*64;hold="3"*64
+    ids=[f"{i:064x}" for i in range(1,7)]
+    with st.connect() as c:
+        for f,fold in ((sha,1),(other,2),(hold,4)):
+            c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(f,f+".csv",fold,"TAP","normal","checked",5000,""))
+            c.execute("INSERT INTO gold_exposure VALUES(?,0)",(f,))
+        specs=[(sha,1000,"release",.001,0),(sha,1300,"weak",.001,0),
+               (sha,1500,"other",.5,0),(sha,1800,"contact",.99,1),
+               (other,1000,"release",.001,0),(hold,1200,"weak",.001,0)]
+        for ident,(f,at,role,score,audit) in zip(ids,specs):
+            c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (ident,f,at,role,"jolt","",1,-1,audit,b"f",at,at+20,score))
+            c.execute("INSERT INTO pattern VALUES(?,?,?,?,?,?,?)",(ident,1,1,0.,score,score,-1))
+    st.set("round",1)
+    result=gold.current(st,sid)
+    p=result["plan"];assert p["sha"]==sha
+    assert {x["id"] for x in p["tasks"]}=={ids[1],ids[2]}
+    assert ids[3] not in [x["id"] for x in p["metadata"]["events"]]
+    assert gold.current(st,sid)["plan"]["id"]==p["id"]
+    assert gold.current(st,sid2)["plan"] is None
+    with TestClient(create_app(st,"",False,no_auth=True)) as client:
+        root=f"/api/gold/{sid}/plan/{p['id']}"
+        assert client.post(root+"/finish",json={}).status_code==409
+        bad=[dict(event_id=ids[1],decision=1,request="a"),dict(event_id=ids[3],decision=1,request="b")]
+        assert client.post(root+"/review",json={"answers":bad}).status_code==409
+        assert client.get("/api/status").json()["stats"]["reviewed"]==0
+        good=[dict(event_id=ids[1],decision=1,request="a"),dict(event_id=ids[2],decision=-1,request="b")]
+        got=client.post(root+"/review",json={"answers":good}).json()
+        assert got["completed"]==2 and not got["remaining"]
+        assert client.post(root+"/review",json={"answers":good}).status_code==200
+        assert client.post(root+"/finish",json={}).json()["block"]["done"]==1
+    with st.connect() as c:
+        assert c.execute("SELECT auto,seed FROM event WHERE id=?",(ids[0],)).fetchone()[:]==(-1,-1)
+        assert c.execute("SELECT COUNT(*) FROM review").fetchone()[0]==2
+    assert gold.current(State(tmp_path),sid)["reason"]=="no_high_value_tasks"
+
+
+def test_prepared_recording_cache(monkeypatch,tmp_path):
+    from event_workstation import engine as E
+    E._prepared_recording.cache_clear()
+    p=tmp_path/"x.csv";p.write_text("a\n1\n")
+    calls=[]
+    monkeypatch.setattr(E,"data_path",lambda rel:p)
+    monkeypatch.setattr(E,"read_df",lambda path,sha:(calls.append(sha) or object(),sha))
+    monkeypatch.setattr(E.TS,"signals",lambda df:{"t":np.array([0.])})
+    monkeypatch.setattr(E.TS,"prepare",lambda s:{"ex":np.zeros((1,3))})
+    row=dict(path="x",sha="a"*64)
+    assert E.prepared_recording(row) is E.prepared_recording(row)
+    assert len(calls)==1
+    p.write_text("a\n100\n")
+    E.prepared_recording(row)
+    assert len(calls)==2
+    E._prepared_recording.cache_clear()

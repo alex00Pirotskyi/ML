@@ -82,11 +82,16 @@ def make_targets(t,events,kind,s,p,wide=False):
     y[quiet]=0
     occupied=np.zeros(len(t),bool)
     conflict=np.zeros(len(t),bool)
+    unknown=np.zeros(len(t),bool)
+    # Preserve explicitly supervised negative cores; overlapping unresolved
+    # hypotheses are not permission to overwrite them with a tap target.
+    supervised_negative=y==0
     # Mask disputed event neighborhoods without erasing unrelated hard negatives.
     for r in events:
         if decision(r)==-1:
             at=r["at"]
-            y[(t>=at-55)&(t<=at+65)]=-1
+            unknown|=(t>=at-55)&(t<=at+65)
+    y[unknown]=-1
     for r,at,a,b in positive:
         # Wider is an A/B ablation only, same verified core.
         left=35 if wide else 20
@@ -99,17 +104,20 @@ def make_targets(t,events,kind,s,p,wide=False):
         target[(t>=a)&(t<=b)]=1.
         # Do not let tails bridge separate real events or erase supervised
         # negative events. Ambiguous overlapping rows remain unknown.
-        knownneg=(y==0)&ix
+        knownneg=supervised_negative&ix
         # Explicit negative at a true positive core signals a conflict.
         core=(t>=a)&(t<=b)
         conflict|=occupied&ix
         conflict|=knownneg&core
-        put=ix&~knownneg
+        # Unknowns may be duplicate hypotheses, but until adjudicated they
+        # cannot supervise overlapping shoulders or contact cores.
+        put=ix&~knownneg&~unknown
         y[put]=target[put]
         weight[put]=(2. if r["human"]==1 else .6 if r["auto"]==1 and r["seed"]<0 else 1.)
         occupied|=ix
-    y[conflict]=-1
-    return y,weight,len(positive),omitted
+    y[conflict|unknown]=-1
+    usable=sum(bool(np.any((t>=a)&(t<=b)&(y==1))) for _,_,a,b in positive)
+    return y,weight,usable,omitted+len(positive)-usable
 
 def one_to_one(ref,clicks,lo=-100,hi=250):
     ref=np.asarray(ref,float);clicks=np.asarray(clicks,float)

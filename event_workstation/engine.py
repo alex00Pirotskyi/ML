@@ -5,6 +5,7 @@ No production labels, source data or firmware files are modified.
 from __future__ import annotations
 import contextlib
 import gzip
+from functools import lru_cache
 import hashlib
 import io
 import json
@@ -74,6 +75,17 @@ CREATE TABLE IF NOT EXISTS session_review(
  seq INTEGER PRIMARY KEY REFERENCES review(seq),session_id TEXT NOT NULL REFERENCES named_session(id));
 CREATE INDEX IF NOT EXISTS session_review_id ON session_review(session_id);
 CREATE TABLE IF NOT EXISTS review_exposure(event_id TEXT PRIMARY KEY REFERENCES event(id));
+CREATE TABLE IF NOT EXISTS gold_block(
+ session_id TEXT NOT NULL REFERENCES named_session(id), block INTEGER NOT NULL,
+ target INTEGER NOT NULL, created REAL NOT NULL, PRIMARY KEY(session_id,block));
+CREATE TABLE IF NOT EXISTS gold_file(
+ id TEXT PRIMARY KEY,session_id TEXT NOT NULL,block INTEGER NOT NULL,
+ sha TEXT NOT NULL REFERENCES rec(sha),round INTEGER NOT NULL,
+ tasks TEXT NOT NULL,opened REAL NOT NULL,finished REAL,outcome TEXT,
+ FOREIGN KEY(session_id,block) REFERENCES gold_block(session_id,block));
+CREATE UNIQUE INDEX IF NOT EXISTS gold_active_file ON gold_file(session_id) WHERE finished IS NULL;
+CREATE INDEX IF NOT EXISTS gold_file_round ON gold_file(sha,round);
+CREATE TABLE IF NOT EXISTS gold_exposure(sha TEXT PRIMARY KEY REFERENCES rec(sha),created REAL NOT NULL);
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 
@@ -587,7 +599,8 @@ def next_event(st,mode="smart",with_reason=False):
         # Existing state and old queued sessions remain readable.
         if c.execute("SELECT 1 FROM pattern LIMIT 1").fetchone() and mode in ("smart","audit"):
             joined=base.replace("LEFT JOIN review", "JOIN pattern p ON p.event_id=e.id LEFT JOIN review")
-            monitor=base+" AND e.audit=1 AND substr(e.id,9,1) IN ('8','9','a','b','c','d','e','f')"
+            blind=" AND NOT EXISTS (SELECT 1 FROM gold_exposure gx WHERE gx.sha=e.sha) AND NOT EXISTS (SELECT 1 FROM review_exposure rx WHERE rx.event_id=e.id)"
+            monitor=base+blind+" AND e.audit=1 AND substr(e.id,9,1) IN ('8','9','a','b','c','d','e','f')"
             if mode=="audit" or slot==8:
                 # Target verification at both eligible classes, alternating
                 # classes by the number of already collected checks.
@@ -597,7 +610,7 @@ def next_event(st,mode="smart",with_reason=False):
                    WHERE h.undone IS NULL AND h.evidence=0 AND q.kind='verification'
                    AND e.seed=-1 AND p.eligible IN (0,1) GROUP BY p.eligible""")}
                 for target in sorted((0,1),key=lambda k:verified_counts.get(k,0)):
-                    row=c.execute(joined+""" AND e.audit=1 AND substr(e.id,9,1) IN ('0','1','2','3','4','5','6','7')
+                    row=c.execute(joined+blind+""" AND e.audit=1 AND substr(e.id,9,1) IN ('0','1','2','3','4','5','6','7')
                       AND e.seed=-1 AND p.eligible=? AND NOT EXISTS (SELECT 1 FROM review h2 JOIN event e2 ON e2.id=h2.event_id
                         JOIN review_selection q2 ON q2.seq=h2.seq
                         WHERE h2.undone IS NULL AND h2.evidence=0 AND q2.kind='verification' AND e2.sha=e.sha)
@@ -632,7 +645,7 @@ def next_event(st,mode="smart",with_reason=False):
             # Fall back to legacy seed-conflict review if unresolved pool empty.
 
         if mode=="audit" or (mode=="smart" and slot==9):
-            r=c.execute(base+" AND e.audit=1 ORDER BY e.id LIMIT 1").fetchone()
+            r=c.execute(base+" AND e.audit=1 AND NOT EXISTS (SELECT 1 FROM gold_exposure gx WHERE gx.sha=e.sha) AND NOT EXISTS (SELECT 1 FROM review_exposure rx WHERE rx.event_id=e.id) ORDER BY e.id LIMIT 1").fetchone()
             if r is not None or mode=="audit":return result(r,"audit")
         q=base+" AND e.audit=0"
         if mode=="smart" and slot<8:
@@ -708,9 +721,20 @@ def inspect_event(st,ident):
     with st.connect() as c:
         return c.execute(LIGHT+" AND e.id=? AND r.kind IN ('TAP','SWIPE') AND r.fold IN(1,2,3)",(ident,)).fetchone()
 
+@lru_cache(maxsize=5)
+def _prepared_recording(path,sha,mtime,size):
+    df,_=read_df(Path(path),sha)
+    signals=TS.signals(df)
+    return signals,TS.prepare(signals)
+
+def prepared_recording(r):
+    path=data_path(r["path"]);stat=path.stat()
+    # Content hash is verified on each cache miss. Changed file metadata
+    # invalidates the cache; never cache labels or teacher predictions here.
+    return _prepared_recording(str(path),r["sha"],stat.st_mtime_ns,stat.st_size)
+
 def clip(st,r):
-    df,_=read_df(data_path(r["path"]),r["sha"])
-    s=TS.signals(df);p=TS.prepare(s)
+    s,p=prepared_recording(r)
     t=s["t"];a=r["at"]
     mask=np.flatnonzero((t>=a-3000)&(t<=a+3000))
     # For detailed +/-1s view keep raw samples; decimate only outside.
@@ -751,10 +775,10 @@ def clip(st,r):
             "auto":r["auto"],"audit":bool(r["audit"]),"anchor":bool(r["anchor"]),
             "bounds":[r["a"]-a,r["b"]-a] if r["a"] is not None else None}
 
-def answer(st,ident,label,evidence,shift,request,queue_reason='other',session_id=None):
+def answer(st,ident,label,evidence,shift,request,queue_reason='other',session_id=None,connection=None):
     if label not in (-1,0,1):raise ValueError("invalid label")
-    with st.connect() as c:
-        c.execute("BEGIN IMMEDIATE")
+    with (st.connect() if connection is None else contextlib.nullcontext(connection)) as c:
+        if connection is None:c.execute("BEGIN IMMEDIATE")
         if session_id is not None and not c.execute("SELECT 1 FROM named_session WHERE id=?",(session_id,)).fetchone():
             raise ValueError("Unknown review session")
         if session_id is None and c.execute("SELECT 1 FROM named_session LIMIT 1").fetchone():
@@ -773,7 +797,8 @@ def answer(st,ident,label,evidence,shift,request,queue_reason='other',session_id
         if shift is not None and (not math.isfinite(shift) or abs(shift)>100):raise ValueError("peak adjustment limited to +/-100 ms")
         at=float(r["at"]+shift) if shift is not None else None
         # An exposed audit cannot become blind merely by switching sessions.
-        evidence=bool(evidence or c.execute("SELECT 1 FROM review_exposure WHERE event_id=?",(ident,)).fetchone())
+        evidence=bool(evidence or c.execute("SELECT 1 FROM review_exposure WHERE event_id=?",(ident,)).fetchone()
+            or (r["audit"] and c.execute("SELECT 1 FROM gold_exposure WHERE sha=?",(r["sha"],)).fetchone()))
         if evidence:c.execute("INSERT OR IGNORE INTO review_exposure VALUES(?)",(ident,))
         cur=c.execute("INSERT INTO review(event_id,decision,evidence,at,created,request) VALUES(?,?,?,?,?,?)",
                   (ident,label,int(evidence),at,time.time(),request))

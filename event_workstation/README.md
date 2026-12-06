@@ -223,3 +223,18 @@ already answered in another session is skipped on resume. Exposure persists
 across sessions so an exposed audit does not become blind. The session name
 is a display label, not a separate dataset, user account, or access boundary.
 For independent ML experiments use separate --state directories instead.
+
+### Gold V2 file-first backend
+A ten-recording review block belongs to a named session. Each file has a frozen
+high-value task list, selected by approximate benefit per review cost. Low-score
+non-events are deferred unless evidence conflicts; queue grouping never changes
+labels. A file may finish with all scheduled tasks answered (including UNSURE) or
+explicitly deferred. All ordinary non-audit candidates remain inspectable. A
+bounded prepared-signal cache verifies the source hash on cache misses; label
+metadata and waveform transport are separate. Atomic batches require explicit
+answers for visible events in the active recording. A manually added contact
+must lie inside the recording and not duplicate a nearby existing hypothesis.
+No blind audit may be batch approved, and assisted-file exposure disqualifies
+future blind checks on that recording. A deterministic subset of untouched file
+hashes is reserved from assisted review. This is not a fully independent new
+physical-ground-truth audit dataset. Existing gate thresholds remain unchanged.
