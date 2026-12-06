@@ -4,7 +4,7 @@
 <style>
 :root{color-scheme:dark;--bg:#101215;--panel:#181b20;--line:#2b3037;--muted:#9a9fa7;--text:#eceeef;--green:#69cdb8;--red:#f08d89;--gold:#e2c081}*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-system,sans-serif}main{max-width:1600px;margin:auto;padding:22px}h1{font-size:18px;letter-spacing:3px;margin:0}h2{font-size:18px;font-weight:600}p{line-height:1.6;color:var(--muted)}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:#24282e;border:1px solid var(--line);padding:10px 16px;border-radius:6px}button:hover:not(:disabled){border-color:#8f9aa5;background:#30353c}button:disabled{opacity:.38;cursor:default}input,select{background:#121418;border:1px solid var(--line);border-radius:6px;padding:10px}button.primary{background:var(--green);color:#10231e;border:0;font-weight:700}.top,.bar,.actions,.tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.top{justify-content:space-between;margin-bottom:20px}.muted,.small{color:var(--muted)}.small{font-size:12px}.card{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:16px;margin-bottom:12px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px}.metric span{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}.metric strong{display:block;font-size:25px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:3px}.progress{height:4px;border-radius:3px;background:#30343b;margin-top:15px;overflow:hidden}.progress div{height:100%;background:var(--green);width:0}.login{max-width:450px;margin:12vh auto}.login input{width:100%;margin-bottom:14px}.hidden{display:none!important}.status{color:var(--gold);font-size:13px}.error{color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}.review-head{justify-content:space-between}.canvas-wrap{height:clamp(360px,53vh,650px);border:1px solid var(--line);border-radius:8px;margin:12px 0;position:relative}canvas{width:100%;height:100%;display:block;cursor:crosshair}.context-wrap{height:112px;border:1px solid var(--line);border-radius:8px;margin-bottom:12px}#context{cursor:default}.actions{justify-content:center;margin-top:12px}.actions button{min-width:150px;font-weight:650;font-size:15px;padding:14px}.tap{color:var(--green);background:#18302c}.no{color:var(--red);background:#322322}.unsure{color:var(--gold);background:#332d20}.key{font-size:11px;opacity:.65;margin-right:12px}.tabs button.active{border-color:var(--green);color:var(--green)}pre{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;color:#b8c1cb;font:12px ui-monospace,monospace;max-height:360px}label{display:block;margin:10px 0}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;border-bottom:1px solid var(--line);padding:9px 6px}th{font-weight:500;color:var(--muted)}.right{margin-left:auto}.good{color:var(--green)}.warn{color:var(--gold)}.danger{color:var(--red)}@media(max-width:750px){main{padding:12px}.actions button{min-width:90px}.metric strong{font-size:19px}.canvas-wrap{height:450px}}
-.recording-wrap{height:160px;border:1px solid var(--line);border-radius:8px;margin:10px 0}.recording-wrap canvas{cursor:pointer}.filename{font:13px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;color:#eceeef;margin:9px 0 4px}.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.file-status{font-size:12px;line-height:1.5;color:var(--muted);margin:7px 0}.selected-label{font-size:12px;color:var(--muted);margin:8px 0;overflow-wrap:anywhere}.outline{border-color:#7b8793!important}.overview-tip{color:var(--muted);font-size:12px}.session-picker{max-width:760px;margin:8vh auto}.session-picker h2{margin-top:0}.session-name-input{width:100%;margin:6px 0 12px}.session-row{display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding:14px 0}.session-row strong{display:block;overflow-wrap:anywhere}.session-row button{flex-shrink:0}.session-row .small{margin-top:4px}.session-picker h3{font-size:14px;margin:22px 0 10px}.session-row:last-child{padding-bottom:0}.gold-progress{height:7px;background:#30343b;border-radius:4px;overflow:hidden;flex:1;min-width:80px}.gold-progress>div{height:100%;background:var(--green);width:0;transition:width .15s}.gold-table{max-height:380px;overflow:auto}.gold-table select,.gold-table button{padding:5px}.gold-header{margin:0 0 14px}.gold-header h2{margin:0;font-size:17px}.gold-reason{color:var(--gold);font-size:13px;line-height:1.5;margin:8px 0}.gold-stats summary{cursor:pointer;color:var(--muted);padding:8px 0}.gold-table th{position:sticky;top:0;background:var(--panel);z-index:1}</style></head>
+.recording-wrap{height:160px;border:1px solid var(--line);border-radius:8px;margin:10px 0}.recording-wrap canvas{cursor:pointer}.filename{font:13px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;color:#eceeef;margin:9px 0 4px}.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.file-status{font-size:12px;line-height:1.5;color:var(--muted);margin:7px 0}.selected-label{font-size:12px;color:var(--muted);margin:8px 0;overflow-wrap:anywhere}.outline{border-color:#7b8793!important}.overview-tip{color:var(--muted);font-size:12px}.session-picker{max-width:760px;margin:8vh auto}.session-picker h2{margin-top:0}.session-name-input{width:100%;margin:6px 0 12px}.session-row{display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding:14px 0}.session-row strong{display:block;overflow-wrap:anywhere}.session-row button{flex-shrink:0}.session-row .small{margin-top:4px}.session-picker h3{font-size:14px;margin:22px 0 10px}.session-row:last-child{padding-bottom:0}.gold-progress{height:7px;background:#30343b;border-radius:4px;overflow:hidden;flex:1;min-width:80px}.gold-progress>div{height:100%;background:var(--green);width:0;transition:width .15s}.gold-table{max-height:380px;overflow:auto}.gold-table select,.gold-table button{padding:5px}.gold-header{margin:0 0 14px}.gold-header h2{margin:0;font-size:17px}.gold-reason{color:var(--gold);font-size:13px;line-height:1.5;margin:8px 0}.gold-stats summary{cursor:pointer;color:var(--muted);padding:8px 0}.gold-table th{position:sticky;top:0;background:var(--panel);z-index:1}.quality-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 28px}.teacher-quality{max-width:850px;margin:0 auto 12px}.quality-grid .metric strong{font-size:32px}.quality-grid .metric .small{line-height:1.5;margin-top:5px}@media(max-width:600px){.quality-grid{gap:18px 12px}.quality-grid .metric strong{font-size:24px}}</style></head>
 <body><main>
 <div class="top"><h1>TAP / GOLD <span class="muted">V2</span></h1><span id="connection" class="small">Local ML workstation</span></div>
 <section id="login" class="card login"><h2>Connect to the ML workstation</h2><p>All recordings, decisions and models stay on your server. Use its private access token.</p><input id="token" type="password" placeholder="Access token" autocomplete="off"><button class="primary" id="connect">Connect</button><p class="error" id="loginError"></p></section>
@@ -16,10 +16,10 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 </section>
 <section id="app" class="hidden">
 <div class="card bar"><div><div class="small">Active session</div><strong id="activeSessionName"></strong><div class="small" id="activeSessionCounts"></div></div><button class="right" id="switchSession">Save &amp; switch session</button></div>
-<details class="card gold-stats"><summary>Advanced dataset statistics (not a completion target)</summary><div class="metrics" id="metrics"></div><div class="progress"><div id="progress"></div></div></details>
+
 <div class="top"><div class="tabs"><button id="reviewTab" class="active">Review events</button><button id="trainTab">Training & results</button></div><span id="job" class="status"></span></div>
 <div class="error" id="error"></div>
-<details class="card gold-stats" id="learningPanel"><summary>Teacher learning history · last 10 rounds</summary><div class="bar"><strong>Teacher learning · last 10 rounds</strong><span id="learningSummary" class="small right">Waiting for teacher metrics</span></div><div id="learningKpis" class="metrics" style="margin:12px 0"></div><div id="learningGraph" style="height:135px"><canvas id="learningChart"></canvas></div><p class="small" id="learningNote"></p><details><summary class="small" style="cursor:pointer">Round-by-round statistics</summary><div style="overflow:auto"><table><thead><tr><th>Round</th><th>Reviewed</th><th>Legacy discovery confirmations</th><th>Blind balanced</th><th>Score error ↓</th><th>Unresolved</th><th>Promoted</th><th>Likely non-event*</th><th>Ambiguous*</th><th>Negative high score*</th><th>Review agreement*</th></tr></thead><tbody id="learningRows"></tbody></table></div><p class="small">*Diagnostic only. Confidence is not a label. Review agreement on selected questions is not model accuracy; high scores on negative candidates are not firmware false activations per minute.</p></details></details>
+
 <section id="reviewPage" class="card">
 <div id="goldHeader" class="gold-header">
  <div class="bar"><h2 id="goldTitle">Preparing your review block</h2><span id="goldBlockText" class="right small"></span></div>
@@ -57,12 +57,27 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <p class="small">Gold review prioritizes useful questions inside one recording. Finishing a recording does not label skipped peaks. TAP / SWIPE only; trusted negatives remain locked to zero. UNSURE stays excluded. Use Blind random audit for independent verification.</p>
 </section>
 <section id="trainPage" class="hidden">
+<div class="card teacher-quality">
+ <div class="bar"><h2 style="margin:0">Teacher quality</h2><span id="qualityRound" class="small right">Waiting for teacher</span></div>
+ <div class="metrics quality-grid" id="qualityMetrics" style="margin:18px 0"></div>
+ <div id="qualityLabels" class="small"></div>
+ <p id="qualityNote" class="small" style="margin:12px 0 0">Agreement is measured against reviewed events, not final device accuracy.</p>
+</div>
+<div class="card teacher-quality">
+ <div class="bar"><h2 style="margin:0">Train embedded model</h2><span id="simpleTrainStatus" class="small right"></span></div>
+ <p class="small">14 KiB budget · fixed 0.85 firmware threshold · unresolved events excluded.</p>
+ <button id="train" class="primary" style="width:100%;padding:15px;font-size:16px">Start training</button>
+ <div id="simpleStudentResult" class="small" style="margin-top:12px"></div>
+</div>
+</section>
+<details id="advancedTools" class="card gold-stats"><summary>Advanced tools</summary>
+<details class="card gold-stats"><summary>Advanced dataset statistics (not a completion target)</summary><div class="metrics" id="metrics"></div><div class="progress"><div id="progress"></div></div></details>
+<details class="card gold-stats" id="learningPanel"><summary>Teacher learning history · last 10 rounds</summary><div class="bar"><strong>Teacher learning · last 10 rounds</strong><span id="learningSummary" class="small right">Waiting for teacher metrics</span></div><div id="learningKpis" class="metrics" style="margin:12px 0"></div><div id="learningGraph" style="height:135px"><canvas id="learningChart"></canvas></div><p class="small" id="learningNote"></p><details><summary class="small" style="cursor:pointer">Round-by-round statistics</summary><div style="overflow:auto"><table><thead><tr><th>Round</th><th>Reviewed</th><th>Legacy discovery confirmations</th><th>Blind balanced</th><th>Score error ↓</th><th>Unresolved</th><th>Promoted</th><th>Likely non-event*</th><th>Ambiguous*</th><th>Negative high score*</th><th>Review agreement*</th></tr></thead><tbody id="learningRows"></tbody></table></div><p class="small">*Diagnostic only. Confidence is not a label. Review agreement on selected questions is not model accuracy; high scores on negative candidates are not firmware false activations per minute.</p></details></details>
 <div class="card"><h2>Recursive teacher</h2><p>Review difficult events while the teacher fits a versioned snapshot. Independent audits update verification without fitting. Human decisions always take priority.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><button id="verifyGate">Refresh verification only</button><span class="small" id="teacherSchedule">Automatic refresh every 10 review changes</span></div><pre id="gate"></pre></div>
 <div class="card"><h2>Frozen verification</h2><p>Freeze one teacher snapshot and sample eligible withheld events from distinct, previously unreviewed recordings. Default target: 299 per class with zero mistakes for a nominal 99% lower agreement bound at 95% confidence. These answers never train the teacher or student.</p><div class="bar"><button id="previewAudit">Check available samples</button><button id="startAudit" class="primary">Start frozen verification</button></div><div id="auditAvailability" class="small"></div><pre id="auditResult"></pre></div>
-<div class="card"><h2>Train embedded regression student</h2><p>Freeze current event decisions, refresh the teacher if needed, and train causal XGBoost regressors within 14 KiB. Compare with a binary control. Validate at FIRE 0.85, including four-sample peak coverage, double-tap recovery and placement stress.</p><div class="bar" id="caps"><label>Finger FP/min <input id="finger" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Fist FP/min <input id="fist" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Tap on hand FP/min <input id="hand" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Other FP/min <input id="other" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label></div><label><input id="confirm" type="checkbox"> Freeze current decisions for training. Leave unresolved events out.</label><button id="train" class="primary">Train baseline / checkpoint student</button></div>
 <div class="card"><h2>Latest results</h2><div id="summary" class="muted">No trained model yet.</div><div class="bar" style="margin-top:12px"><button id="download">Download experimental C header</button><button id="final">Freeze and evaluate final fold once</button></div><div id="readiness" class="small" style="margin:12px 0"></div><details><summary>Student checkpoint comparison</summary><div style="overflow:auto"><table><thead><tr><th>Checkpoint</th><th>Review revision</th><th>Recall</th><th>Placement recall</th><th>Four samples</th><th>Caps</th><th>Targets</th></tr></thead><tbody id="checkpointRows"></tbody></table></div></details><pre id="result"></pre></div>
-</section>
 <section class="card"><div class="bar"><strong>Server activity</strong><button id="retry" class="right">Retry initialization</button><button id="toggleLog">Show log</button></div><pre class="hidden" id="log"></pre></section>
+</details>
 </section></main>
 <script>
 'use strict';
@@ -71,6 +86,7 @@ const $=id=>document.getElementById(id);
 let token='',event=null,revealed=false,evidenceVisible=true,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false,loading=false,resumePending=null;
 let checkpointWrites=Promise.resolve(),checkpointSeq=0,teacherRunning=false;
 let learningKey='',learningData=null,sessionId='',sessionInfo=null,sessionOpening=false;
+let qualityKey='',qualityData=null,qualityPending=false,lastJob=null;
 let goldPlan=null,goldBlock=null,goldReason='',goldPrefetch='',goldPrefetchToken=0,addMode=false,auditRun=null;
 const frozenMode=()=>$('mode').value==='frozen_audit';
 const auditActive=()=>auditRun?.status==='active';
@@ -154,7 +170,8 @@ async function openSession(id,name){
   event=null;resumePending=null;revealed=false;showLabels=false;seen=false;shift=null;inspection=false;request='';
   resetGold();
   stats={};jobBusy=false;teacherRunning=false;frozen=false;latest=null;learningKey='';learningData=null;
-  $('confirm').checked=false;restoreSession(r.checkpoint);updateSessionInfo(r.session);
+  qualityKey='';qualityData=null;lastJob=null;renderQuality();$('simpleStudentResult').textContent='';
+  restoreSession(r.checkpoint);updateSessionInfo(r.session);
   $('newSessionName').value='';$('sessionPicker').classList.add('hidden');$('app').classList.remove('hidden');
   $('connection').textContent='Connected · '+r.session.name;tab(false);control();await status();await results()
  }catch(e){sessionId='';sessionInfo=null;$('app').classList.add('hidden');$('sessionPicker').classList.remove('hidden');$('sessionError').textContent=e.message}
@@ -198,7 +215,9 @@ function control(){
  $('saveProgress').disabled=!sessionId||loading||busy;
  $('backQueue').classList.toggle('hidden',!inspection);
  $('undo').disabled=lock||!(sessionInfo?.reviewed>0);$('teacher').disabled=lock||teacherRunning||!stats.scan_complete;
- $('train').disabled=lock||teacherRunning||!stats.round||!$('confirm').checked;
+ $('train').disabled=lock||teacherRunning||!stats.round;
+ $('train').textContent=jobBusy&&lastJob?.action==='train'?'Training…':'Start training';
+ $('simpleTrainStatus').textContent=jobBusy&&lastJob?.action==='train'?'Training in progress':teacherRunning?'Teacher updating':jobBusy?'Server job in progress':frozen?'Final evaluation frozen':lastJob?.action==='train'&&lastJob.status==='failed'?'Training failed — check Advanced tools':stats.round?'Ready':'Waiting for teacher';
  $('final').disabled=lock||teacherRunning||!latest;$('download').disabled=!latest;
  $('retry').disabled=lock||teacherRunning||(stats.scan_complete&&stats.round);
  $('verifyGate').disabled=lock||teacherRunning||auditActive()||!stats.round;
@@ -295,6 +314,42 @@ async function refreshLearning(){
  try{learningData=await api('learning');learningKey=key;renderLearning()}
  catch(e){$('learningSummary').textContent='Learning metrics unavailable; retrying'}
 }
+function renderQuality(){
+ const q=qualityData,m=$('qualityMetrics');
+ m.replaceChildren();
+ $('qualityRound').textContent=q?.round?'Round '+q.round+(teacherRunning?' · updating':''):'Waiting for teacher';
+ if(!q||!q.round){
+  m.append(metricLine('Teacher agreement','—','No published teacher scores yet.'));
+  $('qualityLabels').textContent='';return
+ }
+ const a=q.human,b=q.blind,c=q.committee;
+ const ratio=(v,n)=>n?v/n:null;
+ m.append(
+  metricLine('Teacher vs reviewer',fmtPct(a.agreement),fmtNum(a.correct)+' of '+fmtNum(a.n)+' scored human decisions agree.'),
+  metricLine('Blind balanced agreement',fmtPct(b.balanced),b.n?fmtNum(b.n)+' blind decisions · '+fmtNum(b.tp+b.fn)+' TAP / '+fmtNum(b.tn+b.fp)+' NOT TAP':'No blind reviews yet.'),
+  metricLine('Teacher disagreement',fmtPct(ratio(c.disagree,c.n)),fmtNum(c.disagree)+' of '+fmtNum(c.n)+' unreviewed candidates: teachers predict different classes.'),
+  metricLine('Uncertain candidates',fmtPct(ratio(c.uncertain,c.n)),fmtNum(c.uncertain)+' candidates have TAP scores between 25% and 75%.')
+ );
+ $('qualityLabels').textContent='Teacher vs reviewer: '+fmtNum(a.fn)+' missed TAP · '+fmtNum(a.fp)+' extra TAP · '+fmtNum(q.accepted.tap)+' accepted TAP · '+fmtNum(q.accepted.not_tap)+' accepted NOT TAP.';
+ const small=b.n<30||Math.min(b.tp+b.fn,b.tn+b.fp)<10;
+ const rows=learningData?.rounds||[],first=rows[0],last=rows.at(-1);
+ const trend=first&&last&&first.round!==last.round&&first.audit.balanced!=null&&last.audit.balanced!=null?
+  ' Same-cohort blind agreement: '+fmtPct(first.audit.balanced)+' → '+fmtPct(last.audit.balanced)+' (R'+first.round+'–R'+last.round+').':'';
+ $('qualityNote').textContent='Current out-of-fold scores, using a 50% event decision boundary. Assisted reviews are diagnostic, not independent accuracy. '+(small?'Blind sample is small or missing a class. ':'Blind checks exclude teacher evidence. ')+trend;
+}
+async function refreshQuality(){
+ if(!sessionId||qualityPending)return;
+ const key=String(stats.round)+':'+String(stats.review_revision);
+ if(key===qualityKey){renderQuality();return}
+ const sid=sessionId;qualityPending=true;
+ try{
+  const q=await api('teacher-quality');
+  if(sid!==sessionId)return;
+  qualityData=q;qualityKey=String(q.round)+':'+String(q.review_revision);renderQuality()
+ }catch(e){if(sid===sessionId)$('qualityRound').textContent='Quality metrics unavailable; retrying'}
+ finally{qualityPending=false}
+}
+
 function updateMetrics(){
  updateTeacherSchedule();
  const arr=[['TAP / SWIPE candidates',stats.total],['Reviewed',stats.reviewed],['Tap',stats.tap],['Non-event',stats.not_tap],['Unresolved',stats.unknown],['Locked negative events',stats.locked_negative_events],['Teacher round',stats.round]];
@@ -305,7 +360,7 @@ function updateMetrics(){
 async function status(){
  if(!token||!sessionId||polling||busy)return;polling=true;control();
  try{
-  const old=jobBusy,wasTeacher=teacherRunning,r=await api('status?session_id='+encodeURIComponent(sessionId));stats=r.stats;latest=r.latest;
+  const old=jobBusy,wasTeacher=teacherRunning,r=await api('status?session_id='+encodeURIComponent(sessionId));stats=r.stats;latest=r.latest;lastJob=r.job;
   teacherRunning=r.job.status==='running'&&r.concurrent_review;jobBusy=r.job.status==='running'&&!teacherRunning;frozen=r.frozen;updateSessionInfo(r.session);
   auditRun=r.verification||null;
   if(auditOwner()&&!frozenMode()){$('mode').value='frozen_audit';event=null;resumePending=null;render()}
@@ -313,6 +368,7 @@ async function status(){
   $('job').textContent=frozen?'Final holdout frozen':(r.job.action||'Server')+' · '+r.job.status;
   $('log').textContent=(r.job.error?r.job.error+'\n':'')+(r.job.log||'No log yet.');
   updateMetrics();control();await refreshLearning();
+  if(!$('trainPage').classList.contains('hidden'))await refreshQuality();
   const interval=Number($('teacherInterval').value);
   // Do not retry a failed teacher job continuously. The user can retry manually.
   const failedTeacher=r.job.action==='teacher'&&['failed','interrupted'].includes(r.job.status);
@@ -681,6 +737,8 @@ async function startJob(action,body={}){
   await api(action,body);
   if(['teacher','verify'].includes(action)){teacherRunning=true;updateTeacherSchedule()}
   else{jobBusy=true;resumePending=saved.event_id?saved:null;event=null;render();saveCheckpoint()}
+  if(action==='train')lastJob={action:'train',status:'running'};
+  // Keep detailed logs in Advanced tools, not in the simple training page.
   $('log').classList.remove('hidden')
  }catch(e){error(e)}
  finally{busy=false;control()}
@@ -689,6 +747,7 @@ async function results(){
  try{const r=await api('results');$('result').textContent=Object.keys(r).length?JSON.stringify(r,null,2):'';
  const m=r.winner?.nominal;const s=r.winner?.placement;
  $('summary').textContent=m? r.status+' | '+r.size_bytes+' bytes | nominal recall '+(100*m.recall).toFixed(1)+'% | four observed samples '+(100*m.four_fraction).toFixed(1)+'% | shifted recall '+(100*s.recall).toFixed(1)+'%':'No trained model yet.';
+ $('simpleStudentResult').textContent=m?'Latest student · '+fmtNum(r.size_bytes)+' bytes · '+fmtPct(m.recall)+' development recall · '+(r.winner.passes_caps?'false-activation caps passed':'false-activation caps not met'):'No embedded student trained yet.';
  const ready=r.readiness;
  $('readiness').textContent=ready?(ready.passed?'Proposed development targets met. Independent device / final evaluation still required.':'Development targets not met: '+Object.entries(ready.checks).filter(([_,x])=>!x.passed).map(([key])=>key.replaceAll('_',' ')).join(', ')):'Train a baseline or checkpoint to measure readiness.';
  if(r.mining)$('readiness').textContent+=' · '+(r.mining.error?'Mining failed: '+r.mining.error:(r.mining.questions+' targeted review hypotheses; '+r.mining.known_negative_activations+' known-negative activations'));
@@ -760,10 +819,19 @@ $('teacher').onclick=()=>startJob('teacher');$('verifyGate').onclick=()=>startJo
 try{const saved=localStorage.getItem('eventTeacherInterval');if(['0','10','25','50','100'].includes(saved))$('teacherInterval').value=saved}catch(e){}
 $('teacherInterval').onchange=()=>{try{localStorage.setItem('eventTeacherInterval',$('teacherInterval').value)}catch(e){}updateTeacherSchedule();saveCheckpoint();status()};
 updateTeacherSchedule();
-$('train').onclick=()=>{if(!$('confirm').checked)return;const body={confirm:true};for(const k of ['finger','fist','hand','other'])body[k]=Number($(k).value);startJob('train',body)};
+$('train').onclick=()=>{
+ if($('train').disabled)return;
+ if(batchDraft.size){error(new Error('Submit or clear batch selections before training.'));return}
+ startJob('train',{confirm:true})
+};
 $('final').onclick=()=>{if(confirm('Open final fold 0 exactly once? This permanently freezes review and training in this state.'))startJob('final',{confirm:true})};
 $('download').onclick=async()=>{try{const res=await fetch('/api/header',{headers:{Authorization:'Bearer '+token}});if(!res.ok)throw new Error(await res.text());const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download='TAP_EVENT.h';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(e){error(e)}};
-function tab(train){$('reviewPage').classList.toggle('hidden',train);$('trainPage').classList.toggle('hidden',!train);$('reviewTab').classList.toggle('active',!train);$('trainTab').classList.toggle('active',train);if(train)results();else render()}
+function tab(train){
+ $('reviewPage').classList.toggle('hidden',train);$('trainPage').classList.toggle('hidden',!train);
+ $('advancedTools').classList.toggle('hidden',train);
+ $('reviewTab').classList.toggle('active',!train);$('trainTab').classList.toggle('active',train);
+ if(train){renderQuality();refreshQuality();results()}else render()
+}
 $('reviewTab').onclick=()=>tab(false);$('trainTab').onclick=()=>tab(true);
 $('toggleLog').onclick=()=>{$('log').classList.toggle('hidden');$('toggleLog').textContent=$('log').classList.contains('hidden')?'Show log':'Hide log'};
 function reviewShortcut(e){

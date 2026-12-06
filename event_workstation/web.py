@@ -17,7 +17,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel,Field
 import uvicorn
 
-from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY,learning_baseline,learning_history
+from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY,learning_baseline,learning_history,teacher_quality
 from .jobs import Jobs
 from .active import POLICY as ACTIVE_POLICY
 from . import sessions,gold,verification
@@ -156,6 +156,10 @@ def create_app(st,token,autostart=True,*,no_auth=False):
         with mutex:
             if not jobs.busy():learning_baseline(st)
             return learning_history(st)
+
+    @app.get("/api/teacher-quality",dependencies=protected)
+    def quality():
+        return teacher_quality(st)
 
     @app.get("/api/status",dependencies=protected)
     def status(session_id:str|None=Query(default=None,pattern="^[0-9a-f]{32}$")):

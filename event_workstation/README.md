@@ -311,3 +311,16 @@ retains focus after a click; text inputs and unrelated controls keep their
 normal behavior. Remaining planned questions require explicit deferral;
 unsubmitted batches cannot be silently discarded. The ten-recording block
 still ends at its normal checkpoint.
+
+### Simplified Training & results
+The main training tab contains only the current teacher-quality dashboard
+and one Start training button, plus concise training status/result text.
+Agreement uses the published out-of-fold score against active binary human
+answers (0.5 teacher boundary); selected assisted answers are diagnostic.
+Blind monitoring agreement is shown separately, with counts and a missing-class
+warning. Committee disagreement uses the two teachers' class predictions on
+unreviewed development candidates; uncertainty is a score band, not ground
+truth. One-click student training keeps server defaults and excludes unresolved
+events. Existing detailed statistics, verification, manual teacher refresh,
+export and final evaluation controls are available in Advanced tools on the
+review tab. No training policy or label changes are required for this UI update.

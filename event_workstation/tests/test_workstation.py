@@ -482,3 +482,45 @@ def test_evidence_preference_persists_per_named_session(tmp_path):
         assert c.get("/api/sessions/"+a["session"]["id"]).json()["checkpoint"]["evidence_visible"] is True
     with TestClient(create_app(State(tmp_path),"",False,no_auth=True)) as c:
         assert c.get("/api/sessions/"+sid).json()["checkpoint"]["evidence_visible"] is False
+
+
+def test_teacher_quality_current_scores_and_blind_separation(tmp_path):
+    from event_workstation.engine import teacher_quality,answer
+    st=State(tmp_path)
+    ids=["1"*64,"2"*64,"3"*8+"8"+"3"*55,"4"*64,"5"*64,"6"*64]
+    # Three human decisions, one unreviewed disagreement, one reserved
+    # validation event, one locked-negative event: the latter two must
+    # not enter the teacher-quality dashboard.
+    with st.connect() as c:
+        for i,ident in enumerate(ids):
+            folder="FINGER" if i==5 else "TAP";fold=4 if i==4 else 1
+            score=[.9,.8,.1,.5,.9,.9][i];a,b=(.9,.1) if i==3 else (score,score)
+            c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(ident,"recording.csv",fold,folder,"normal","checked",2000,""))
+            c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (ident,ident,1500,"contact","jolt","",1,-1,int(i==2),b"f",1490,1520,score))
+            c.execute("INSERT INTO pattern VALUES(?,?,?,?,?,?,?)",(ident,1,0,0,a,b,-1))
+    st.set("round",1)
+    answer(st,ids[0],1,True,None,"quality-1")
+    answer(st,ids[1],0,True,None,"quality-2")
+    answer(st,ids[2],1,False,None,"quality-3")
+    q=teacher_quality(st)
+    assert q["human"]["n"]==3 and q["human"]["tp"]==1
+    assert q["human"]["fp"]==1 and q["human"]["fn"]==1
+    assert q["human"]["agreement"]==1/3
+    assert q["blind"]["n"]==1 and q["blind"]["balanced"] is None
+    assert q["committee"]["n"]==1 and q["committee"]["disagree"]==1
+    assert q["committee"]["uncertain"]==1
+    assert q["accepted"]=={"tap":2,"not_tap":1,"unknown":1}
+    with TestClient(create_app(st,"",False,no_auth=True)) as c:
+        assert c.get("/api/teacher-quality").json()==q
+        html=c.get("/").text
+        from html.parser import HTMLParser
+        class Ids(HTMLParser):
+            def __init__(self):
+                super().__init__();self.ids=[]
+            def handle_starttag(self,tag,attrs):
+                self.ids.extend(v for k,v in attrs if k=="id")
+        p=Ids();p.feed(html)
+        assert len(p.ids)==len(set(p.ids))
+        assert html.count('id="train"')==1
+        assert 'id="qualityMetrics"' in html and 'id="advancedTools"' in html

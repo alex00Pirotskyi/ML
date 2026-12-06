@@ -478,6 +478,53 @@ def learning_baseline(st):
         if c.execute("SELECT 1 FROM event WHERE score IS NOT NULL LIMIT 1").fetchone():
             learning_snapshot(c,rnd,baseline=True)
 
+def teacher_quality(st):
+    """Current published out-of-fold scores, compared with active human labels.
+
+    Selected assisted reviews are diagnostic, not independent accuracy.
+    Blind monitoring is reported separately; neither includes the final fold.
+    Committee metrics concern unreviewed normal candidates, not physical taps.
+    """
+    with st.connect() as c:
+        c.execute("BEGIN")
+        rnd=counter(c,"round");rev=revision(c)
+        scope="r.quality='checked' AND r.fold IN (1,2,3) AND r.kind IN ('TAP','SWIPE')"
+        reviewed=""" FROM review h JOIN event e ON e.id=h.event_id
+            JOIN rec r ON r.sha=e.sha WHERE h.undone IS NULL
+            AND h.decision IN (0,1) AND e.score IS NOT NULL AND """+scope
+        def agreement(extra=""):
+            row=c.execute("""SELECT COUNT(*) n,
+                COALESCE(SUM(h.decision=1 AND e.score>=.5),0) tp,
+                COALESCE(SUM(h.decision=0 AND e.score<.5),0) tn,
+                COALESCE(SUM(h.decision=1 AND e.score<.5),0) fn,
+                COALESCE(SUM(h.decision=0 AND e.score>=.5),0) fp
+                """+reviewed+extra).fetchone()
+            d=dict(row);pos=d["tp"]+d["fn"];neg=d["tn"]+d["fp"]
+            d["correct"]=d["tp"]+d["tn"]
+            d["agreement"]=d["correct"]/d["n"] if d["n"] else None
+            d["tap_recall"]=d["tp"]/pos if pos else None
+            d["not_tap_recall"]=d["tn"]/neg if neg else None
+            d["balanced"]=(d["tap_recall"]+d["not_tap_recall"])/2 if pos and neg else None
+            return d
+        human=agreement()
+        blind=agreement(" AND e.audit=1 AND h.evidence=0 AND substr(e.id,9,1) IN ('8','9','a','b','c','d','e','f')")
+        committee=dict(c.execute("""SELECT COUNT(*) n,
+            COALESCE(SUM((p.waveform>=.5)!=(p.compact>=.5)),0) disagree,
+            COALESCE(SUM(ABS(p.waveform-p.compact)>=.15),0) score_gap,
+            COALESCE(SUM(e.score BETWEEN .25 AND .75),0) uncertain
+            FROM pattern p JOIN event e ON e.id=p.event_id JOIN rec r ON r.sha=e.sha
+            LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL
+            WHERE p.round=? AND e.score IS NOT NULL AND h.seq IS NULL AND e.audit=0 AND """+scope,(rnd,)).fetchone())
+        accepted=dict(c.execute("""SELECT COALESCE(SUM(COALESCE(h.decision,NULLIF(e.seed,-1),e.auto)=1),0) tap,
+            COALESCE(SUM(COALESCE(h.decision,NULLIF(e.seed,-1),e.auto)=0),0) not_tap,
+            COALESCE(SUM(COALESCE(h.decision,NULLIF(e.seed,-1),e.auto)=-1),0) unknown
+            FROM event e JOIN rec r ON r.sha=e.sha
+            LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL WHERE """+scope).fetchone())
+        return {"round":rnd,"review_revision":rev,"fit_revision":counter(c,"fit_revision"),
+                "teacher_fit_revision":counter(c,"teacher_fit_revision",-1),
+                "human":human,"blind":blind,"committee":committee,"accepted":accepted,
+                "threshold":.5}
+
 def learning_history(st,limit=10):
     # Same currently active, binary, evidence-hidden audits for every
     # displayed round; compare only candidates scored in ALL these rounds.
