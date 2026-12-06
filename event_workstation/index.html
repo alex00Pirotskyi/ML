@@ -26,7 +26,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
  <div class="bar" style="margin:8px 0"><div class="gold-progress"><div id="goldBlockProgress"></div></div><span class="small" id="goldBlockHint"></span></div>
  <div class="bar"><strong id="goldTaskText"></strong><div class="gold-progress"><div id="goldTaskProgress"></div></div><span class="small" id="goldTaskHint"></span></div>
  <div id="goldReason" class="gold-reason"></div>
- <div class="bar" style="margin:12px 0"><button id="finishFile" class="primary" disabled>Finish recording</button><button id="newBlock" class="hidden">Start next 10-recording block</button><button id="resumeTask" disabled>Next important question</button><span class="small" id="prefetchState"></span></div>
+ <div class="bar" style="margin:12px 0"><button id="newBlock" class="hidden">Start next 10-recording block</button><button id="resumeTask" disabled>Next important question</button><span class="small" id="prefetchState"></span></div>
  <p id="goldNotice" class="small"></p>
 </div>
 <div id="frozenAuditHeader" class="hidden"><div class="bar"><strong id="frozenAuditProgress">Frozen verification</strong><button id="abortAudit" class="right">Abort verification</button></div><p class="small" id="frozenAuditNote">Teacher score and labels hidden. Verify the contact from the original recording.</p></div>
@@ -45,7 +45,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <div class="canvas-wrap"><canvas id="plot"></canvas></div>
 <div id="selectedLabel" class="selected-label"></div><div id="details" class="small hidden"></div><div class="bar"><span class="small">Amber = proposed peak / measured seed region. Colored markers = effective event labels, not final regression targets. Click within ±100 ms of the current peak to adjust it.</span><button id="resetPeak">Reset peak</button><span id="shift" class="small"></span></div>
 <div class="card" style="margin:10px 0;padding:12px" id="teacherConfidence"><div class="bar"><strong>Teacher TAP score</strong><strong id="tapProbability" class="right" style="font-size:23px;font-variant-numeric:tabular-nums">—</strong></div><div class="progress" style="height:8px;margin:8px 0"><div id="tapProbabilityBar"></div></div><div class="small" id="teacherConfidenceDetail"></div></div>
-<div class="actions"><button id="tap" class="tap"><span class="key">1</span>TAP</button><button id="notTap" class="no"><span class="key">2</span>NOT TAP</button><button id="unsure" class="unsure"><span class="key">3</span>UNSURE</button><button id="undo"><span class="key">Z</span>Undo</button></div>
+<div class="actions"><button id="tap" class="tap"><span class="key">1</span>TAP</button><button id="notTap" class="no"><span class="key">2</span>NOT TAP</button><button id="unsure" class="unsure"><span class="key">3</span>UNSURE</button><button id="undo"><span class="key">Z</span>Undo</button><button id="finishFile" class="primary" disabled><span class="key">Enter</span><span id="finishFileLabel">Next recording</span></button></div>
 <div id="goldSequence" class="hidden">
  <div class="bar" style="margin:12px 0"><button id="addMissing">Add missing TAP</button><span id="addHelp" class="small">Click an empty timeline location to inspect a possible missed contact.</span></div>
  <details id="sequenceDetails"><summary>Review complete sequence / batch answers</summary>
@@ -212,7 +212,8 @@ function control(){
  $('undo').disabled=$('undo').disabled||frozenMode();
  $('resetPeak').disabled=$('resetPeak').disabled||frozenMode();
  if(frozenMode())$('labels').disabled=true;
- $('finishFile').disabled=lock||!goldPlan;
+ $('finishFile').classList.toggle('hidden',!goldMode());
+ $('finishFile').disabled=lock||!goldMode()||!goldPlan;
  $('resumeTask').disabled=lock||!goldPlan||!goldPlan.remaining.length;
  $('newBlock').disabled=lock;
  $('addMissing').disabled=lock||!goldPlan||!event||event.audit;
@@ -413,7 +414,8 @@ function renderGold(){
  const task=p?.tasks.find(t=>t.id===event?.id);
  $('goldReason').textContent=p?(task?'Why this question: '+task.reason:event?.virtual?'Inspecting a location without an existing marker':'Inspecting sequence evidence'):goldReason==='block_complete'?'Your planned block is finished. Start another only if useful.':goldReason==='no_high_value_tasks'?'Routine candidates are deferred, not labeled. Check validation and blind audits before concluding.':'';
  $('goldNotice').textContent=p?'Teacher round '+p.metadata.round+' · Review useful exceptions. Finish when ready; remaining tasks can be explicitly deferred.':goldReason==='teacher_not_ready'?'Initial teacher must complete first.':'';
- $('finishFile').textContent=p?.remaining.length?'Finish / defer remaining':'Finish recording';
+ $('finishFileLabel').textContent='Next recording';
+ $('finishFile').title=p?.remaining.length?'Next recording; confirm deferring '+p.remaining.length+' remaining planned questions':'Finish this recording and load the next one';
  $('newBlock').classList.toggle('hidden',goldReason!=='block_complete');
  $('prefetchState').textContent=goldPrefetch?'Next waveform cached':'';
  $('addMissing').textContent=addMode?'Cancel contact selection':'Add missing TAP';
@@ -484,7 +486,7 @@ async function saveGoldAnswers(answers){
  finally{busy=false;control();status()}
 }
 async function finishGold(){
- if(!goldPlan||busy||loading||jobBusy||frozen)return;
+ if(!goldMode()||!goldPlan||busy||loading||jobBusy||frozen||auditActive())return;
  if(batchDraft.size){error(new Error('Submit or clear your batch selections first.'));return}
  const remaining=goldPlan.remaining.length;
  if(remaining&&!confirm('Defer '+remaining+' remaining planned questions? No unreviewed event will be labeled.'))return;
@@ -764,7 +766,22 @@ $('download').onclick=async()=>{try{const res=await fetch('/api/header',{headers
 function tab(train){$('reviewPage').classList.toggle('hidden',train);$('trainPage').classList.toggle('hidden',!train);$('reviewTab').classList.toggle('active',!train);$('trainTab').classList.toggle('active',train);if(train)results();else render()}
 $('reviewTab').onclick=()=>tab(false);$('trainTab').onclick=()=>tab(true);
 $('toggleLog').onclick=()=>{$('log').classList.toggle('hidden');$('toggleLog').textContent=$('log').classList.contains('hidden')?'Show log':'Hide log'};
-document.addEventListener('keydown',e=>{if(!token||!sessionId||$('app').classList.contains('hidden')||$('reviewPage').classList.contains('hidden')||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement?.tagName)||e.repeat)return;if(e.key==='1')save(1);else if(e.key==='2')save(0);else if(e.key==='3')save(-1);else if(e.key.toLowerCase()==='e'&&!$('evidence').disabled)$('evidence').click();else if(e.key.toLowerCase()==='l'&&!$('labels').disabled)$('labels').click();else if(e.key.toLowerCase()==='z'&&!$('undo').disabled)$('undo').click()});
+function reviewShortcut(e){
+ if(!token||!sessionId||$('app').classList.contains('hidden')||$('reviewPage').classList.contains('hidden')||e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+ const focused=document.activeElement;
+ if(['INPUT','SELECT','TEXTAREA'].includes(focused?.tagName)||focused?.isContentEditable)return;
+ // Action-row buttons retain focus after a mouse click. Permit review
+ // shortcuts there, but never hijack Enter on unrelated controls.
+ const actionFocused=!!focused?.closest?.('.actions');
+ if(e.key==='Enter'){
+  if(!goldMode()||$('finishFile').disabled||(focused?.tagName==='BUTTON'&&!actionFocused)||focused?.tagName==='A'||focused?.tagName==='SUMMARY')return;
+  e.preventDefault();$('finishFile').click();return;
+ }
+ if(focused?.tagName==='BUTTON'&&!actionFocused)return;
+ const key=e.key.toLowerCase(),id=({1:'tap',2:'notTap',3:'unsure',z:'undo',e:'evidence',l:'labels'})[key];
+ if(id&&!$(id).disabled){e.preventDefault();$(id).click()}
+}
+document.addEventListener('keydown',reviewShortcut);
 const observer=new ResizeObserver(()=>{if(event)render()});observer.observe($('plot'));observer.observe($('recording'));new ResizeObserver(drawLearning).observe($('learningGraph'));
 setInterval(status,5000);
 if(OPEN_ACCESS)login();

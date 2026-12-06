@@ -303,3 +303,11 @@ blind status as before. Frozen verification can show raw pointer/rhythm by
 default because predicted labels, teacher scores and derived roles are
 removed server-side. Existing checkpoints without the new preference default
 to visible in ordinary review.
+
+Review keyboard shortcuts: 1 TAP, 2 NOT TAP, 3 UNSURE, Z undo, E evidence,
+L labels, Enter Next recording (Gold review only). The Next recording button
+is alongside the other review actions. Enter works even when a review button
+retains focus after a click; text inputs and unrelated controls keep their
+normal behavior. Remaining planned questions require explicit deferral;
+unsubmitted batches cannot be silently discarded. The ten-recording block
+still ends at its normal checkpoint.

@@ -32,3 +32,4 @@ jobs:
         run: |
           python -c "from pathlib import Path; s=Path('event_workstation/index.html').read_text(); Path('/tmp/workstation.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])"
           node --check /tmp/workstation.js
+          node event_workstation/tests/review_shortcuts.cjs
