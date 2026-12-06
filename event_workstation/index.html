@@ -32,7 +32,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 </details>
 <section id="zonePage" class="card">
  <div class="bar"><h2 style="margin:0">Activation-zone review</h2><span id="zoneProgress" class="small right"></span></div>
- <p class="small">Blue probability curve: frozen 64 KiB out-of-fold predictions. Review every activation above 0.50 and independent missed-impact candidates. The whole selected zone is corrected; for TAP(s), select only the real contact window(s). Remainder becomes NOT TAP. Existing decisions outside the zone are unchanged.</p>
+ <p class="small">Blue probability curve: frozen 64 KiB out-of-fold predictions. Review every activation above 0.50 (short runs include neighboring context) and independent missed-impact candidates. The whole selected zone is corrected; for TAP(s), select only the real contact window(s). Remainder becomes NOT TAP. Existing decisions outside the zone are unchanged.</p>
  <div id="zoneFile" class="filename"></div><div id="zoneState" class="small"></div>
  <div class="recording-wrap" style="height:125px"><canvas id="zoneOverview" style="width:100%;height:100%;touch-action:none"></canvas></div>
  <div class="bar"><button id="zonePrev">Previous zone</button><button id="zoneNext">Next unresolved</button><button id="zoneManual">Add missed area</button><button id="zoneUndo">Undo last</button><span class="small" id="zoneWindowText"></span></div>

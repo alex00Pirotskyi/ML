@@ -461,3 +461,11 @@ never used by zone review. The old point-review workflow remains available.
 The row confusion matrix for explicitly reviewed zones is reported separately;
 the reviewed-event metrics now include zone TAP windows and rejected activation
 intervals without counting an old point twice in the same reviewed area.
+
+Very short activation runs receive up to nine rows of editable context without
+overlapping another zone. Explicit reviewed rows bypass the legacy half-row
+sampling and receive a minimum weight of 3 in both the reference and production
+training (an experimental choice, not yet a demonstrated optimum). The raw
+binary label assembly protects manually selected contact windows when an old
+positive tail adjoins them. Adjacent distinct TAP windows require a separating
+non-TAP row.

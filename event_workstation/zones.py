@@ -49,6 +49,25 @@ def apply(y,answers):
             y[a:b+1]=1;positive[a:b+1]=True
     return positive,touched
 
+def training_mask(n,answers):
+    mask=np.zeros(n,bool)
+    for z in answers:
+        lo,hi=int(z["lo"]),int(z["hi"])
+        if not 0<=lo<=hi<n:raise ValueError("Zone indices outside immutable recording")
+        mask[lo:hi+1]=True
+    return mask
+
+def protect_positive_windows(y,explicit):
+    # If a legacy positive tail adjoins an explicit contact, remove only
+    # the old boundary sample before the generic maximum-run guard.
+    for lo,hi in runs(y==1):
+        if hi-lo+1<=MAX_TAP_ROWS or not explicit[lo:hi+1].any():continue
+        for a,b in runs(explicit[lo:hi+1]):
+            a+=lo;b+=lo
+            if b-a+1>MAX_TAP_ROWS:raise ValueError("Adjacent reviewed TAPs exceed nine samples")
+            if a>lo:y[a-1]=-1
+            if b<hi:y[b+1]=-1
+
 def validate_windows(lo,hi,label,windows):
     if label!=1:
         if windows:raise ValueError("Only TAP answers may include positive windows")
@@ -88,10 +107,18 @@ def make_tasks(t,p,y,acc,candidates,answered):
     covered=np.zeros(n,bool)
     for z in answered:covered[z["lo"]:z["hi"]+1]=True
     active=p>THRESHOLD
-    occupied=covered.copy();out=[]
+    occupied=covered|active;out=[]
     for lo,hi in runs(active&~covered):
+        # Very short activations need neighboring context so the reviewer
+        # can restore a missed leading/trailing part of a genuine contact.
+        # Never expand into another activation or an already reviewed zone.
+        while hi-lo+1<MAX_TAP_ROWS:
+            left=lo>0 and not occupied[lo-1]
+            right=hi+1<n and not occupied[hi+1]
+            if not left and not right:break
+            if left and (not right or p[lo-1]>=p[hi+1]):lo-=1;occupied[lo]=True
+            else:hi+=1;occupied[hi]=True
         out.append(task(lo,hi,"model activation",t,p,y,acc))
-        occupied[lo:hi+1]=True
     # One independent hypothesis for each uncovered peak. Prefer strong or
     # reviewed TAP evidence; every newly proposed weak impact can be reached.
     for c in sorted(candidates,key=lambda r:(r["human"]!=1, -int(r["seed"]==1),r["at"])):
@@ -99,8 +126,6 @@ def make_tasks(t,p,y,acc,candidates,answered):
         at=c["human_at"] if c["human"]==1 and c["human_at"] is not None else c["at"]
         k=int(np.argmin(np.abs(t-at)))
         if occupied[k]:continue
-        near=(t>=at-20)&(t<=at+20)
-        if np.any(active&near):continue
         lo=max(0,k-3);hi=min(n-1,k+5)
         while lo<k and occupied[lo:k].any():lo+=1
         while hi>k and occupied[k+1:hi+1].any():hi-=1
@@ -220,6 +245,13 @@ def answer(st,sid,ident,task_id,label,windows,request):
         overlap=c.execute("SELECT 1 FROM zone_review WHERE sha=? AND undone IS NULL AND lo<=? AND hi>=?",
                           (row["sha"],hi,lo)).fetchone()
         if overlap:raise ValueError("Zone already reviewed; undo before changing it")
+        if spans:
+            # Two independently labeled contacts must not join into one
+            # contiguous positive block across adjacent reviewed areas.
+            for prior in c.execute("SELECT positive FROM zone_review WHERE sha=? AND undone IS NULL AND decision=1 AND lo<=? AND hi>=?",
+                                   (row["sha"],hi+1,lo-1)):
+                if any(a<=d+1 and b>=c0-1 for a,b in spans for c0,d in json.loads(prior["positive"])):
+                    raise ValueError("Leave a non-TAP sample between adjacent reviewed contact windows")
         c.execute("""INSERT INTO zone_review(plan_id,sha,task,lo,hi,decision,positive,request,created)
                   VALUES(?,?,?,?,?,?,?,?,?)""",(ident,row["sha"],task_id,lo,hi,label,json.dumps(spans),request,time.time()))
         _bump(c)

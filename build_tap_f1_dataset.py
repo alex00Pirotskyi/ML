@@ -286,7 +286,8 @@ def select_inputs(recs, label_dir, meta, share, wl, lite, rfe_rows, workers, raw
 
 # ================================================================================================ 3. CSVs
 def write_one(job):
-    rel, label_path, out_path, names, share, aug, wts = job
+    rel, label_path, out_path, names, share, aug, wts = job[:7]
+    zone_path = Path(job[7]) if len(job)>7 else None
     src = _source(rel)
     try:
         df = pd.read_csv(src, low_memory=False)
@@ -295,6 +296,13 @@ def write_one(job):
         if len(y) != len(df):
             raise RuntimeError(f"{len(y)} labels for {len(df)} rows")
         w = row_weights(y_full, df["Timestamp"].to_numpy(np.float64), src.parent.name, src.name, *wts)
+        if zone_path is not None and zone_path.is_file():
+            mask=np.load(zone_path,allow_pickle=False)
+            if mask.shape!=y.shape or mask.dtype!=np.bool_:raise ValueError("Invalid reviewed-zone row mask")
+            y=y.copy();y[mask]=y_full[mask]
+            # Preserve all explicitly corrected samples. Their identity is
+            # human-verified; do not halve them via legacy row thinning.
+            w[mask]=np.maximum(w[mask],3.)
         if int((y >= 0).sum()) < MIN_ROWS:
             return dict(rel=rel, status="skipped_left_out")
         B, cols = base_fields(df, rel, F.needs_lite(names), aug=aug)

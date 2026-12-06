@@ -17,7 +17,7 @@ from joblib import dump
 
 from . import binary_f1 as BF, engine as E, student as S
 
-POLICY = "reference64-oof-zone-v2"
+POLICY = "reference64-oof-zone-v3"
 BUDGET = 64 * 1024
 N_TREES = 144
 N_LEAVES = 31
@@ -179,11 +179,16 @@ def refresh(st):
             feat,y=_cached_record(row,reviews[row["sha"]],cache,names)
             with np.load(feat,allow_pickle=False) as z:
                 t=z["t"];thin=BF.B.thin_tap_rows(y,row["kind"],BF.B.DEFAULT_TAP_ROW_SHARE)
+                from .zones import training_mask
+                mask=training_mask(len(y),[e for e in reviews[row["sha"]] if e.get("zone")])
+                if mask.any():
+                    thin=thin.copy();thin[mask]=y[mask]
                 keep=thin>=0
                 if keep.any():
                     train_x[row["fold"]].append(z["aug"][keep])
                     train_y[row["fold"]].append(thin[keep])
                     weights=BF.B.row_weights(y,t,row["kind"],Path(row["path"]).name)
+                    weights[mask]=np.maximum(weights[mask],3.)
                     train_w[row["fold"]].append(weights[keep])
             by[row["fold"]].append((row,feat,y))
             if i%50==0 or i==len(rows):progress("preparing",files=i,total_files=len(rows))

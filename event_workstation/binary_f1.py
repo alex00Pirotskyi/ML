@@ -29,7 +29,7 @@ import train_tap_f1 as T
 
 TOTAL_TRIALS=40
 TRIALS_PER_FAMILY=TOTAL_TRIALS//2
-BINARY_POLICY="legacy-f1-human-zone-corrections-max9-v5"
+BINARY_POLICY="legacy-f1-human-zone-corrections-max9-v6"
 MAX_TAP_ROWS=9
 LABEL_OPTIONS=dict(TS.PRESETS["pressed"],top=(TS.TOP_DROP,TS.TOP_AFTER_MS),top_max_rows=MAX_TAP_ROWS)
 TOP_DROP,TOP_AFTER=LABEL_OPTIONS["top"]
@@ -122,8 +122,9 @@ def binary_labels(df,folder,name,events=()):
     y[hn]=0;y[hp]=1
     y[hu|(hp&hn)]=-1
     if zones:
-        from .zones import apply
+        from .zones import apply,protect_positive_windows
         explicit,touched=apply(y,zones)
+        protect_positive_windows(y,explicit)
         anchors.update(np.flatnonzero(explicit).tolist())
         counts["human_zone_rows"]=int(touched.sum())
         counts["human_zone_positive_rows"]=int(explicit.sum())
@@ -142,6 +143,9 @@ def label_one(job):
     y,counts=binary_labels(df,folder,src.name,events)
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     np.save(path,y,allow_pickle=False)
+    from .zones import training_mask
+    zone_mask=training_mask(len(y),[e for e in events if e.get("zone")])
+    if zone_mask.any():np.save(path.with_suffix(".zone.npy"),zone_mask,allow_pickle=False)
     return dict(rel=rel,rows=len(df),positive_rows=int((y==1).sum()),
                 negative_rows=int((y==0).sum()),unknown_rows=int((y<0).sum()),**{k:v for k,v in counts.items() if k!="unknown_rows"})
 
@@ -287,7 +291,8 @@ def train(st,settings):
         for rec,row in records:
             rel=B._rel(rec)
             writes.append((rel,str(label_dir/rec.category/(Path(rel).name+".npy")),
-                           str(data/rec.category/Path(rel).name),names,B.DEFAULT_TAP_ROW_SHARE,rec.fold_id!=S.VALID,wts))
+                           str(data/rec.category/Path(rel).name),names,B.DEFAULT_TAP_ROW_SHARE,rec.fold_id!=S.VALID,wts,
+                           str((label_dir/rec.category/(Path(rel).name+".npy")).with_suffix(".zone.npy"))))
         with ProcessPoolExecutor(workers,mp_context=B._ctx()) as ex:
             for i,result in enumerate(ex.map(B.write_one,writes,chunksize=4),1):
                 if str(result.get("status","")).startswith("error"):raise RuntimeError(str(result))

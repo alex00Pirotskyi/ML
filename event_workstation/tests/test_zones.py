@@ -8,11 +8,15 @@ def test_runs_and_missed_impacts():
     candidates=[dict(at=t[k],human=None,human_at=None,seed=-1) for k in (13,31,55)]
     tasks=Z.make_tasks(t,p,y,acc,candidates,[])
     assert {v["source"] for v in tasks}=={"model activation","missed impact"}
-    assert sorted((v["lo"],v["hi"]) for v in tasks)==[(10,16),(30,33),(52,60)]
+    regions=sorted((v["lo"],v["hi"]) for v in tasks)
+    assert len(regions)==3 and all(b-a+1==9 for a,b in regions)
+    assert all(any(a<=k<=b for a,b in regions) for k in (13,31,55))
+    assert all(a2>b1 for (_,b1),(a2,_) in zip(regions,regions[1:]))
     assert all(v["hi"]-v["lo"]+1>0 for v in tasks)
     assert all(b-a+1<=9 for v in tasks for a,b in v["suggested"])
-    answered=[dict(lo=10,hi=16,decision=0,positive=[])]
-    assert all(v["lo"]!=10 for v in Z.make_tasks(t,p,y,acc,candidates,answered))
+    a,b=regions[0]
+    answered=[dict(lo=a,hi=b,decision=0,positive=[])]
+    assert all(v["hi"]<a or v["lo"]>b for v in Z.make_tasks(t,p,y,acc,candidates,answered))
 
 def test_exact_zone_labels_and_split():
     y=np.ones(40,np.int8)
@@ -43,3 +47,12 @@ def test_saved_zone_answer_and_undo(tmp_path):
     with pytest.raises(ValueError,match="Review all"):Z.finish(st,sid,ident)
     Z.answer(st,sid,ident,"10:30",0,[],"req2")
     assert Z.finish(st,sid,ident)["finished"]
+
+
+def test_zone_mask_and_preserve_explicit_contact():
+    y=np.ones(30,np.int8)
+    z=[dict(lo=8,hi=16,decision=1,positive=[[8,16]])]
+    explicit,mask=Z.apply(y,z)
+    Z.protect_positive_windows(y,explicit)
+    assert np.all(y[8:17]==1) and y[7]==y[17]==-1
+    assert np.array_equal(mask,Z.training_mask(len(y),z))
