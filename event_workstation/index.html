@@ -1076,7 +1076,6 @@ function tab(train){
 $('zoneTab').onclick=()=>tab('zone');$('reviewTab').onclick=()=>tab(false);$('trainTab').onclick=()=>tab(true);
 $('toggleLog').onclick=()=>{$('log').classList.toggle('hidden');$('toggleLog').textContent=$('log').classList.contains('hidden')?'Show log':'Hide log'};
 function reviewShortcut(e){
- if(zoneVisible())return;
  if(!token||!sessionId||$('app').classList.contains('hidden')||$('reviewPage').classList.contains('hidden')||e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
  const focused=document.activeElement;
  if(['INPUT','SELECT','TEXTAREA'].includes(focused?.tagName)||focused?.isContentEditable)return;
