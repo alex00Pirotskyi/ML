@@ -107,32 +107,53 @@ def test_complete_nested_selflearn_and_untouched_validation(tmp_path,monkeypatch
             if row["fold"]==4:assert np.array_equal(z["state"],z["original"])
             if row["kind"]=="FINGER":assert np.all(z["state"]==0)
 
-    # A second cycle must consume the previous resolved labels, not run V10
-    # again. Introduce a human correction to a previously negative region.
+    # A second cycle must consume the partially resolved labels, not run
+    # V10 again. Introduce a correction and leave another region unknown.
     from event_workstation import selflearn_review as H
     from event_workstation import binary_f1 as BF
     import pytest
     session=H.open_session(st,name="round test")["id"]
-    gate=M.review_state(st)
-    if gate["uncertain_rows"]:
-        with pytest.raises(RuntimeError,match="uncertain"):
-            M.run(st,rounds=2)
-        with pytest.raises(RuntimeError,match="uncertain"):
-            BF.train(st,{"selflearn":True})
-    for row in rows:
-        if row["fold"] not in E.DEV or row["kind"]!="TAP":continue
-        with np.load(Path(report["folder"])/"labels"/(row["sha"]+".npz")) as z:
-            y=z["state"]
-        for lo,hi in M.runs(y<0):
-            H.save(st,session,report["run"],row,len(y),int(lo),int(hi),0,[],"resolve-"+row["sha"]+"-"+str(lo))
     chosen=next(r for r in rows if r["fold"]==1 and r["kind"]=="TAP")
+    # Force an unresolved automatic region in the saved synthetic result.
+    # It must enter the next round as -1, not as an original V10 label.
+    artifact=Path(report["folder"])/"labels"/(chosen["sha"]+".npz")
+    with np.load(artifact,allow_pickle=False) as z:arrays={k:z[k].copy() for k in z.files}
+    arrays["state"][70:73]=-1;arrays["automatic_state"][70:73]=-1
+    np.savez(artifact,**arrays)
     H.save(st,session,report["run"],chosen,600,50,52,1,[[50,52]],"new-contact")
-    assert M.require_resolved(st)["ready"]
+    gate=M.review_state(st)
+    assert gate["uncertain_rows"]>=3
+    with pytest.raises(RuntimeError,match="uncertain"):
+        BF.train(st,{"selflearn":True})
     second=M.run(st,rounds=2)
+    assert second["input_uncertain_rows"]==gate["uncertain_rows"]
     assert second["cycle"]==2 and second["parent_run"]==report["run"]
     assert reused==[False]*8+[True]*8
     with np.load(Path(second["folder"])/"labels"/(chosen["sha"]+".npz")) as z:
         assert np.all(z["original"][50:53]==0)
         assert np.all(z["input_state"][50:53]==1)
         assert np.all(z["state"][50:53]==1)
-        assert np.all(z["automatic_state"][50:53]==0)
+        assert np.all(z["automatic_state"][50:53]==arrays["automatic_state"][50:53])
+        assert np.all(z["input_state"][70:73]==-1)
+
+
+def test_carried_unknowns_resolve_only_with_consistent_support():
+    y=np.full(6,-1,np.int8)
+    a=np.array([.99,.01,.80,.99,.01,.06])
+    b=np.array([.92,.04,.98,.05,.99,.01])
+    state,certainty=M.resolve(y,a,b,np.zeros(6,bool))
+    assert state.tolist()==[1,0,-1,-1,-1,-1]
+    assert np.allclose(certainty[:2],[.92,.96])
+    assert np.all(certainty[2:]==0)
+
+def test_training_pool_excludes_unknowns_even_with_human_defer(tmp_path,monkeypatch):
+    y=np.array([0,1,-1,0,1,-1,0],np.int8)
+    x=np.arange(len(y),dtype=np.float32).reshape(-1,1)
+    path=tmp_path/"feature.npz";np.savez(path,x=x,aug=x)
+    item=dict(row=dict(kind="TAP",path="example.csv"),y=y,t=np.arange(len(y))*4.4,feature=path,
+              human=[dict(lo=5,hi=5,decision=-1,positive=[])])
+    monkeypatch.setattr(M.BF.B,"thin_tap_rows",lambda y,kind,share:y.copy())
+    pool=M.training_pool([item])
+    assert pool["y"].tolist()==[0,1,0,1,0]
+    assert pool["nominal"][:,0].tolist()==[0,1,3,4,6]
+    assert not pool["locked"].any()

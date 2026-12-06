@@ -162,7 +162,7 @@ async function poll(){
   $('progressText').textContent=p?[p.cycle?'Learning cycle '+p.cycle:'',p.fold?'Fold '+p.fold+'/3':'',p.round?'Round '+p.round+'/'+p.rounds:'',p.files?num(p.files)+' / '+num(p.total_files)+' files':''].filter(Boolean).join(' · '):'';
   const progress=$('progress');
   if(busy&&p?.files&&p.total_files){progress.max=p.total_files;progress.value=p.files}else if(busy){progress.removeAttribute('value')}else{progress.max=1;progress.value=p?.stage==='complete'?1:0}
-  $('summary').textContent=q.job.error||p?.error||(busy?'Worker running: '+q.job.action+'. Review is locked until the new result is complete.':q.latest?'Resolve every remaining uncertainty before next round or final training.':'Enter a name and press Start to launch V10 self-learning.');
+  $('summary').textContent=q.job.error||p?.error||(busy?'Worker running: '+q.job.action+'. Review is locked until the new result is complete.':q.latest?'Start another learning round anytime. Uncertain samples are excluded from fitting. Final training requires zero uncertainty.':'Enter a name and press Start to launch V10 self-learning.');
   if(q.job.error)err(new Error(q.job.error));
   $('log').textContent=q.job.log||'';renderResults(q.latest);
   if(session&&q.plot_run&&q.available){
@@ -185,9 +185,9 @@ async function poll(){
 }
 function renderGate(g){
  gateState=g||{ready:false,pending:[]};
- $('gateStatus').textContent=g?.error?g.error:g?.run?'Cycle '+g.cycle+' · '+num(g.uncertain_rows)+' uncertain samples · '+num(g.uncertain_regions)+' dots · '+num(g.uncertain_files)+' files'+(g.ready?' · Ready for next round or final training':' · All must be resolved'):'Complete the first learning round.';
- const busy=lastJob?.status==='running'||starting||reviewBusy||serverFrozen;
- $('update').disabled=busy||!session||!g?.ready;
+ $('gateStatus').textContent=g?.error?g.error:g?.run?'Cycle '+g.cycle+' · '+num(g.uncertain_rows)+' uncertain samples · '+num(g.uncertain_regions)+' dots · '+num(g.uncertain_files)+' files'+(g.ready?' · Ready for next round or final training':' · Next round available; resolve all before final training'):'Complete the first learning round.';
+ const busy=lastJob?.status==='running'||starting||reviewBusy||claimBusy||serverFrozen;
+ $('update').disabled=busy||!session||!g?.run||!!g?.error;
  $('train').disabled=busy||!session||!g?.ready;
 }
 function renderFinal(result){
@@ -209,7 +209,7 @@ $('train').onclick=async()=>{
  catch(e){err(e)}finally{starting=false;await poll()}
 };
 async function openSession(retrain=false){
- if(starting||reviewBusy||claimBusy||(retrain&&!gateState.ready))return;
+ if(starting||reviewBusy||claimBusy||(retrain&&(!gateState.run||gateState.error||lastJob?.status==='running'||serverFrozen)))return;
  const sid=retrain?session?.id:$('session').value,name=$('sessionName').value.trim();
  if(!sid&&!name){err(new Error('Enter a session name first'));$('sessionName').focus();return}
  starting=true;$('start').disabled=true;$('start').textContent='Connecting…';err(null);

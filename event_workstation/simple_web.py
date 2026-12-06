@@ -218,7 +218,9 @@ def create_app(st,token,*,no_auth=False):
                 launched=False
                 if body.retrain:
                     editable()
-                    M.require_resolved(st,gate_cache)
+                    # A new learning round can use a partially reviewed
+                    # dataset. The worker excludes state=-1 from fitting.
+                    M.completed_round(st)
                     jobs.start("selflearn",{"rounds":M.ROUNDS});launched=True
                 elif not jobs.busy() and not current.get("latest"):
                     jobs.start("selflearn",{"rounds":M.ROUNDS});launched=True

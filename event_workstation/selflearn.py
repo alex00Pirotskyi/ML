@@ -23,8 +23,8 @@ from joblib import dump
 
 from . import binary_f1 as BF, engine as E, reference64 as R, student as S, selflearn_review as H
 
-POLICY="v10-disagreement-dot-cycle-v3"
-PREVIOUS_POLICIES=("v10-disagreement-cycle-v2","v10-disagreement-selflearn-v1")
+POLICY="v10-disagreement-dot-cycle-v4"
+PREVIOUS_POLICIES=("v10-disagreement-dot-cycle-v3","v10-disagreement-cycle-v2","v10-disagreement-selflearn-v1")
 ROUNDS=3
 NEG_DISAGREEMENT=.5
 POS_DISAGREEMENT=.05
@@ -46,12 +46,19 @@ def resolve(original,previous,current,uncertain,locked=False):
     """Conservative class changes; confidence is score support, not truth."""
     y=np.asarray(original,np.int8);a=np.asarray(previous,float);b=np.asarray(current,float)
     unsure=np.asarray(uncertain,bool)
-    if not(y.shape==a.shape==b.shape==unsure.shape) or not np.isin(y,[0,1]).all():
-        raise ValueError("Mismatched binary labels")
+    if not(y.shape==a.shape==b.shape==unsure.shape) or not np.isin(y,[-1,0,1]).all():
+        raise ValueError("Mismatched ternary labels")
+    # Carried unknowns are not silently replaced by V10 or by a negative
+    # class. The new out-of-fold scores must resolve them explicitly.
+    unsure=unsure|(y<0)
     if not(np.isfinite(a).all() and np.isfinite(b).all()):raise ValueError("Nonfinite probability")
     if locked:return np.zeros_like(y),np.ones(len(y),np.float32)
     low=np.maximum(a,b);high=np.minimum(a,b)
     out=y.copy();out[unsure]=-1
+    # Carried unknowns may resolve in either direction, using the same
+    # conservative two-round agreement as the automatic cleaning policy.
+    out[(y<0)&(low<=REJECT)]=0
+    out[(y<0)&(high>=PROMOTE)]=1
     # Restore uncertain original labels only with consistent support.
     out[unsure&(y==0)&(low<=REJECT)]=0
     out[unsure&(y==1)&(high>=PROMOTE)]=1
@@ -209,7 +216,9 @@ def training_pool(items,use_human=True):
         thin=BF.B.thin_tap_rows(y,row["kind"],BF.B.DEFAULT_TAP_ROW_SHARE)
         if human.any():
             thin=thin.copy();thin[human]=y[human]
-        keep=thin>=0
+        # Never include a carried unknown as a fitting target, even if a
+        # thinning or weighting implementation changes in the future.
+        keep=np.isin(thin,[0,1])&np.isin(y,[0,1])
         if not keep.any():continue
         with np.load(it["feature"],allow_pickle=False) as z:
             xs.append(z["aug"][keep]);nominal.append(z["x"][keep])
@@ -223,7 +232,8 @@ def training_pool(items,use_human=True):
                 w=np.concatenate(ws),locked=np.concatenate(locked))
 
 def fit(pools,masks):
-    # No pseudo-labels ever enter these fits: only unmasked original labels.
+    # Fit only binary, unmasked targets from the current cycle's input.
+    # Previously unresolved samples are excluded from all fitting pools.
     X=np.concatenate([p["x"][m] for p,m in zip(pools,masks)])
     y=np.concatenate([p["y"][m] for p,m in zip(pools,masks)])
     w=np.concatenate([p["w"][m] for p,m in zip(pools,masks)])
@@ -300,7 +310,6 @@ def run(st,rounds=ROUNDS):
     parent=status(st)["latest"]
     previous_folder=None;previous_rows={}
     if parent:
-        require_resolved(st)
         parent,previous_folder,old_rows=completed_round(st,parent)
         previous_rows={r["sha"]:r for r in old_rows}
     cycle=int(parent.get("cycle",1))+1 if parent else 1
@@ -346,9 +355,10 @@ def run(st,rounds=ROUNDS):
             it["auto_input"],_=H.apply(automatic,[z for z in reviews if z.get("auto_batch")])
             it["human"]=[z for z in reviews if not z.get("auto_batch")]
             it["y"],it["human_mask"]=H.apply(it["auto_input"],it["human"])
-            if not np.isin(it["y"],[0,1]).all():raise RuntimeError("All uncertain labels must be resolved before the next teacher")
+            if not np.isin(it["y"],[-1,0,1]).all():raise RuntimeError("Invalid carried label state")
             dev[row["fold"]].append(it)
             if i%25==0 or i==len(development):progress("previous_labels" if parent else "v10_baseline",files=i,total_files=len(development))
+        input_uncertain_rows=sum(int(np.sum(it["y"]<0)) for items in dev.values() for it in items)
         pools={fold:training_pool(dev[fold]) for fold in E.DEV}
         # Previously saved human labels are an evaluation-only diagnostic.
         # They are never used to choose masks, thresholds or pseudo-labels.
@@ -358,7 +368,7 @@ def run(st,rounds=ROUNDS):
         for fold in E.DEV:
             other=[pools[f] for f in E.DEV if f!=fold]
             masks=[np.ones(len(p["y"]),bool) for p in other]
-            predictions={};previous={};initial={};uncertain={it["row"]["sha"]:np.zeros(len(it["y"]),bool) for it in dev[fold]}
+            predictions={};previous={};initial={};uncertain={it["row"]["sha"]:(it["y"]<0).copy() for it in dev[fold]}
             for step in range(1,rounds+1):
                 progress("fitting",fold=fold,round=step,kept_training_rows=sum(int(m.sum()) for m in masks))
                 model,size=fit(other,masks);sizes.append(size)
@@ -440,7 +450,7 @@ def run(st,rounds=ROUNDS):
         count_keys=("rows","original_tap","tap","not_tap","uncertain","disagreed","recovered_tap_rows","removed_tap_rows")
         totals=_sum([{k:m[k] for k in count_keys} for m in manifests if m["fold"] in E.DEV])
         report=dict(policy=POLICY,run=stamp,folder=str(folder),cycle=cycle,parent_run=parent["run"] if parent else None,
-            rounds=rounds,files=len(manifests),
+            rounds=rounds,files=len(manifests),input_uncertain_rows=input_uncertain_rows,
             totals=totals,folds=summaries,validation=comparison,feature_count=len(names),
             human_revision=human_revision,selflearn_review_revision=human_revision_new,
             human_audit={str(step):{k:R.summarize(v) for k,v in kinds.items()} for step,kinds in audit.items()},
