@@ -36,7 +36,7 @@ const domIds=new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));
 const referencedIds=new Set([...html.matchAll(/\$\('([^']+)'\)/g)].map(m=>m[1]));
 assert.deepEqual([...referencedIds].filter(id=>!domIds.has(id)),[]);
 const trainingPage=html.slice(html.indexOf('<section id="trainPage"'),html.indexOf('<details id="advancedTools"'));
-assert.deepEqual([...trainingPage.matchAll(/<button\b[^>]*\bid="([^"]+)"/g)].map(m=>m[1]),['train','copyRunPath','downloadBundle','copyPreview','closePreview']);
+assert.deepEqual([...trainingPage.matchAll(/<button\b[^>]*\bid="([^"]+)"/g)].map(m=>m[1]),['selfLearnStart','selfLearnTrain','train','copyRunPath','downloadBundle','copyPreview','closePreview']);
 assert.ok(trainingPage.includes('id="qualityMetrics"'));
 assert.ok(!trainingPage.includes('id="confirm"'));
 console.log('Training page control and DOM checks passed');
