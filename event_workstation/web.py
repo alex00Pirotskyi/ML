@@ -42,6 +42,7 @@ class Session(BaseModel):
     interval:Literal[0,10,25,50,100]=10
     show_labels:bool=False
     revealed:bool=False
+    evidence_visible:bool=True
     seen:bool=False
     shift:float|None=Field(default=None,ge=-100,le=100,allow_inf_nan=False)
 

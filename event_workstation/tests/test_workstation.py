@@ -465,3 +465,20 @@ def test_frozen_audit_fixed_samples_are_not_training_labels(tmp_path):
         assert all(x["correct"]==3 and not x["passed"] for x in out["result"]["classes"].values())
     with st.connect() as c:assert c.execute("SELECT COUNT(*) FROM review").fetchone()[0]==0
     assert st.get("fit_revision")==0
+
+
+def test_evidence_preference_persists_per_named_session(tmp_path):
+    st=State(tmp_path)
+    with TestClient(create_app(st,"",False,no_auth=True)) as c:
+        a=c.post("/api/sessions",json={"name":"Evidence visible"}).json()
+        b=c.post("/api/sessions",json={"name":"Evidence hidden"}).json()
+        assert a["checkpoint"]["evidence_visible"] is True
+        assert b["checkpoint"]["evidence_visible"] is True
+        sid=b["session"]["id"]
+        saved=c.post("/api/sessions/"+sid+"/checkpoint",json={"evidence_visible":False}).json()["session"]
+        assert saved["evidence_visible"] is False
+        assert not saved["seen"]
+        assert c.get("/api/sessions/"+sid).json()["checkpoint"]["evidence_visible"] is False
+        assert c.get("/api/sessions/"+a["session"]["id"]).json()["checkpoint"]["evidence_visible"] is True
+    with TestClient(create_app(State(tmp_path),"",False,no_auth=True)) as c:
+        assert c.get("/api/sessions/"+sid).json()["checkpoint"]["evidence_visible"] is False

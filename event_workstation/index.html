@@ -30,7 +30,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
  <p id="goldNotice" class="small"></p>
 </div>
 <div id="frozenAuditHeader" class="hidden"><div class="bar"><strong id="frozenAuditProgress">Frozen verification</strong><button id="abortAudit" class="right">Abort verification</button></div><p class="small" id="frozenAuditNote">Teacher score and labels hidden. Verify the contact from the original recording.</p></div>
-<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Gold · file-first review</option><option value="unknown">Unresolved events</option><option value="hard">Ambiguous off-beat / release</option><option value="audit">Blind random audit</option><option value="frozen_audit">Frozen verification</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Reveal evidence [E]</button></div></div>
+<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Gold · file-first review</option><option value="unknown">Unresolved events</option><option value="hard">Ambiguous off-beat / release</option><option value="audit">Blind random audit</option><option value="frozen_audit">Frozen verification</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Hide evidence [E]</button></div></div>
 <div class="filename" id="filename"></div>
 <div class="bar"><span class="small" id="recordTime"></span><button id="labels" class="right">Hide labels [L]</button><button id="backQueue" class="hidden">Back to smart queue</button></div>
 <div id="fileStatus" class="file-status"></div>
@@ -68,7 +68,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 'use strict';
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
-let token='',event=null,revealed=false,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false,loading=false,resumePending=null;
+let token='',event=null,revealed=false,evidenceVisible=true,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false,loading=false,resumePending=null;
 let checkpointWrites=Promise.resolve(),checkpointSeq=0,teacherRunning=false;
 let learningKey='',learningData=null,sessionId='',sessionInfo=null,sessionOpening=false;
 let goldPlan=null,goldBlock=null,goldReason='',goldPrefetch='',goldPrefetchToken=0,addMode=false,auditRun=null;
@@ -87,7 +87,7 @@ function sessionSnapshot(){
  return {event_id:event?.id||pending?.event_id||null,inspection:event?inspection:!!pending?.inspection,
   queue_reason:event?.queue_reason||pending?.queue_reason||'other',
   mode:$('mode').value,zoom:Number($('zoom').value),interval:Number($('teacherInterval').value),
-  show_labels:event?showLabels:!!pending?.show_labels,revealed:event?revealed:!!pending?.revealed,
+  show_labels:event?showLabels:!!pending?.show_labels,revealed:event?revealed:!!pending?.revealed,evidence_visible:evidenceVisible,
   seen:event?seen:!!pending?.seen,shift:event?shift:(pending?.shift??null)}
 }
 function savedMessage(s){
@@ -112,6 +112,7 @@ function saveCheckpoint(){
 }
 function restoreSession(s){
  s=s||{};
+ evidenceVisible=s.evidence_visible!==false;
  $('mode').value=s.mode||'smart';$('zoom').value=String(s.zoom??500);$('teacherInterval').value=String(s.interval??10);
  resumePending=s.event_id?s:null;
  savedMessage(s);updateTeacherSchedule()
@@ -325,7 +326,13 @@ async function status(){
  }catch(e){error(e)}finally{polling=false;control()}
 }
 function loadEvent(e,inspect=false,saved=null){
- event=e;inspection=inspect;revealed=!!saved?.revealed;showLabels=saved?!!saved.show_labels:!!e&&!e.audit;
+ event=e;inspection=inspect;
+ // Ordinary review defaults to visible raw pointer/rhythm evidence.
+ // A hidden preference persists throughout the named session. Legacy
+ // blind audits retain their opt-in exposure rules. Frozen verification
+ // only receives raw evidence, never teacher labels or predictions.
+ revealed=!!e&&(e.audit&&!e.frozen_audit?!!saved?.revealed:evidenceVisible);
+ showLabels=e?.frozen_audit?false:saved?!!saved.show_labels:!!e&&!e.audit;
  if(event)event.queue_reason=saved?.queue_reason||(inspect?'inspection':event.queue_reason||'other');
  // Restoring an exposed candidate must not turn it back into a blind audit.
  seen=inspect||showLabels||revealed||!!saved?.seen||!!(event&&!event.audit&&event.teacher!=null);shift=saved?.shift??null;request=nonce();render();control();saveCheckpoint()
@@ -709,7 +716,7 @@ $('undo').onclick=async()=>{if(!sessionId||busy||jobBusy||loading||frozen)return
   await saveCheckpoint()
  }catch(e){error(e)}finally{busy=false;control();await status();if(!event)await next()}
 };
-$('evidence').onclick=()=>{revealed=!revealed;seen=seen||revealed;render();saveCheckpoint()};
+$('evidence').onclick=()=>{if(!event)return;revealed=!revealed;if(!event.audit||event.frozen_audit)evidenceVisible=revealed;seen=seen||revealed;render();saveCheckpoint()};
 $('labels').onclick=()=>{showLabels=!showLabels;seen=seen||showLabels;render();saveCheckpoint()};
 $('saveProgress').onclick=()=>saveCheckpoint();
 $('recording').onclick=pickOverview;

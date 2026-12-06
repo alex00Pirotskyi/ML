@@ -295,3 +295,11 @@ not certified gold. The bound describes file-weighted trace judgments under
 nominal sampling assumptions, not absolute physical truth. Independently
 reviewed full sequences and synchronized contact/video still matter for
 missed-event recall and deployment assurance.
+
+Pointer and rhythm evidence is visible by default during ordinary review.
+The Evidence button (E) hides/shows it, and the preference persists per named
+session. Legacy blind audits start hidden and explicit exposure invalidates
+blind status as before. Frozen verification can show raw pointer/rhythm by
+default because predicted labels, teacher scores and derived roles are
+removed server-side. Existing checkpoints without the new preference default
+to visible in ordinary review.
