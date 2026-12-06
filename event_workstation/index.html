@@ -339,13 +339,13 @@ function renderQuality(){
 }
 async function refreshQuality(){
  if(!sessionId||qualityPending)return;
- const key=String(stats.round)+':'+String(stats.review_revision);
+ const key=String(stats.round)+':'+String(stats.review_revision)+':'+String(stats.acceptance_revision);
  if(key===qualityKey){renderQuality();return}
  const sid=sessionId;qualityPending=true;
  try{
   const q=await api('teacher-quality');
   if(sid!==sessionId)return;
-  qualityData=q;qualityKey=String(q.round)+':'+String(q.review_revision);renderQuality()
+  qualityData=q;qualityKey=String(q.round)+':'+String(q.review_revision)+':'+String(q.acceptance_revision);renderQuality()
  }catch(e){if(sid===sessionId)$('qualityRound').textContent='Quality metrics unavailable; retrying'}
  finally{qualityPending=false}
 }
@@ -796,7 +796,7 @@ $('plot').addEventListener('click',e=>{if(!event||busy||jobBusy||frozen||loading
 });
 $('zoom').onchange=()=>{render();saveCheckpoint()};
 $('mode').onchange=()=>{event=null;resumePending=null;batchDraft.clear();addMode=false;goldPrefetchToken++;render();saveCheckpoint();next()};
-$('confirm').onchange=control;
+
 $('finishFile').onclick=finishGold;
 $('resumeTask').onclick=()=>{if(!busy&&!loading&&!jobBusy)chooseGoldTask()};
 $('newBlock').onclick=async()=>{if(!sessionId||busy||loading||jobBusy||frozen)return;busy=true;control();try{await api(goldPath()+'/block',{});goldReason=''}catch(e){error(e)}finally{busy=false;control()}await nextGold()};

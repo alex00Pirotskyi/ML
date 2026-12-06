@@ -522,6 +522,7 @@ def teacher_quality(st):
             LEFT JOIN review h ON h.event_id=e.id AND h.undone IS NULL WHERE """+scope).fetchone())
         return {"round":rnd,"review_revision":rev,"fit_revision":counter(c,"fit_revision"),
                 "teacher_fit_revision":counter(c,"teacher_fit_revision",-1),
+                "acceptance_revision":counter(c,"acceptance_revision",-1),
                 "human":human,"blind":blind,"committee":committee,"accepted":accepted,
                 "threshold":.5}
 

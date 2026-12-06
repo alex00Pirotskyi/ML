@@ -29,3 +29,14 @@ document.activeElement={tagName:'BUTTON',closest:()=>null};assert.equal(press('E
 document.activeElement={tagName:'BODY'};assert.equal(press('Enter',{repeat:true}),false);
 assert.equal(press('Enter',{ctrlKey:true}),false);assert.equal(actions.length,6);
 console.log('Review shortcut checks passed');
+
+
+// UI simplification must not leave a dangling reference to a removed control.
+const domIds=new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));
+const referencedIds=new Set([...html.matchAll(/\$\('([^']+)'\)/g)].map(m=>m[1]));
+assert.deepEqual([...referencedIds].filter(id=>!domIds.has(id)),[]);
+const trainingPage=html.slice(html.indexOf('<section id="trainPage"'),html.indexOf('<details id="advancedTools"'));
+assert.deepEqual([...trainingPage.matchAll(/<button\b[^>]*\bid="([^"]+)"/g)].map(m=>m[1]),['train']);
+assert.ok(trainingPage.includes('id="qualityMetrics"'));
+assert.ok(!trainingPage.includes('id="confirm"'));
+console.log('Training page control and DOM checks passed');
