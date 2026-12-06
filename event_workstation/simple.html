@@ -3,7 +3,7 @@
 <title>V10 Self-learning</title>
 <style>
 :root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--red:#f28d92;--blue:#82b8f9;--amber:#e3c076}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}main{max-width:1450px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:7px 0;color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1}.small{font-size:12px;color:var(--muted)}button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}#start{background:#237c65;border-color:#459b81;min-width:150px;font-weight:700;padding:13px 20px}progress{width:100%;height:12px;accent-color:var(--green)}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0}.metric{padding:12px;background:#252b31;border-radius:8px;min-width:0}.metric strong{display:block;font-size:21px;margin:3px 0}.metric span{font-size:12px;color:var(--muted)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:7px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}.matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.matrix table td:nth-child(2),.matrix table td:nth-child(3){text-align:center}.good{color:var(--green)}.bad{color:var(--red)}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin:8px 0}.legend b{font-size:15px}.plot-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#171b20}canvas{width:100%;display:block;touch-action:none}#overview{height:100px;cursor:pointer}#detail{height:300px;cursor:pointer}#tap,#notTap{min-height:48px;min-width:124px;font-size:17px;font-weight:700}#reviewTarget{font-size:15px}.dot-info{font-variant-numeric:tabular-nums}#file{max-width:100%;width:100%;min-width:0}#filter{max-width:260px}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:190px;overflow:auto;font-size:11px}code{overflow-wrap:anywhere}#auth[hidden],section[hidden],div[hidden],details[hidden]{display:none}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}main{max-width:1450px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:7px 0;color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1}.small{font-size:12px;color:var(--muted)}button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}#start{background:#237c65;border-color:#459b81;min-width:150px;font-weight:700;padding:13px 20px}progress{width:100%;height:12px;accent-color:var(--green)}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0}.metric{padding:12px;background:#252b31;border-radius:8px;min-width:0}.metric strong{display:block;font-size:21px;margin:3px 0}.metric span{font-size:12px;color:var(--muted)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:7px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}.matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.matrix table td:nth-child(2),.matrix table td:nth-child(3){text-align:center}.good{color:var(--green)}.bad{color:var(--red)}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin:8px 0}.legend b{font-size:15px}.plot-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#171b20}canvas{width:100%;display:block;touch-action:none}#overview{height:100px;cursor:pointer}#detail{height:300px;cursor:pointer}#detail.channels{height:470px}.score-row{display:flex;gap:22px;flex-wrap:wrap;margin:6px 0}.score-row>div{min-width:108px}.score-row strong{font-size:21px;font-variant-numeric:tabular-nums;display:block}.view-controls{margin:8px 0}.view-controls label{display:flex;gap:7px;align-items:center;font-size:12px;color:var(--muted)}.view-controls input[type=checkbox]{accent-color:var(--green);padding:0}#tap,#notTap{min-height:48px;min-width:124px;font-size:17px;font-weight:700}#reviewTarget{font-size:15px}.dot-info{font-variant-numeric:tabular-nums}#file{max-width:100%;width:100%;min-width:0}#filter{max-width:260px}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:190px;overflow:auto;font-size:11px}code{overflow-wrap:anywhere}#auth[hidden],section[hidden],div[hidden],details[hidden]{display:none}
 @media(max-width:650px){main{padding:10px}.card{padding:12px}#detail{height:290px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body><main>
 <header><h1>V10 self-learning</h1><p>Automatic label cleaning · human corrections · 64 KiB</p></header>
@@ -27,10 +27,11 @@
  <div class="bar"><input id="filter" class="grow" type="search" placeholder="Filter filename / gesture"><button id="prev" disabled>Previous</button><button id="next" disabled>Next</button></div>
  <select id="file" aria-label="Recording" disabled><option>Waiting for self-learning results</option></select>
  <p id="fileStats" class="small">Start a session to review the results.</p>
- <div class="legend"><span><b style="color:#e3c076">●</b> Needs review</span><span><b style="color:#78d5ad">●</b> TAP</span><span><b style="color:#f28d92">●</b> NOT TAP</span></div>
+ <div class="bar view-controls"><label>Visible samples <select id="sampleCount" disabled><option value="32">32</option><option value="64">64</option><option value="128">128</option><option value="160" selected>160</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label><label><input id="showChannels" type="checkbox" disabled> Show individual channels</label><span id="windowInfo" class="small grow"></span><button id="nextDot" disabled>Next uncertain dot</button></div>
+ <div class="legend"><span><b style="color:#e3c076">●</b> Needs review</span><span><b style="color:#78d5ad">●</b> All labeled TAPs</span><span><b style="color:#78d5ad">◉</b> Human-confirmed TAP</span><span><b style="color:#f28d92">●</b> Rejected</span></div>
  <div class="plot-wrap"><canvas id="overview" aria-label="Recording overview with event dots"></canvas><canvas id="detail" aria-label="Selected event waveform"></canvas></div>
- <div class="bar" style="margin:12px 0"><div class="grow"><strong id="reviewTarget">Select a yellow dot</strong><p id="dotInfo" class="dot-info small"></p></div><button id="tap" disabled style="background:#237c65">1 · TAP</button><button id="notTap" disabled style="background:#78383e">2 · NOT TAP</button><button id="undo" disabled>Undo Z</button></div>
- <p id="hover" class="small">Click a dot to inspect it. Press 1 or 2 to answer; the next uncertain dot opens automatically.</p>
+ <div class="bar" style="margin:12px 0"><div class="grow"><strong id="reviewTarget">Select a yellow dot</strong><div class="score-row"><div><span class="small">Teacher TAP score</span><strong id="teacherScore">—</strong></div><div><span class="small">Self-learning TAP score</span><strong id="selflearnScore" style="color:var(--blue)">—</strong></div></div><p id="dotInfo" class="dot-info small"></p></div><button id="tap" disabled style="background:#237c65">1 · TAP</button><button id="notTap" disabled style="background:#78383e">2 · NOT TAP</button><button id="undo" disabled>Undo Z</button></div>
+ <p id="hover" class="small">Click any dot to inspect or correct it. Green ticks show the exact TAP-labeled samples. Scores are measured at the selected dot, not calibrated certainty. Zoom changes the view only.</p>
 </section>
 </main><script>
 'use strict';
@@ -38,7 +39,14 @@ const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
 let token='',connected=OPEN_ACCESS,loading=false,starting=false,run=null,listKey='',all=[],visible=[],wave=null,lo=0,hi=0,plotSeq=0,selected='',lastJob=null;
 let session=null,savedCursor=null,sessionKey='',target=null,reviewBusy=false,humanRevision=0,modelRevision=0,sessionChoice='',sessionInit=false,pendingUpdate=false,gateState={ready:false,pending:[]},latestRun=null,finalResult=null,serverFrozen=false;
-try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
+let viewCenter=0;
+try{
+ token=sessionStorage.getItem('v10-token')||'';
+ const saved=localStorage.getItem('v10-visible-samples');
+ if(saved&&[...$('sampleCount').options].some(o=>o.value===saved))$('sampleCount').value=saved;
+ $('showChannels').checked=localStorage.getItem('v10-individual-channels')==='1';
+}catch(e){}
+$('detail').classList.toggle('channels',$('showChannels').checked);
 connected=connected||!!token;$('auth').hidden=connected;
 const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
 const num=v=>v==null?'—':Number(v).toLocaleString();
@@ -185,7 +193,7 @@ function filterFiles(){
  visible=all.filter(r=>r.path.toLowerCase().includes(text)||r.kind.toLowerCase().includes(text));
  $('available').textContent=num(visible.length)+' / '+num(all.length)+' available recordings';
  const select=$('file');select.replaceChildren();
- for(const r of visible){const o=document.createElement('option');o.value=r.sha;o.textContent=r.path+' · '+num(r.recovered_tap_rows+r.removed_tap_rows)+' changed / '+num(r.uncertain)+' uncertain';select.append(o)}
+ for(const r of visible){const o=document.createElement('option');o.value=r.sha;o.textContent=r.path+' · '+num(gateState.pending?.find(p=>p.sha===r.sha)?.rows??0)+' uncertain samples';select.append(o)}
  select.disabled=!visible.length;
  if(!visible.length){selected='';wave=null;draw();$('fileStats').textContent='No matching recording';nav();return}
  const found=visible.find(r=>r.sha===selected);
@@ -201,20 +209,29 @@ function nav(){
  const locked=lastJob?.status==='running'||starting||serverFrozen;
  const editable=!!session&&!!wave&&['TAP','SWIPE'].includes(wave.record.kind)&&!!target&&!reviewBusy&&!locked;
  for(const k of ['tap','notTap'])$(k).disabled=!editable;
+ $('sampleCount').disabled=!wave;$('showChannels').disabled=!wave;
+ $('nextDot').disabled=!wave||!session||reviewBusy||locked||!gateState.pending?.length;
  $('undo').disabled=!session||reviewBusy||locked;
  renderGate(gateState);
 }
 $('filter').oninput=filterFiles;$('file').onchange=()=>loadPlot($('file').value);
 $('prev').onclick=()=>{const i=visible.findIndex(r=>r.sha===selected);if(i>0)loadPlot(visible[i-1].sha)};
 $('next').onclick=()=>{const i=visible.findIndex(r=>r.sha===selected);if(i>=0&&i<visible.length-1)loadPlot(visible[i+1].sha)};
-async function loadPlot(sha,resume=0){
+async function loadPlot(sha,resume=null){
  const seq=++plotSeq,requested=run;selected=sha;$('file').value=sha;target=null;
  $('fileStats').textContent='Loading recording…';wave=null;draw();nav();
  try{
   const v=await api('plot/'+sha+'?run='+encodeURIComponent(requested));
   if(seq!==plotSeq||run!==requested)return;
   wave=v;lo=0;hi=v.t.length-1;
-  refreshFileStats();chooseRegion(resume,true);nav()
+  refreshFileStats();
+  // Explicit file navigation must not skip files with only green labels.
+  const dots=v.dots||[];
+  const restored=resume==null?null:dots.find(d=>d.lo<=resume&&d.hi>=resume);
+  const pending=dots.find(d=>d.label===-1&&(resume==null||d.hi>=resume))||dots.find(d=>d.label===-1);
+  const first=restored||pending||dots[0];
+  if(first)setTarget(first);else{target=null;clearScore();$('reviewTarget').textContent='No labeled events in this recording';setView(resume??0);draw()}
+  nav()
  }catch(e){if(seq===plotSeq){$('fileStats').textContent=e.message;err(e)}}
 }
 function cursor(row){
@@ -223,29 +240,54 @@ function cursor(row){
 }
 function refreshFileStats(){
  if(!wave)return;
- const remaining=(wave.dots||[]).filter(d=>d.label===-1).length;
- $('fileStats').textContent=wave.record.path.split('/').pop()+' · '+remaining+' dots to review in this file';
+ const dots=wave.dots||[];
+ const remaining=dots.filter(d=>d.label===-1).length,green=dots.filter(d=>d.label===1).length;
+ $('fileStats').textContent=wave.record.path.split('/').pop()+' · '+remaining+' dots to review · '+green+' labeled TAPs';
+}
+function sampleWindow(n,center,requested){
+ if(n<=0)return [0,0];
+ const count=requested===0?n:Math.min(n,Math.max(1,Math.floor(requested)));
+ const middle=Math.max(0,Math.min(n-1,Math.floor(center)));
+ const a=Math.max(0,Math.min(n-count,middle-Math.floor((count-1)/2)));
+ return [a,a+count-1];
+}
+function setView(center){
+ if(!wave)return;
+ viewCenter=Math.max(0,Math.min(wave.t.length-1,Math.floor(center)));
+ [lo,hi]=sampleWindow(wave.t.length,viewCenter,Number($('sampleCount').value));
+ $('windowInfo').textContent=num(hi-lo+1)+' samples · '+Math.round(wave.t[hi]-wave.t[lo])+' ms'
+}
+function clearScore(){
+ $('teacherScore').textContent='—';$('selflearnScore').textContent='—';$('dotInfo').textContent=''
 }
 function setTarget(dot){
  if(!wave||!dot)return;
- target=dot;
+ target=dot;setView(dot.row);
  const t=wave.t;
- let left=dot.lo,right=dot.hi;
- while(left>0&&t[dot.row]-t[left]<350)left--;
- while(right<t.length-1&&t[right]-t[dot.row]<350)right++;
- lo=left;hi=right;
- $('reviewTarget').textContent=dot.label===-1?'Is this a TAP?':dot.label===1?'TAP · saved':'NOT TAP · saved';
+ const source=dot.source==='human'?'human-confirmed':dot.source==='mixed'?'human + automatic':'automatic';
+ $('reviewTarget').textContent=dot.label===-1?'Is this a TAP?':dot.label===1?'TAP · '+source:'NOT TAP · '+source;
+ $('teacherScore').textContent=pct(dot.teacher_score);
+ $('selflearnScore').textContent=pct(dot.selflearn_score??dot.score);
  const prev=dot.previous===1?'TAP':dot.previous===0?'NOT TAP':'unknown';
- $('dotInfo').textContent=(t[dot.row]/1000).toFixed(3)+' s · Model TAP probability '+pct(dot.score)+' · Previous label: '+prev+' · '+(dot.hi-dot.lo+1)+' samples';
+ $('dotInfo').textContent=(t[dot.row]/1000).toFixed(3)+' s · Previous label: '+prev+' · '+(dot.hi-dot.lo+1)+' labeled/uncertain samples';
  draw();nav();cursor(dot.lo)
 }
+$('sampleCount').onchange=()=>{
+ try{localStorage.setItem('v10-visible-samples',$('sampleCount').value)}catch(e){}
+ if(wave){setView(target?.row??viewCenter);draw()}
+};
+$('showChannels').onchange=()=>{
+ $('detail').classList.toggle('channels',$('showChannels').checked);
+ try{localStorage.setItem('v10-individual-channels',$('showChannels').checked?'1':'0')}catch(e){}
+ draw()
+};
 function chooseRegion(from=0,advance=false){
  if(!wave)return;
  const tasks=(wave.dots||[]).filter(d=>d.label===-1),task=tasks.find(d=>d.hi>=from)||tasks[0];
  if(task){setTarget(task);return}
  target=null;
  $('reviewTarget').textContent='No uncertain dots in this recording';
- $('dotInfo').textContent='';draw();nav();
+ clearScore();draw();nav();
  if(advance){
   const pending=gateState.pending||[],other=pending.find(p=>p.sha!==selected);
   if(other){if(!visible.some(r=>r.sha===other.sha)){$('filter').value='';filterFiles()}loadPlot(other.sha,other.first)}
@@ -264,6 +306,7 @@ async function saveReview(decision){
  }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}
 }
 $('tap').onclick=()=>saveReview(1);$('notTap').onclick=()=>saveReview(0);
+$('nextDot').onclick=()=>chooseRegion(target?target.hi+1:0,true);
 $('undo').onclick=async()=>{if(!session||reviewBusy)return;reviewBusy=true;nav();try{
  const r=await api('undo',{session_id:session.id});renderGate(r.gate);if(r.cursor){if(run!==r.cursor.run){run=r.cursor.run;listKey='';savedCursor=r.cursor;selected='';await poll()}else await loadPlot(r.cursor.sha,r.cursor.row_index)}
  }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}};
@@ -305,7 +348,11 @@ function drawDots(q,y,top,bottom,overview){
   if(chosen&&!overview){
    c.strokeStyle=color;c.lineWidth=1.2;c.setLineDash([3,4]);c.beginPath();c.moveTo(x,top);c.lineTo(x,bottom);c.stroke();c.setLineDash([])
   }
-  c.fillStyle=color;c.beginPath();c.arc(x,y,chosen?6:(overview?3:4),0,Math.PI*2);c.fill();
+  const radius=chosen?6:(overview?3:4);
+  c.fillStyle=color;c.beginPath();c.arc(x,y,radius,0,Math.PI*2);c.fill();
+  if(d.source==='human'||d.source==='mixed'){
+   c.strokeStyle='#dce5e2';c.lineWidth=.9;c.beginPath();c.arc(x,y,radius+1.5,0,Math.PI*2);c.stroke()
+  }
   if(chosen){c.strokeStyle='#fff';c.lineWidth=1.8;c.beginPath();c.arc(x,y,9,0,Math.PI*2);c.stroke()}
  }
 }
@@ -324,10 +371,26 @@ function draw(){
  label(oq,'Full file',14);signal(oq,wave.acc_max,19,oq.h-37,'ACC','#69cdb8');
  drawDots(oq,oq.h-24,19,oq.h-36,true);axis(oq);
  const h=q.h;
- signal(q,wave.acc_max,28,h*.40,'ACC','#69cdb8');
- signal(q,wave.emg_max,h*.44,h*.73,'EMG','#e2c081');
- signal(q,wave.pointer,h*.77,h-25,'Pointer','#b5bac3',1);
- drawDots(q,15,25,h-22,false);axis(q)
+ if($('showChannels').checked){
+  const lanes=[...wave.acc,...wave.emg,wave.pointer],names=['ACC X','ACC Y','ACC Z','EMG 1','EMG 2','EMG 3','Pointer'];
+  const colors=['#69cdb8','#6badd8','#bba1df','#e2c081','#dca073','#dca0b8','#b5bac3'];
+  let am=.01,em=.01;
+  for(let i=lo;i<=hi;i++){for(const v of wave.acc)am=Math.max(am,Math.abs(v[i]));for(const v of wave.emg)em=Math.max(em,Math.abs(v[i]))}
+  const lane=(h-60)/lanes.length;
+  lanes.forEach((values,i)=>signal(q,values,28+i*lane,28+(i+1)*lane-5,names[i],colors[i],i===6?1:i<3?am:em))
+ }else{
+  signal(q,wave.acc_max,28,h*.40,'ACC','#69cdb8');
+  signal(q,wave.emg_max,h*.44,h*.73,'EMG','#e2c081');
+  signal(q,wave.pointer,h*.77,h-34,'Pointer','#b5bac3',1)
+ }
+ // Draw actual effective state=1 rows, not a fabricated contact width.
+ const c=q.c;c.fillStyle=DOT_COLORS[1];
+ for(let i=lo;i<=hi;i++){
+  if(wave.state[i]!==1)continue;
+  const x=q.x(i),right=i<hi?q.x(i+1):Math.min(q.x1,x+2);
+  c.fillRect(x,h-23,Math.max(1,right-x),4)
+ }
+ drawDots(q,15,25,h-28,false);axis(q)
 }
 function pickDot(canvas,event,a,b){
  if(!wave||!session||reviewBusy||lastJob?.status==='running'||serverFrozen)return;
@@ -339,7 +402,11 @@ function pickDot(canvas,event,a,b){
   const x=x0+(wave.t[d.row]-wave.t[a])/span*(x1-x0),distance=Math.abs(px-x);
   if(distance<best){chosen=d;best=distance}
  }
- if(chosen&&best<=16)setTarget(chosen)
+ if(chosen&&best<=16){setTarget(chosen);return}
+ // An empty location is inspection only: never create a hidden label.
+ const fraction=Math.max(0,Math.min(1,(px-x0)/(x1-x0))),time=wave.t[a]+fraction*(wave.t[b]-wave.t[a]);
+ let l=a,r=b;while(l<r){const mid=(l+r)>>1;if(wave.t[mid]<time)l=mid+1;else r=mid}
+ target=null;clearScore();$('reviewTarget').textContent='Inspecting signals · select a dot to label';setView(l);draw();nav()
 }
 $('overview').onclick=e=>pickDot($('overview'),e,0,wave?wave.t.length-1:0);
 $('detail').onclick=e=>pickDot($('detail'),e,lo,hi);

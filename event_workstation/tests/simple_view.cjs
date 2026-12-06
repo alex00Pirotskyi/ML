@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const html=fs.readFileSync('event_workstation/simple.html','utf8');
+const start=html.indexOf('function sampleWindow(');
+const end=html.indexOf('function setView(',start);
+assert(start>=0&&end>start);
+const fn=vm.runInNewContext(html.slice(start,end)+';sampleWindow');
+const range=(n,center,count)=>Array.from(fn(n,center,count));
+assert.deepEqual(range(1000,500,128),[437,564]);
+assert.deepEqual(range(1000,0,64),[0,63]);
+assert.deepEqual(range(1000,999,64),[936,999]);
+assert.deepEqual(range(12,8,128),[0,11]);
+assert.deepEqual(range(1000,500,0),[0,999]);
+assert.deepEqual(range(1,0,64),[0,0]);
+console.log('Sample viewport controls passed');

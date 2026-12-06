@@ -40,3 +40,4 @@ jobs:
           node event_workstation/tests/review_shortcuts.cjs
           python -c "from pathlib import Path; s=Path('event_workstation/simple.html').read_text(); Path('/tmp/simple.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])"
           node --check /tmp/simple.js
+          node event_workstation/tests/simple_view.cjs

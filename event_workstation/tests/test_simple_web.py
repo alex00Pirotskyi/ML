@@ -44,6 +44,9 @@ def test_plot_partial_manifest_and_hidden_validation(tmp_path,monkeypatch):
         assert p.status_code==200,p.text
         q=p.json()
         assert q["state"]==[0,1,1,-1] and q["initial_available"]
+        assert [(d["lo"],d["hi"],d["label"]) for d in q["dots"]]==[(1,2,1),(3,3,-1)]
+        green=q["dots"][0]
+        assert green["source"]=="automatic" and green["teacher_score"]==.8 and green["selflearn_score"]==.95
         assert q["t"]==[0.,4.,9.,13.] and len(q["acc"])==3 and len(q["emg"])==3
         assert c.get("/api/plot/"+other,params={"run":run}).status_code==409
 
@@ -131,3 +134,19 @@ def test_dot_mapping_and_full_answer_without_fixed_window(tmp_path):
     assert [(d["row"],d["label"]) for d in W.review_dots(state,mask,acc,p,prior,p)]==[(12,1),(25,0)]
     H.undo(st,sid);_,history=H.snapshot(st);state,mask=H.apply(y,history[row["sha"]])
     assert np.all(state[24:26]==-1)
+
+def test_all_existing_tap_labels_visible_with_separate_scores():
+    state=np.array([0,1,1,0,-1,-1,0,1,1,0,0],np.int8)
+    human=np.array([0,0,0,0,0,0,1,1,1,0,0],bool)
+    acc=np.zeros((3,len(state)));acc[0,[2,5,8]]=1
+    teacher=np.linspace(.1,.9,len(state));final=np.linspace(.9,.1,len(state))
+    dots=W.review_dots(state,human,acc,final,state,np.ones(len(state)),teacher)
+    assert [(d["row"],d["label"],d["source"]) for d in dots]==[(2,1,"automatic"),(5,-1,"automatic"),(6,0,"human"),(8,1,"human")]
+    assert dots[1]["teacher_score"]==teacher[5]
+    assert dots[1]["selflearn_score"]==final[5]
+    covered=np.zeros(len(state),bool)
+    for d in dots:
+        if d["label"]==1:covered[d["lo"]:d["hi"]+1]=True
+    assert np.array_equal(covered,state==1)
+    old=W.review_dots(state,human,acc,final,state,np.ones(len(state)))
+    assert all(d["teacher_score"] is None for d in old)

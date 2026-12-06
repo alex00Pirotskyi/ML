@@ -579,3 +579,16 @@ self-learning rounds stable high-confidence positive rows are no longer
 restricted by a sample-count cap. This can permit wider positive runs and
 must be checked against held-out gesture protection. Existing artifacts and
 reviews are not regenerated or erased.
+
+### Review display controls
+All effective positive runs (including automatic V10 and self-learning
+labels) are visible as green dots, with human-confirmed/mixed labels outlined.
+The thin green sample ticks show the exact effective positive rows. Yellow
+dots remain the only unresolved review targets. The teacher TAP probability
+(first score of the current cycle) and final self-learning TAP probability
+are displayed separately at the marker row. Older artifacts without an
+initial score show no teacher value. The visible sample count can be set to
+32–2048 or the full file; it is a display preference, not a label constraint.
+Individual ACC/EMG channels can be shown on demand. Zoom and channel settings
+persist in the browser. Selecting a finished recording no longer skips it.
+The underlying label-generation rules and zero-uncertainty gate are unchanged.

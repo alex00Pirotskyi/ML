@@ -63,20 +63,28 @@ def manifest(st,run):
     # Inspection never exposes the held-out validation or final fold.
     return [r for r in json.loads(source.read_text()) if r["fold"] in E.DEV]
 
-def review_dots(state,human,acc,prob,input_state,certainty):
-    """One dot per unresolved run, plus effective human decisions."""
+def review_dots(state,human,acc,prob,input_state,certainty,teacher=None):
+    """Unresolved runs, all effective positive runs, and human rejections.
+
+    Green markers include V10, self-learning and human TAPs. Ordinary
+    background negatives are not rendered as thousands of red markers.
+    """
+    state=np.asarray(state);human=np.asarray(human,bool)
     strength=np.max(np.asarray(acc),axis=0)
     n=len(state)
-    if any(len(v)!=n for v in (strength,prob,input_state,certainty,human)):
+    if any(len(v)!=n for v in (strength,prob,input_state,certainty,human)) or (teacher is not None and len(teacher)!=n):
         raise ValueError("Dot arrays must align with recording")
     out=[]
-    for value,mask in ((-1,state<0),(1,human&(state==1)),(0,human&(state==0))):
+    for value,mask in ((-1,state<0),(1,state==1),(0,human&(state==0))):
         for a,b in M.runs(mask):
             a,b=int(a),int(b)
             peak=a+int(np.argmax(strength[a:b+1]))
-            out.append(dict(lo=a,hi=b,row=peak,label=value,
-                score=float(prob[peak]),certainty=float(certainty[peak]),
-                previous=int(input_state[peak])))
+            h=human[a:b+1]
+            source="human" if h.all() else "mixed" if h.any() else "automatic"
+            out.append(dict(lo=a,hi=b,row=peak,label=value,source=source,
+                score=float(prob[peak]),selflearn_score=float(prob[peak]),
+                teacher_score=float(teacher[peak]) if teacher is not None else None,
+                certainty=float(certainty[peak]),previous=int(input_state[peak])))
     return sorted(out,key=lambda d:(d["row"],d["label"]))
 
 def plot_record(st,run,sha):
@@ -104,7 +112,7 @@ def plot_record(st,run,sha):
     # UNSURE is not a binary answer, even if a human already inspected it.
     pending=(state<0) if row["kind"] in E.POS else np.zeros(n,bool)
     tasks=[dict(lo=int(a),hi=int(b)) for a,b in M.runs(pending)]
-    dots=review_dots(state,human,acc,data["ml_prob"],data.get("input_state",data["original"]),data["certainty"]) if row["kind"] in E.POS else []
+    dots=review_dots(state,human,acc,data["ml_prob"],data.get("input_state",data["original"]),data["certainty"],data.get("ml_prob_initial")) if row["kind"] in E.POS else []
     def series(a):return np.round(np.nan_to_num(a,nan=0.,posinf=0.,neginf=0.),5).tolist()
     return dict(record=row,t=t.tolist(),acc=series(acc),emg=series(emg),
         pointer=s["ptr"].tolist(),original=data["original"].tolist(),state=state.tolist(),
