@@ -385,8 +385,8 @@ def mine_student(st,model,stamp):
     return dict(questions=len(hints),known_negative_activations=len(negatives),
                 reviewed_taps_weak_or_missed=missed_reviewed,scope="development training recordings only; not validation metrics")
 
-def train_progress(out,stage,completed=0,total=OPTUNA_TRIALS,**extra):
-    atomic_json(out/"training_status.json",dict(stage=stage,completed=completed,total=total,
+def train_progress(out,stage,completed=0,total=None,**extra):
+    atomic_json(out/"training_status.json",dict(stage=stage,completed=completed,total=OPTUNA_TRIALS if total is None else total,
                 updated=time.time(),**extra))
 
 def _save_candidate(model,out,number):

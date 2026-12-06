@@ -348,3 +348,11 @@ Each run includes an Optuna SQLite study, trial JSON, live status JSON and
 models.zip. Fold 0 remains unopened. These are candidate models, not final
 production acceptance. The synthetic smoke test exercises ten trials and
 all ten exports, without reading real or final evaluation data.
+
+The simplified Training & results page now also contains a live training
+panel and run browser. Follow current stage/trial/export counts, inspect the
+worker log and compare ranked model metrics. Select an earlier run, copy its
+server path, copy a C header, open a JSON report, download individual artifacts
+or download models.zip. File access is read-only and limited to known run IDs
+and allowed artifact names; temporary training matrices and symbolic links
+are excluded. The existing authentication/no-auth server mode applies.

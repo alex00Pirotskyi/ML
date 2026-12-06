@@ -65,9 +65,29 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 </div>
 <div class="card teacher-quality">
  <div class="bar"><h2 style="margin:0">Train embedded model</h2><span id="simpleTrainStatus" class="small right"></span></div>
- <p class="small">14 KiB budget · fixed 0.85 firmware threshold · unresolved events excluded.</p>
+ <p class="small">40 Optuna trials · top 10 models · 14 KiB · fixed threshold 0.85</p>
  <button id="train" class="primary" style="width:100%;padding:15px;font-size:16px">Start training</button>
  <div id="simpleStudentResult" class="small" style="margin-top:12px"></div>
+ <div id="liveTraining" class="hidden" style="margin-top:16px">
+  <div class="bar"><strong id="trainingStage"></strong><span id="trialCount" class="small right"></span></div>
+  <progress id="trialProgress" max="40" value="0" style="width:100%;margin:10px 0;accent-color:#69cdb8"></progress>
+  <div id="liveBest" class="small"></div>
+  <div id="trainingError" class="error"></div>
+  <details><summary class="small" style="cursor:pointer;margin-top:10px">Live training log</summary><pre id="trainingLog" style="max-height:260px"></pre></details>
+ </div>
+</div>
+<div class="card teacher-quality">
+ <div class="bar"><h2 style="margin:0">Trained models</h2><select id="studentRun" class="right" aria-label="Training run"></select></div>
+ <div id="runFolder" class="small" style="margin:10px 0;overflow-wrap:anywhere"></div>
+ <div class="bar" id="runDownloads"><button id="copyRunPath">Copy folder path</button><button id="downloadBundle" class="primary">Download all models (.zip)</button></div>
+ <p id="runNote" class="small"></p>
+ <div style="overflow:auto"><table id="modelsTable"><thead><tr><th>Rank / trial</th><th>Size</th><th>Recall</th><th>Placement</th><th>4 samples</th><th>FP caps</th><th>Files</th></tr></thead><tbody id="modelRows"></tbody></table></div>
+ <details id="runFileDetails"><summary class="small" style="cursor:pointer;margin:12px 0">Browse all run files</summary><div id="runFiles"></div></details>
+ <div id="artifactNotice" class="small" aria-live="polite"></div>
+ <div id="artifactPreview" class="hidden" style="margin-top:12px">
+  <div class="bar"><strong id="previewName" style="overflow-wrap:anywhere"></strong><button id="copyPreview" class="right">Copy</button><button id="closePreview">Close</button></div>
+  <textarea id="previewText" readonly spellcheck="false" style="width:100%;box-sizing:border-box;height:260px;margin-top:8px;font:12px monospace"></textarea>
+ </div>
 </div>
 </section>
 <details id="advancedTools" class="card gold-stats"><summary>Advanced tools</summary>
@@ -87,6 +107,8 @@ let token='',event=null,revealed=false,evidenceVisible=true,seen=false,shift=nul
 let checkpointWrites=Promise.resolve(),checkpointSeq=0,teacherRunning=false;
 let learningKey='',learningData=null,sessionId='',sessionInfo=null,sessionOpening=false;
 let qualityKey='',qualityData=null,qualityPending=false,lastJob=null;
+let studentRunChoice='',studentRunData=null,studentRunPending=false,studentRunGeneration=0,studentRunRenderKey='';
+let artifactGeneration=0;
 let goldPlan=null,goldBlock=null,goldReason='',goldPrefetch='',goldPrefetchToken=0,addMode=false,auditRun=null;
 const frozenMode=()=>$('mode').value==='frozen_audit';
 const auditActive=()=>auditRun?.status==='active';
@@ -171,6 +193,8 @@ async function openSession(id,name){
   resetGold();
   stats={};jobBusy=false;teacherRunning=false;frozen=false;latest=null;learningKey='';learningData=null;
   qualityKey='';qualityData=null;lastJob=null;renderQuality();$('simpleStudentResult').textContent='';
+  studentRunChoice='';studentRunData=null;studentRunGeneration++;studentRunPending=false;studentRunRenderKey='';
+  artifactGeneration++;$('artifactPreview').classList.add('hidden');$('artifactNotice').textContent='';
   restoreSession(r.checkpoint);updateSessionInfo(r.session);
   $('newSessionName').value='';$('sessionPicker').classList.add('hidden');$('app').classList.remove('hidden');
   $('connection').textContent='Connected · '+r.session.name;tab(false);control();await status();await results()
@@ -217,7 +241,7 @@ function control(){
  $('undo').disabled=lock||!(sessionInfo?.reviewed>0);$('teacher').disabled=lock||teacherRunning||!stats.scan_complete;
  $('train').disabled=lock||teacherRunning||!stats.round;
  $('train').textContent=jobBusy&&lastJob?.action==='train'?'Training…':'Start training';
- $('simpleTrainStatus').textContent=jobBusy&&lastJob?.action==='train'?'Training in progress':teacherRunning?'Teacher updating':jobBusy?'Server job in progress':frozen?'Final evaluation frozen':lastJob?.action==='train'&&lastJob.status==='failed'?'Training failed — check Advanced tools':stats.round?'Ready':'Waiting for teacher';
+ $('simpleTrainStatus').textContent=jobBusy&&lastJob?.action==='train'?'Training in progress':teacherRunning?'Teacher updating':jobBusy?'Server job in progress':frozen?'Final evaluation frozen':lastJob?.action==='train'&&['failed','interrupted'].includes(lastJob.status)?'Training '+lastJob.status:stats.round?'Ready':'Waiting for teacher';
  $('final').disabled=lock||teacherRunning||!latest;$('download').disabled=!latest;
  $('retry').disabled=lock||teacherRunning||(stats.scan_complete&&stats.round);
  $('verifyGate').disabled=lock||teacherRunning||auditActive()||!stats.round;
@@ -368,7 +392,7 @@ async function status(){
   $('job').textContent=frozen?'Final holdout frozen':(r.job.action||'Server')+' · '+r.job.status;
   $('log').textContent=(r.job.error?r.job.error+'\n':'')+(r.job.log||'No log yet.');
   updateMetrics();control();await refreshLearning();
-  if(!$('trainPage').classList.contains('hidden'))await refreshQuality();
+  if(!$('trainPage').classList.contains('hidden')){await refreshQuality();await refreshStudentRuns()}
   const interval=Number($('teacherInterval').value);
   // Do not retry a failed teacher job continuously. The user can retry manually.
   const failedTeacher=r.job.action==='teacher'&&['failed','interrupted'].includes(r.job.status);
@@ -743,6 +767,137 @@ async function startJob(action,body={}){
  }catch(e){error(e)}
  finally{busy=false;control()}
 }
+function modelCell(tr,value){
+ const td=document.createElement('td');td.textContent=value;tr.append(td);return td
+}
+function modelButton(parent,label,action){
+ const b=document.createElement('button');b.textContent=label;b.style.padding='6px 9px';b.onclick=action;parent.append(b);return b
+}
+function fmtBytes(n){
+ if(n==null)return '—';
+ return n<1024?fmtNum(n)+' B':n<1024*1024?(n/1024).toFixed(1)+' KiB':(n/(1024*1024)).toFixed(1)+' MiB'
+}
+function artifactURL(run,name){
+ return '/api/student-runs/'+encodeURIComponent(run)+'/files/'+name.split('/').map(encodeURIComponent).join('/')
+}
+async function getArtifact(run,name){
+ const res=await fetch(artifactURL(run,name),{headers:{Authorization:'Bearer '+token}});
+ if(!res.ok)throw new Error('Unable to read '+name+' (HTTP '+res.status+')');return res
+}
+async function downloadArtifact(run,name){
+ try{
+  const res=await getArtifact(run,name),a=document.createElement('a'),url=URL.createObjectURL(await res.blob());
+  a.href=url;a.download=name.split('/').pop();a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+ }catch(e){error(e)}
+}
+async function copyArtifactText(text,field=null){
+ try{
+  if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text);$('artifactNotice').textContent='Copied.';return}
+ }catch(e){}
+ const temp=field||document.createElement('textarea');
+ if(!field){temp.value=text;temp.style.position='fixed';temp.style.opacity='0';document.body.append(temp)}
+ temp.focus();temp.select();
+ let copied=false;try{copied=document.execCommand('copy')}catch(e){}
+ if(!field)temp.remove();
+ if(copied){$('artifactNotice').textContent='Copied.';return}
+ if(!field){
+  $('artifactPreview').classList.remove('hidden');$('previewName').textContent='Copy text';
+  $('previewText').value=text;$('previewText').focus();$('previewText').select()
+ }
+ $('artifactNotice').textContent='Text selected. Press Ctrl+C (or Cmd+C) to copy.'
+}
+async function previewArtifact(run,name,copy=false){
+ const generation=++artifactGeneration;
+ try{
+  const res=await getArtifact(run,name),text=await res.text();
+  if(generation!==artifactGeneration)return;
+  $('artifactPreview').classList.remove('hidden');$('previewName').textContent=name;$('previewText').value=text;
+  if(copy)await copyArtifactText(text,$('previewText'))
+ }catch(e){error(e)}
+}
+function renderStudentRuns(){
+ const data=studentRunData;if(!data)return;
+ const run=data.selected,job=data.job||{},p=run?.progress||{};
+ const active=data.training&&(!data.active||run?.id===data.active);
+ const show=active||!!p.stage||job.action==='train'&&['failed','interrupted'].includes(job.status);
+ $('liveTraining').classList.toggle('hidden',!show);
+ const stages={snapshot:'Freezing labels',validation:'Preparing validation files',prepare_tight:'Preparing tight targets',prepare_wide:'Preparing wide targets',optuna:'Optuna optimization',export:'Exporting selected models',mining:'Mining development errors',packaging:'Packaging models',complete:'Training complete',failed:'Training failed'};
+ $('trainingStage').textContent=active&&!data.active?'Refreshing teacher / preparing run':stages[p.stage]||(run?.state||'');
+ const total=p.total||40,done=p.completed||0;
+ $('trialProgress').max=total;$('trialProgress').value=done;
+ if(active&&!data.active){$('trialProgress').value=0;$('trialCount').textContent='Preparing'}
+ else if(p.stage==='export')$('trialCount').textContent=(p.exported||0)+' / '+(p.export_total||10)+' exports';
+ else $('trialCount').textContent=done+' / '+total+' trials';
+ const best=run?.best;
+ $('liveBest').textContent=best?'Best completed trial · '+fmtBytes(best.bytes)+' · '+fmtPct(best.recall)+' recall · '+fmtPct(best.stress)+' placement · '+fmtPct(best.four)+' four samples · '+(best.caps?'FP caps passed':'FP caps not met'):'';
+ $('trainingError').textContent=active?'':((run?.id===data.active||!data.active)&&job.action==='train'&&['failed','interrupted'].includes(job.status)?job.error||'Training interrupted':p.error||'');
+ $('trainingLog').textContent=(active||run?.id===data.active||!data.active)&&job.action==='train'?job.log||'Waiting for worker log…':'Live log belongs to the latest server job.';
+ // Rebuild the file browser only when artifacts/selection change, not
+ // every polling tick. Preserve the open preview and text selection.
+ const key=JSON.stringify([data.runs,run?.id,run?.state,run?.models,run?.files,run?.search]);
+ if(key===studentRunRenderKey)return;
+ studentRunRenderKey=key;
+ const select=$('studentRun');select.replaceChildren();
+ const auto=document.createElement('option');auto.value='';auto.textContent='Latest / active run';select.append(auto);
+ for(const v of data.runs){
+  const o=document.createElement('option');o.value=v.id;o.textContent=v.id+' · '+v.state;select.append(o)
+ }
+ select.value=studentRunChoice;
+ $('runFolder').textContent=run?run.path:'No saved training runs.';
+ $('runDownloads').classList.toggle('hidden',!run);
+ $('modelsTable').classList.toggle('hidden',!run?.models.length);
+ $('runFileDetails').classList.toggle('hidden',!run?.files.length);
+ $('copyRunPath').disabled=!run;
+ const names=new Set(run?.files.map(f=>f.name)||[]);
+ $('downloadBundle').disabled=!names.has('models.zip');
+ $('runNote').textContent=run?.models.length?(run.search?'Exported '+run.models.length+' / '+run.search.requested_models+' ranked candidates.':'Earlier single-model run.')+' Recall and FP caps are development validation, not final device accuracy.':run?'No validated exports yet.':'Start training to create the first run.';
+ const rows=$('modelRows');rows.replaceChildren();
+ const files=$('runFiles');files.replaceChildren();
+ if(!run)return;
+ for(const m of run.models){
+  const tr=document.createElement('tr'),path=m.folder?m.folder+'/':'';
+  const rankLabel='#'+m.rank+(m.trial==null?'':' · T'+(m.trial+1));
+  const rankCell=modelCell(tr,rankLabel);rankCell.title=m.name||'';
+  modelCell(tr,fmtBytes(m.bytes));modelCell(tr,fmtPct(m.recall));modelCell(tr,fmtPct(m.stress));
+  modelCell(tr,fmtPct(m.four));modelCell(tr,m.caps?'Pass':'Fail');
+  const td=modelCell(tr,'');const actions=document.createElement('div');actions.className='bar';actions.style.gap='5px';td.append(actions);
+  if(names.has(path+'TAP_EVENT.h'))modelButton(actions,'Copy C',()=>previewArtifact(run.id,path+'TAP_EVENT.h',true));
+  if(names.has(path+'report.json'))modelButton(actions,'Results',()=>previewArtifact(run.id,path+'report.json'));
+  if(names.has(path+'model.joblib'))modelButton(actions,'Model ↓',()=>downloadArtifact(run.id,path+'model.joblib'));
+  rows.append(tr)
+ }
+ for(const f of run.files){
+  const line=document.createElement('div');line.className='bar';line.style.margin='5px 0';
+  const name=document.createElement('span');name.className='small';name.textContent=f.name+' · '+fmtBytes(f.bytes);name.style.flex='1';line.append(name);
+  if(f.name.endsWith('.h')||f.name.endsWith('.json')){
+   // events.json can be very large; use a download instead of rendering
+   // a full dataset manifest inside the browser.
+   if(f.bytes<=2*1024*1024)modelButton(line,'View',()=>previewArtifact(run.id,f.name))
+  }
+  modelButton(line,'Download',()=>downloadArtifact(run.id,f.name));files.append(line)
+ }
+}
+async function refreshStudentRuns(){
+ if(!sessionId||studentRunPending)return;
+ const sid=sessionId,generation=studentRunGeneration;
+ studentRunPending=true;
+ try{
+  const q=studentRunChoice?'?run_id='+encodeURIComponent(studentRunChoice):'';
+  const data=await api('student-runs'+q);
+  if(sid!==sessionId||generation!==studentRunGeneration)return;
+  studentRunData=data;renderStudentRuns()
+ }catch(e){if(sid===sessionId&&generation===studentRunGeneration)$('runNote').textContent='Could not load training runs: '+e.message}
+ finally{if(generation===studentRunGeneration)studentRunPending=false}
+}
+$('studentRun').onchange=()=>{
+ studentRunChoice=$('studentRun').value;studentRunGeneration++;studentRunPending=false;studentRunRenderKey='';
+ artifactGeneration++;$('artifactPreview').classList.add('hidden');$('artifactNotice').textContent='';refreshStudentRuns()
+};
+$('copyRunPath').onclick=()=>{const r=studentRunData?.selected;if(r)copyArtifactText(r.path)};
+$('downloadBundle').onclick=()=>{const r=studentRunData?.selected;if(r)downloadArtifact(r.id,'models.zip')};
+$('copyPreview').onclick=()=>copyArtifactText($('previewText').value,$('previewText'));
+$('closePreview').onclick=()=>{artifactGeneration++;$('artifactPreview').classList.add('hidden')};
+
 async function results(){
  try{const r=await api('results');$('result').textContent=Object.keys(r).length?JSON.stringify(r,null,2):'';
  const m=r.winner?.nominal;const s=r.winner?.placement;
@@ -822,7 +977,8 @@ updateTeacherSchedule();
 $('train').onclick=()=>{
  if($('train').disabled)return;
  if(batchDraft.size){error(new Error('Submit or clear batch selections before training.'));return}
- startJob('train',{confirm:true})
+ studentRunChoice='';studentRunGeneration++;studentRunPending=false;studentRunRenderKey='';
+ startJob('train',{confirm:true}).then(()=>refreshStudentRuns())
 };
 $('final').onclick=()=>{if(confirm('Open final fold 0 exactly once? This permanently freezes review and training in this state.'))startJob('final',{confirm:true})};
 $('download').onclick=async()=>{try{const res=await fetch('/api/header',{headers:{Authorization:'Bearer '+token}});if(!res.ok)throw new Error(await res.text());const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download='TAP_EVENT.h';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(e){error(e)}};
@@ -830,7 +986,7 @@ function tab(train){
  $('reviewPage').classList.toggle('hidden',train);$('trainPage').classList.toggle('hidden',!train);
  $('advancedTools').classList.toggle('hidden',train);
  $('reviewTab').classList.toggle('active',!train);$('trainTab').classList.toggle('active',train);
- if(train){renderQuality();refreshQuality();results()}else render()
+ if(train){renderQuality();refreshQuality();results();refreshStudentRuns()}else render()
 }
 $('reviewTab').onclick=()=>tab(false);$('trainTab').onclick=()=>tab(true);
 $('toggleLog').onclick=()=>{$('log').classList.toggle('hidden');$('toggleLog').textContent=$('log').classList.contains('hidden')?'Show log':'Hide log'};

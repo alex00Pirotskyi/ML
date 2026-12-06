@@ -20,7 +20,7 @@ import uvicorn
 from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY,learning_baseline,learning_history,teacher_quality
 from .jobs import Jobs
 from .active import POLICY as ACTIVE_POLICY
-from . import sessions,gold,verification
+from . import sessions,gold,verification,student_artifacts
 
 WEB=Path(__file__).resolve().parent/"index.html"
 
@@ -407,6 +407,20 @@ def create_app(st,token,autostart=True,*,no_auth=False):
                     mining=v.get("mining"),scope=v.get("reference")))
             except (OSError,ValueError,KeyError):continue
         return {"checkpoints":reports}
+
+    @app.get("/api/student-runs",dependencies=protected)
+    def student_runs(run_id:str|None=None):
+        try:return student_artifacts.runs(st,jobs,run_id)
+        except ValueError as exc:raise HTTPException(404,str(exc)) from exc
+
+    @app.get("/api/student-runs/{run_id}/files/{name:path}",dependencies=protected)
+    def student_file(run_id:str,name:str):
+        try:
+            f=student_artifacts.artifact_path(st,run_id,name)
+            if name=="optuna_study.sqlite3" and student_artifacts.read_json(f.parent/"training_status.json",{}).get("stage")!="complete":
+                raise ValueError("Study is not complete")
+        except ValueError as exc:raise HTTPException(404,str(exc)) from exc
+        return FileResponse(f,filename=f.name)
 
     @app.get("/api/header",dependencies=protected)
     def header():

@@ -602,3 +602,44 @@ def test_student_training_smoke_writes_progress_and_final_report(tmp_path,monkey
     assert report["size_bytes"]<=S.BUDGET
     assert (out/"TAP_EVENT.h").exists()
     assert not st.get("final_used")
+
+
+def test_student_artifact_browser_and_path_safety(tmp_path):
+    import json
+    from event_workstation.engine import atomic_json
+    st=State(tmp_path)
+    run="20261206-123456-123"
+    out=st.path/"students"/run;out.mkdir(parents=True)
+    rank=out/"rank_01";rank.mkdir()
+    (rank/"TAP_EVENT.h").write_text("/* example header */")
+    (rank/"model.joblib").write_bytes(b"model")
+    row={"rank":1,"trial":4,"folder":"rank_01","model":"regression-tight",
+         "size_bytes":9200,"passes_caps":True,"nominal":{"recall":.93,"four_fraction":.9},
+         "placement":{"recall":.88}}
+    atomic_json(rank/"report.json",row)
+    atomic_json(out/"report.json",{"id":run,"winner":row,"selected_models":[row],"search":{"requested_models":10}})
+    atomic_json(out/"progress.json",[dict(row,rank_key=[True,0,.88])])
+    atomic_json(out/"training_status.json",{"stage":"complete","completed":40,"total":40})
+    (out/"models.zip").write_bytes(b"zip")
+    (out/"_work").mkdir();(out/"_work"/"hidden.npy").write_bytes(b"hidden")
+    outside=tmp_path/"secret.txt";outside.write_text("secret")
+    (out/"events.json").symlink_to(outside)
+    st.set("active_student",run);st.set("latest_student",run)
+    with TestClient(create_app(st,"x"*32,False)) as c:
+        auth={"Authorization":"Bearer "+"x"*32}
+        assert c.get("/api/student-runs").status_code==401
+        data=c.get("/api/student-runs",headers=auth).json()
+        assert data["selected"]["id"]==run
+        assert data["selected"]["models"][0]["recall"]==.93
+        assert data["selected"]["best"]["trial"]==4
+        names={f["name"] for f in data["selected"]["files"]}
+        assert "rank_01/TAP_EVENT.h" in names and "models.zip" in names
+        assert "events.json" not in names and "_work/hidden.npy" not in names
+        url=f"/api/student-runs/{run}/files/"
+        assert c.get(url+"rank_01/TAP_EVENT.h",headers=auth).text=="/* example header */"
+        assert c.get(url+"rank_01/model.joblib",headers=auth).content==b"model"
+        assert c.get(url+"models.zip",headers=auth).content==b"zip"
+        assert c.get(url+"events.json",headers=auth).status_code==404
+        assert c.get(url+"_work/hidden.npy",headers=auth).status_code==404
+        assert c.get(url+"rank_01/%2e%2e/%2e%2e/secret.txt",headers=auth).status_code==404
+        assert c.get("/api/student-runs?run_id=missing",headers=auth).status_code==404
