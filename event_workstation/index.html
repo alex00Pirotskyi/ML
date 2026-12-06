@@ -20,6 +20,16 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <div class="top"><div class="tabs"><button id="reviewTab" class="active">Review events</button><button id="trainTab">Training & results</button></div><span id="job" class="status"></span></div>
 <div class="error" id="error"></div>
 
+<details class="card" id="reference64Panel" open>
+ <summary><strong>64 KiB reference model · live validation</strong> <span id="ref64Status" class="small">Waiting for first fit</span></summary>
+ <div class="bar" style="margin:10px 0"><span class="small" id="ref64Revision">Fixed model recipe · 3 development file folds · threshold 0.85</span><button id="ref64Refresh" class="right">Refresh now</button></div>
+ <div class="metrics quality-grid" id="ref64Metrics"></div>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:12px 0">
+ <div><strong>Human-reviewed events · firmware replay</strong><div id="ref64Human"></div></div>
+ <div><strong>Binary row labels · score ≥ 0.85</strong><div id="ref64Rows"></div></div>
+ </div>
+ <p id="ref64Noise" class="small"></p><p id="ref64Note" class="small">Out-of-fold monitoring; no final holdout access. Human events are not an unbiased sample; row labels are provisional.</p>
+</details>
 <section id="reviewPage" class="card">
 <div id="goldHeader" class="gold-header">
  <div class="bar"><h2 id="goldTitle">Preparing your review block</h2><span id="goldBlockText" class="right small"></span></div>
@@ -54,7 +64,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
  <div class="gold-table"><table><thead><tr><th>Time</th><th>Current label</th><th>TAP score</th><th>Inspect</th><th>Explicit answer</th></tr></thead><tbody id="sequenceRows"></tbody></table></div>
  </details>
 </div>
-<p class="small">Gold review asks only about scores from 25% to 85% (or unscored points). Below 25% = automatic NOT TAP, above 85% = automatic TAP. Click any automatic marker to correct it. Each answer is saved. Next recording unlocks when all mandatory questions are answered. TAP / SWIPE only; trusted negatives remain locked to zero. UNSURE stays unknown. Blind audits remain separate.</p>
+<p class="small">Gold review asks about new impacts, ambiguous scores and evidence conflicts. Automatic suggestions are limited to supported contacts and obvious releases. Click any automatic marker to correct it. Each answer is saved. Next recording unlocks when all mandatory questions are answered. TAP / SWIPE only; trusted negatives remain locked to zero. UNSURE stays unknown. Blind audits remain separate.</p>
 </section>
 <section id="trainPage" class="hidden">
 <div class="card teacher-quality">
@@ -268,7 +278,7 @@ function updateTeacherSchedule(){
  const interval=Number($('teacherInterval').value);
  const pending=Math.max(0,(stats.fit_revision||0)-(stats.teacher_fit_revision??-1));
  $('teacherSchedule').textContent=interval?'Automatic refresh every '+interval+' training changes':'Automatic refresh disabled';
- $('teacherCountdown').textContent=teacherRunning?'Teacher updating · keep reviewing':jobBusy?'Server job running':interval?Math.min(pending,interval)+' / '+interval+' training changes · '+Math.max(0,interval-pending)+' until refresh':pending+' training changes since last fit';
+ $('teacherCountdown').textContent=teacherRunning?(lastJob?.action==='reference64'?'64 KiB reference updating · keep reviewing':'Teacher updating · keep reviewing'):jobBusy?'Server job running':interval?Math.min(pending,interval)+' / '+interval+' training changes · '+Math.max(0,interval-pending)+' until refresh':pending+' training changes since last fit';
 }
 const fmtPct=v=>v==null?'—':(100*v).toFixed(1)+'%';
 const fmtNum=v=>v==null?'—':Number(v).toLocaleString();
@@ -338,6 +348,32 @@ async function refreshLearning(){
  try{learningData=await api('learning');learningKey=key;renderLearning()}
  catch(e){$('learningSummary').textContent='Learning metrics unavailable; retrying'}
 }
+function renderReference64(r){
+ const p=r?.progress,q=r?.latest,m=$('ref64Metrics');
+ $('ref64Refresh').disabled=!!jobBusy||!!teacherRunning||!!frozen||!stats.round||auditActive();
+ const stage=p?.stage;
+ $('ref64Status').textContent=stage==='preparing'?' · preparing '+(p.files||0)+' / '+(p.total_files||'…')+' files':
+  stage==='fitting'||stage==='evaluating'?' · '+stage+' fold '+p.fold+' of 3':
+  stage==='failed'?' · failed: '+p.error:stage==='complete'?' · updated':' · waiting';
+ if(!q){m.replaceChildren();$('ref64Human').textContent='No results yet';$('ref64Rows').textContent='No results yet';$('ref64Noise').textContent='';return}
+ $('ref64Revision').textContent='Teacher round '+q.round+' · review revision '+q.review_revision+' · '+(q.max_bytes/1024).toFixed(1)+' / 64 KiB · '+q.files+' files'+(q.round!==stats.round||q.review_revision!==stats.review_revision?' · newer reviews pending':'');
+ m.replaceChildren(metricLine('Reviewed event F1',fmtPct(q.reviewed.f1),fmtNum(q.reviewed.n)+' human decisions'),
+  metricLine('TAP recall',fmtPct(q.reviewed.recall),'Firmware replay'),
+  metricLine('Soft TAP recall',fmtPct(q.reviewed_by_kind?.soft?.recall),'Reviewed soft events'),
+  metricLine('Row F1',fmtPct(q.rows.f1),fmtNum(q.rows.n)+' labelled rows'));
+ function matrix(id,c){
+  const table=document.createElement('table');table.style.cssText='width:100%;text-align:center;margin-top:8px';
+  const rows=[['Actual / predicted','TAP','NOT TAP'],['TAP',c.tp,c.fn],['NOT TAP',c.fp,c.tn]];
+  rows.forEach((row,i)=>{const tr=document.createElement('tr');row.forEach((v,j)=>{const cell=document.createElement(!i||!j?'th':'td');
+   cell.textContent=typeof v==='number'?fmtNum(v):v;cell.style.padding='8px';
+   if(i&&j){cell.style.color=i===j?'#69cdb8':'#f08d89';cell.style.background=i===j?'#20352f':'#392829'}
+   tr.append(cell)});table.append(tr)});$(id).replaceChildren(table)
+ }
+ matrix('ref64Human',q.reviewed);matrix('ref64Rows',q.rows);
+ const noise=Object.entries(q.negative||{}).map(([k,v])=>k+': '+(v.fp_min==null?'—':v.fp_min.toFixed(2))+' false clicks/min ('+v.clicks+')');
+ $('ref64Noise').textContent=noise.join(' · ');
+ $('ref64Note').textContent='3-fold out-of-fold · human corrections + deterministic baseline, no teacher pseudo-label leakage · row targets are heuristic; only human-reviewed candidate events contribute to event matrix. Final fold untouched. Fit '+q.duration_s.toFixed(1)+' s.';
+}
 function renderQuality(){
  const q=qualityData,m=$('qualityMetrics');
  m.replaceChildren();
@@ -385,7 +421,7 @@ async function status(){
  if(!token||!sessionId||polling||busy)return;polling=true;control();
  try{
   const old=jobBusy,wasTeacher=teacherRunning,r=await api('status?session_id='+encodeURIComponent(sessionId));stats=r.stats;latest=r.latest;lastJob=r.job;
-  teacherRunning=r.job.status==='running'&&r.concurrent_review;jobBusy=r.job.status==='running'&&!teacherRunning;frozen=r.frozen;updateSessionInfo(r.session);
+  teacherRunning=r.job.status==='running'&&r.concurrent_review;jobBusy=r.job.status==='running'&&!teacherRunning;frozen=r.frozen;updateSessionInfo(r.session);renderReference64(r.reference64);
   auditRun=r.verification||null;
   if(auditOwner()&&!frozenMode()){$('mode').value='frozen_audit';event=null;resumePending=null;render()}
   renderFrozen();
@@ -995,6 +1031,7 @@ $('teacher').onclick=()=>startJob('teacher');$('verifyGate').onclick=()=>startJo
 try{const saved=localStorage.getItem('eventTeacherInterval');if(['0','10','25','50','100'].includes(saved))$('teacherInterval').value=saved}catch(e){}
 $('teacherInterval').onchange=()=>{try{localStorage.setItem('eventTeacherInterval',$('teacherInterval').value)}catch(e){}updateTeacherSchedule();saveCheckpoint();status()};
 updateTeacherSchedule();
+$('ref64Refresh').onclick=()=>startJob('reference64');
 $('train').onclick=()=>{
  if($('train').disabled)return;
  if(batchDraft.size){error(new Error('Submit or clear batch selections before training.'));return}

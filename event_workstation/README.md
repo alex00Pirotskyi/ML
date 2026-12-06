@@ -421,3 +421,20 @@ its actual F1 objective and C export, preserve weak positive blocks and
 human overrides, and compare in-memory Lean-lite frame counts with the
 existing generator. The original LightGBM/XGBoost studies are copied to
 readable SQLite files in each completed browser run.
+
+
+### Live 64 KiB reference monitor
+The shared review/training dashboard automatically fits one fixed LightGBM recipe
+per development recording fold after a teacher round, using the 95 historical
+firmware inputs, the binary adapter labels, human corrections and locked negatives.
+Teacher pseudo-labels and audit answers are excluded from fitting to prevent
+indirect held-out fold leakage. The reference uses the original row mix and
+weights; its exact estimated compact static payload must fit 64 KiB. It is not
+an Optuna search or an exported/validated C header. The dashboard shows row-level
+confusion at 0.85 and separate reviewed-event confusion from firmware replay,
+plus soft recall and negative-folder false clicks/min. Human candidate reviews
+are selected, not unbiased physical ground truth. Neither fold 4 nor final fold
+0 is read. Data and label caches live in state/reference64/cache; the initial
+fit may take longer and require additional disk space. New rounds preserve the
+last complete matrix during fitting, with revision, progress and stale status.
+Review remains available during the reference job. A manual refresh is available.

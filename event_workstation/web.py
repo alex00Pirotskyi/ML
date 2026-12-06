@@ -98,6 +98,11 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             # Don't endlessly retry a failing upgrade on browser polling.
             if jobs.status().get("status")=="failed":return
             jobs.start("teacher" if st.get("scan_complete") and st.get("round") else "initialize")
+        elif st.get("scan_complete") and st.get("round"):
+            # Lightweight import is delayed until the database is initialized.
+            from .reference64 import needs_refresh
+            if needs_refresh(st) and not (jobs.status().get("action")=="reference64" and jobs.status().get("status") in ("failed","interrupted")):
+                jobs.start("reference64")
 
     @asynccontextmanager
     async def lifespan(app):
@@ -119,7 +124,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     def concurrent_review():
         return (st.get("scan_complete") and st.get("round") and st.get("truth_policy")==TRUTH_POLICY
                 and st.get("active_policy")==ACTIVE_POLICY and st.get("impact_policy")==IMPACT_POLICY and not st.get("final_used")
-                and jobs.status().get("action") in ("teacher","verify"))
+                and jobs.status().get("action") in ("teacher","verify","reference64"))
 
     def writable(allow_teacher=False):
         if verification.is_active(st):raise HTTPException(409,"Finish or abort the frozen verification first")
@@ -169,7 +174,8 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             rows=sessions.summaries(st,session_id)
             if not rows:raise HTTPException(404,"Session not found")
             own=rows[0]
-        return dict(job=jobs.status(),stats=stats(st),latest=st.get("latest_student"),
+        from .reference64 import status as reference_status
+        return dict(job=jobs.status(),stats=stats(st),latest=st.get("latest_student"),reference64=reference_status(st),
                     frozen=bool(st.get("final_used")),session=own,concurrent_review=bool(concurrent_review()),
                     verification=verification.summary(st))
 
@@ -368,6 +374,13 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             writable()
             if not st.get("scan_complete"):raise HTTPException(409,"Initialize first")
             return start("teacher")
+
+    @app.post("/api/reference64",dependencies=protected)
+    def refresh_reference64():
+        with mutex:
+            writable()
+            if not st.get("scan_complete") or not st.get("round"):raise HTTPException(409,"Initialize first")
+            return start("reference64")
 
     @app.post("/api/verify",dependencies=protected)
     def verify():

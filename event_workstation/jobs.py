@@ -65,6 +65,9 @@ def worker(st,action,settings):
                 if st.get("final_used"):raise RuntimeError("Final fold already opened")
                 expand_impacts(st)
                 teacher(st)
+            elif action=="reference64":
+                from .reference64 import refresh
+                refresh(st)
             elif action=="verify":
                 if st.get("final_used"):raise RuntimeError("Final fold already opened")
                 refresh_acceptance(st)
@@ -91,7 +94,7 @@ def worker(st,action,settings):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--state",type=Path,required=True)
-    p.add_argument("action",choices=["initialize","teacher","verify","train","final"])
+    p.add_argument("action",choices=["initialize","teacher","verify","train","final","reference64"])
     p.add_argument("--settings",default="{}")
     a=p.parse_args()
     worker(State(a.state),a.action,json.loads(a.settings))
