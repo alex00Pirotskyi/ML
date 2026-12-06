@@ -469,3 +469,17 @@ training (an experimental choice, not yet a demonstrated optimum). The raw
 binary label assembly protects manually selected contact windows when an old
 positive tail adjoins them. Adjacent distinct TAP windows require a separating
 non-TAP row.
+
+### Bounded activation-zone active learning
+A recording now requires at most ten selected priority questions by default
+(four activation disagreements, four potential missed impacts, two representative
+spot checks; empty categories are filled from other candidates). Questions are
+ranked using probability excess, provisional label disagreements, contact evidence
+and within-recording diversity. This is an acquisition heuristic, not an automatic
+labeling rule. Optional regions remain selectable via the overview or Show all
+zones; closing the priority batch does not create answers for them. Existing
+unfinished all-zone plans are upgraded in place, counting saved decisions toward
+the budget and preserving all candidates. Explicitly added manual regions are
+also priority questions. Finished recordings are not sampled again within the
+same reference snapshot. The next fit and current human interval labels are
+unchanged.

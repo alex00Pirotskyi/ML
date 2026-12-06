@@ -56,3 +56,34 @@ def test_zone_mask_and_preserve_explicit_contact():
     Z.protect_positive_windows(y,explicit)
     assert np.all(y[8:17]==1) and y[7]==y[17]==-1
     assert np.array_equal(mask,Z.training_mask(len(y),z))
+
+
+def test_focus_budget_and_legacy_plan_migration(tmp_path):
+    import json
+    from event_workstation import sessions
+    tasks=[dict(id=f"{i*20}:{i*20+8}",lo=i*20,hi=i*20+8,source="model activation" if i%2 else "missed impact",auc=float(i%17),priority=float(i%17),max_score=.95 if i%2 else .1,suggested=[[i*20,i*20+5]]) for i in range(300)]
+    chosen=Z.select_focus(tasks,salt="fixed")
+    assert len(chosen)==len(set(chosen))==10
+    assert chosen==Z.select_focus(tasks,salt="fixed")
+    selected=[v for v in tasks if v["id"] in chosen]
+    assert sum(v["source"]=="model activation" for v in selected)>=4
+    assert sum(v["source"]=="missed impact" for v in selected)>=4
+    st=E.State(tmp_path);sid=sessions.create(st,"large plan",{})
+    sha="a"*64;ident="c"*32
+    with st.connect() as c:
+        c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(sha,"file.csv",1,"TAP","soft","checked",30000,""))
+        c.execute("INSERT INTO zone_file VALUES(?,?,?,?,?,?,NULL)",(ident,sid,sha,"round-1-rev-0-1",json.dumps(tasks),0))
+        # Simulate answers saved before upgrading the old all-required plan.
+        for v in tasks[:3]:
+            c.execute("INSERT INTO zone_review(plan_id,sha,task,lo,hi,decision,positive,request,created) VALUES(?,?,?,?,?,?,?,?,?)",(ident,sha,v["id"],v["lo"],v["hi"],0,"[]",v["id"],0))
+    plan=Z.current(st,sid)["plan"]
+    assert plan["focus_total"]==10 and plan["remaining"]==7 and plan["optional_remaining"]==290
+    assert len(plan["tasks"])==300 and plan["completed"]==3
+    focus_ids={v["id"] for v in plan["tasks"] if v["focus"]}
+    assert focus_ids=={v["id"] for v in Z.current(E.State(tmp_path),sid)["plan"]["tasks"] if v["focus"]}
+    for v in plan["tasks"]:
+        if v["focus"] and not v["answer"]:
+            Z.answer(st,sid,ident,v["id"],0,[],"new-"+v["id"])
+    assert Z.finish(st,sid,ident)["finished"]
+    with st.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM zone_review WHERE plan_id=?",(ident,)).fetchone()[0]==10

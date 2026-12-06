@@ -32,15 +32,15 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 </details>
 <section id="zonePage" class="card">
  <div class="bar"><h2 style="margin:0">Activation-zone review</h2><span id="zoneProgress" class="small right"></span></div>
- <p class="small">Blue probability curve: frozen 64 KiB out-of-fold predictions. Review every activation above 0.50 (short runs include neighboring context) and independent missed-impact candidates. The whole selected zone is corrected; for TAP(s), select only the real contact window(s). Remainder becomes NOT TAP. Existing decisions outside the zone are unchanged.</p>
+ <p class="small">Review up to 10 high-value zones per recording by default: likely false activations, missed impacts and representative spot checks. All other zones remain visible and editable; skipping them never changes their labels. The blue curve is frozen 64 KiB out-of-fold predictions.</p>
  <div id="zoneFile" class="filename"></div><div id="zoneState" class="small"></div>
  <div class="recording-wrap" style="height:125px"><canvas id="zoneOverview" style="width:100%;height:100%;touch-action:none"></canvas></div>
- <div class="bar"><button id="zonePrev">Previous zone</button><button id="zoneNext">Next unresolved</button><button id="zoneManual">Add missed area</button><button id="zoneUndo">Undo last</button><span class="small" id="zoneWindowText"></span></div>
+ <div class="bar"><button id="zonePrev">Previous zone</button><button id="zoneNext">Next priority zone</button><button id="zoneAll">Show all zones</button><button id="zoneManual">Add missed area</button><button id="zoneUndo">Undo last</button><span class="small" id="zoneWindowText"></span></div>
  <div style="height:365px;border:1px solid var(--line);border-radius:8px;margin:8px 0"><canvas id="zoneCanvas" style="width:100%;height:100%;touch-action:none"></canvas></div>
  <div class="bar"><button id="zoneSuggested">Suggested window</button><button id="zoneClear">Clear windows</button><button id="zoneAddWindow">Add another TAP window</button><span id="zoneSelection" class="small"></span></div>
  <div class="actions"><button id="zoneTap" class="primary">1 · TAP(s)</button><button id="zoneNot">2 · NOT TAP entire zone</button><button id="zoneUnsure">3 · UNSURE</button><button id="zoneFinish">Next recording ↵</button></div>
  <p class="small" id="zoneHint">Drag across the detail plot to select a TAP window (1–9 samples). Add another window for a double tap. Click the overview to inspect any location; Add missed area lets you drag a new zone. Saved labels automatically train the 64 KiB model after 10 zone answers.</p>
- <div id="zoneList" style="display:flex;flex-wrap:wrap;gap:6px;max-height:125px;overflow:auto;margin-top:8px"></div>
+ <div id="zoneList" style="display:flex;flex-wrap:wrap;gap:6px;max-height:125px;overflow:auto;margin-top:8px"></div><div id="zoneOptional" class="small" style="margin-top:8px"></div>
 </section>
 <section id="reviewPage" class="card hidden">
 <div id="goldHeader" class="gold-header">
@@ -129,7 +129,7 @@ let token='',event=null,revealed=false,evidenceVisible=true,seen=false,shift=nul
 let checkpointWrites=Promise.resolve(),checkpointSeq=0,teacherRunning=false;
 let learningKey='',learningData=null,sessionId='',sessionInfo=null,sessionOpening=false;
 let qualityKey='',qualityData=null,qualityPending=false,lastJob=null;
-let zonePlan=null,zoneWave=null,zoneIndex=0,zoneWindows=[],zoneAdding=false,zoneManualMode=false,zoneCenter=null,zoneLoading=false,zoneDrag=null,zonePage=true;
+let zonePlan=null,zoneWave=null,zoneIndex=0,zoneWindows=[],zoneAdding=false,zoneManualMode=false,zoneCenter=null,zoneLoading=false,zoneDrag=null,zonePage=true,zoneAllMode=false;
 const zoneVisible=()=>!$('zonePage').classList.contains('hidden');
 let studentRunChoice='',studentRunData=null,studentRunPending=false,studentRunGeneration=0,studentRunRenderKey='';
 let artifactGeneration=0;
@@ -221,7 +221,7 @@ async function openSession(id,name){
   artifactGeneration++;$('artifactPreview').classList.add('hidden');$('artifactNotice').textContent='';
   restoreSession(r.checkpoint);updateSessionInfo(r.session);
   $('newSessionName').value='';$('sessionPicker').classList.add('hidden');$('app').classList.remove('hidden');
-  zonePlan=null;zoneWave=null;zoneWindows=[];zoneCenter=null;
+  zonePlan=null;zoneWave=null;zoneWindows=[];zoneCenter=null;zoneAllMode=false;
   $('connection').textContent='Connected · '+r.session.name;tab('zone');control();await status();await results()
  }catch(e){sessionId='';sessionInfo=null;$('app').classList.add('hidden');$('sessionPicker').classList.remove('hidden');$('sessionError').textContent=e.message}
  finally{pickerBusy(false)}
@@ -1100,10 +1100,14 @@ const activeZone=()=>zonePlan?.tasks[zoneIndex]||null;
 const zoneLocked=()=>!sessionId||zoneLoading||busy||jobBusy||frozen||auditActive();
 function zoneControls(){
  const z=activeZone(),lock=zoneLocked();
- for(const id of ['zonePrev','zoneNext','zoneManual','zoneUndo','zoneSuggested','zoneClear','zoneAddWindow'])$(id).disabled=lock||!zonePlan||!zoneWave;
+ for(const id of ['zonePrev','zoneNext','zoneManual','zoneUndo','zoneSuggested','zoneClear','zoneAddWindow','zoneAll'])$(id).disabled=lock||!zonePlan||!zoneWave;
+ $('zoneAll').textContent=zoneAllMode?'Show priority zones only':'Show all zones';
+ $('zoneNext').textContent=zoneAllMode?'Next unresolved':'Next priority zone';
+ $('zoneNext').disabled=$('zoneNext').disabled||!(zoneAllMode?zonePlan?.total_remaining:zonePlan?.remaining);
  for(const id of ['zoneTap','zoneNot','zoneUnsure'])$(id).disabled=lock||!z||!!z.answer||zoneManualMode;
  $('zoneTap').disabled=$('zoneTap').disabled||!zoneWindows.length;
  $('zoneFinish').disabled=lock||!zonePlan||zonePlan.remaining!==0;
+ $('zoneFinish').textContent=zonePlan?.remaining===0?'Next recording ↵':'Next recording ('+(zonePlan?.remaining||0)+' priority left)';
  $('zoneManual').textContent=zoneManualMode?'Cancel manual area':'Add missed area';
  $('zoneAddWindow').textContent=zoneAdding?'Drag another window…':'Add another TAP window';
 }
@@ -1116,7 +1120,7 @@ function selectZone(i){
 }
 function nextUnresolved(){
  if(!zonePlan)return;
- const i=zonePlan.tasks.findIndex(v=>!v.answer);
+ const i=zonePlan.tasks.findIndex(v=>!v.answer&&(zoneAllMode||v.focus));
  if(i>=0)selectZone(i);else renderZone()
 }
 async function loadZone(){
@@ -1125,10 +1129,11 @@ async function loadZone(){
  try{
   const r=await api('zones/'+sid+'/current',{});
   if(sid!==sessionId)return;
-  zonePlan=r.plan;zoneWave=null;
+  zonePlan=r.plan;zoneWave=null;zoneAllMode=false;
   if(!zonePlan){$('zoneState').textContent=r.reason||'No recording';renderZone();return}
   zoneWave=await api(zonePath()+'/waveform');
-  nextUnresolved();if(!activeZone())selectZone(0)
+  if(zonePlan.remaining)nextUnresolved();
+  else selectZone(Math.max(0,zonePlan.tasks.findIndex(v=>v.focus)))
  }catch(e){$('zoneState').textContent=e.message;zonePlan=null;zoneWave=null}
  finally{zoneLoading=false;zoneControls()}
 }
@@ -1165,7 +1170,7 @@ function drawZone(overview=false){
  if(!q)return;
  const {w,h,lo,hi,x,x0,x1,t}=q,z=activeZone(),wave=zoneWave;
  const shade=(a,b,color)=>{if(b<lo||a>hi)return;c.fillStyle=color;const l=x(Math.max(a,lo)),rr=x(Math.min(b,hi));c.fillRect(l,0,Math.max(2,rr-l),h)};
- if(overview){for(const a of zonePlan.tasks)shade(a.lo,a.hi,a.answer?(a.answer.decision===1?'#204137':a.answer.decision===0?'#482d2d':'#34343a'):'#51452a')}
+ if(overview){for(const a of zonePlan.tasks)shade(a.lo,a.hi,a.answer?(a.answer.decision===1?'#204137':a.answer.decision===0?'#482d2d':'#34343a'):a.focus?'#51452a':'#30343a')}
  else{
   if(z)shade(z.lo,z.hi,'#574522');
   for(const [a,b] of zoneWindows)shade(a,b,'#235b46');
@@ -1200,12 +1205,13 @@ function drawZone(overview=false){
 function renderZone(){
  const z=activeZone();
  $('zoneFile').textContent=zonePlan?zonePlan.filename+' · '+zonePlan.kind:'';
- $('zoneProgress').textContent=zonePlan?zonePlan.completed+' / '+zonePlan.tasks.length+' zones reviewed':'';
- if(zonePlan)$('zoneState').textContent=z?z.source+' · max '+fmtPct(z.max_score)+' · area '+z.auc.toFixed(1)+' · '+(z.hi-z.lo+1)+' samples · '+(z.answer?'saved':'unreviewed'):'No remaining zones';
+ $('zoneProgress').textContent=zonePlan?zonePlan.focus_completed+' / '+zonePlan.focus_total+' priority zones reviewed':'';
+ if(zonePlan)$('zoneState').textContent=z?(z.focus?'Priority':'Optional')+' · '+z.source+' · max '+fmtPct(z.max_score)+' · area '+z.auc.toFixed(1)+' · '+(z.hi-z.lo+1)+' samples · '+(z.answer?'saved':'unreviewed'):'No remaining zones';
+ $('zoneOptional').textContent=zonePlan?(zonePlan.remaining===0?'Priority review complete — press Enter for next recording. ':'')+zonePlan.optional_remaining+' optional zones left · '+zonePlan.completed+' total saved · '+zonePlan.tasks.length+' total candidates. Optional zones are not confirmed automatically.':'';
  $('zoneWindowText').textContent=z?'Zone '+(zoneIndex+1)+' / '+zonePlan.tasks.length:'';
  $('zoneSelection').textContent=zoneWindows.length?zoneWindows.map(v=>(v[1]-v[0]+1)+' samples').join(' + '):'No TAP windows selected';
  const list=$('zoneList');list.replaceChildren();
- if(zonePlan)zonePlan.tasks.forEach((v,i)=>{const button=document.createElement('button');button.textContent=(i+1)+(v.answer?' ✓':v.source==='model activation'?' ↑':' ·');button.title=v.source;button.style.borderColor=i===zoneIndex?'#f3d586':v.answer?'#69cdb8':'';button.onclick=()=>selectZone(i);list.append(button)});
+ if(zonePlan)zonePlan.tasks.forEach((v,i)=>{if(!zoneAllMode&&!v.focus&&i!==zoneIndex)return;const button=document.createElement('button');button.textContent=(v.focus?'★ ':'')+(i+1)+(v.answer?' ✓':v.source==='model activation'?' ↑':' ·');button.title=(v.focus?'Priority · ':'Optional · ')+v.source;button.style.borderColor=i===zoneIndex?'#f3d586':v.answer?'#69cdb8':'';button.onclick=()=>selectZone(i);list.append(button)});
  drawZone(true);drawZone(false);zoneControls()
 }
 async function zoneAction(path,body,advance=false){
@@ -1224,7 +1230,8 @@ function saveZone(label){
 }
 $('zoneTap').onclick=()=>saveZone(1);$('zoneNot').onclick=()=>saveZone(0);$('zoneUnsure').onclick=()=>saveZone(-1);
 $('zoneUndo').onclick=()=>zoneAction('undo',{});
-$('zonePrev').onclick=()=>selectZone(zoneIndex-1);$('zoneNext').onclick=nextUnresolved;
+$('zonePrev').onclick=()=>{if(!zonePlan)return;for(let i=zoneIndex-1;i>=0;i--){if(zoneAllMode||zonePlan.tasks[i].focus){selectZone(i);return}}};$('zoneNext').onclick=nextUnresolved;
+$('zoneAll').onclick=()=>{zoneAllMode=!zoneAllMode;renderZone()};
 $('zoneSuggested').onclick=()=>{if(activeZone()){zoneWindows=activeZone().suggested.map(v=>[...v]);zoneAdding=false;renderZone()}};
 $('zoneClear').onclick=()=>{zoneWindows=[];zoneAdding=false;renderZone()};
 $('zoneAddWindow').onclick=()=>{zoneAdding=true;zoneControls()};

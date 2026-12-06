@@ -17,6 +17,8 @@ from . import engine as E
 THRESHOLD=.5
 MAX_TAP_ROWS=9
 AUTO_INTERVAL=10
+FOCUS_BUDGET=10
+FOCUS_POLICY="balanced-active-v1"
 
 def runs(mask):
     edges=np.diff(np.r_[0,np.asarray(mask,dtype=np.int8),0])
@@ -93,6 +95,10 @@ def task(lo,hi,source,t,p,y,acc):
     return dict(id=f"{lo}:{hi}",lo=lo,hi=hi,source=source,
                 auc=area,max_score=float(np.max(p[lo:hi+1])),
                 priority=area+2*wrong+(12 if source=="missed impact" else 0),
+                high_disagreement=int(wrong),
+                baseline_positive=int(np.sum(y[lo:hi+1]==1)),
+                missed_positive=int(np.sum((y[lo:hi+1]==1)&(p[lo:hi+1]<=THRESHOLD))),
+                uncertain=int(np.sum((p[lo:hi+1]>.35)&(p[lo:hi+1]<.75))),
                 suggested=[[a,b]])
 
 def make_tasks(t,p,y,acc,candidates,answered):
@@ -129,7 +135,10 @@ def make_tasks(t,p,y,acc,candidates,answered):
         lo=max(0,k-3);hi=min(n-1,k+5)
         while lo<k and occupied[lo:k].any():lo+=1
         while hi>k and occupied[k+1:hi+1].any():hi-=1
-        out.append(task(lo,hi,"missed impact",t,p,y,acc))
+        v=task(lo,hi,"missed impact",t,p,y,acc)
+        v["contact_evidence"]=int(c["human"]==1)*3+int(c["seed"]==1)*2+int(c.get("role") in ("weak","second","recovered","missing_contact","contact"))
+        v["impact_strength"]=float(acc[k])
+        out.append(v)
         occupied[lo:hi+1]=True
     return sorted(out,key=lambda z:(-z["priority"],z["lo"]))
 
@@ -155,14 +164,67 @@ def _active(c,sid):
         raise ValueError("Unknown session")
     return c.execute("SELECT * FROM zone_file WHERE session_id=? AND finished IS NULL",(sid,)).fetchone()
 
+def select_focus(tasks,answered=(),salt="",budget=FOCUS_BUDGET):
+    """Select a bounded, diverse acquisition batch, never change labels.
+
+    Four likely false activations, four independent missed-impact hypotheses,
+    two deterministic representative spot checks. Fill empty buckets from the
+    rest. Prior completed answers count toward the budget on migration.
+    """
+    if not tasks:return []
+    answered=set(answered)
+    picked=[v for v in tasks if v["id"] in answered]
+    if len(picked)>=budget:return [v["id"] for v in picked]
+    used={v["id"] for v in picked}
+    span=max(1,max(v["hi"] for v in tasks)-min(v["lo"] for v in tasks))
+    center=lambda v:(v["lo"]+v["hi"])/2
+    def diversity(v):
+        return min((abs(center(v)-center(w))/span for w in picked),default=1.)
+    def choose(pool,score,n):
+        pool=[v for v in pool if v["id"] not in used]
+        # Normalize within each bucket; nearby repetitive peaks are less
+        # useful than similarly ranked examples elsewhere in the recording.
+        while pool and n>0 and len(picked)<budget:
+            max_score=max(1.,max(float(score(v)) for v in pool))
+            v=max(pool,key=lambda v:(.8*float(score(v))/max_score+.2*min(1.,diversity(v)*4),-v["lo"]))
+            picked.append(v);used.add(v["id"]);pool.remove(v);n-=1
+    activation=[v for v in tasks if v["source"]=="model activation"]
+    missed=[v for v in tasks if v["source"]!="model activation"]
+    false_score=lambda v:4*v.get("high_disagreement",0)+float(v.get("auc",0))+.1*float(v.get("priority",0))
+    miss_score=lambda v:6*v.get("contact_evidence",0)+4*v.get("missed_positive",0)+2*v.get("impact_strength",0)+float(v.get("max_score",0))
+    # Existing answers also consume their corresponding bucket allocation.
+    n_missed=sum(v["source"]!="model activation" for v in picked)
+    n_activation=len(picked)-n_missed
+    choose(activation,false_score,max(0,4-n_activation))
+    choose(missed,miss_score,max(0,4-n_missed))
+    # Spot checks deliberately include high confidence agreements and low
+    # confidence impacts. They are assisted checks, not independent audits.
+    spot=lambda v:int(E.digest((salt+":"+v["id"]).encode())[:8],16)/0xffffffff
+    choose(tasks,spot,2)
+    choose(tasks,lambda v:float(v.get("priority",0)),budget-len(picked))
+    return [v["id"] for v in picked]
+
 def _view(c,row):
     answers={r["task"]:dict(decision=r["decision"],positive=json.loads(r["positive"]))
              for r in c.execute("SELECT task,decision,positive FROM zone_review WHERE plan_id=? AND undone IS NULL",(row["id"],))}
     tasks=json.loads(row["tasks"])
+    # Persist the selected queue once, including on old 300-zone plans.
+    # Unanswered optional tasks retain their original status and bounds.
+    if tasks and any(v.get("focus_policy")!=FOCUS_POLICY for v in tasks):
+        chosen=set(select_focus(tasks,answers,row["sha"]+":"+row["run"]))
+        for v in tasks:
+            v["focus"]=v["id"] in chosen
+            v["focus_policy"]=FOCUS_POLICY
+        c.execute("UPDATE zone_file SET tasks=? WHERE id=?",(json.dumps(tasks,allow_nan=False),row["id"]))
     for v in tasks:v["answer"]=answers.get(v["id"])
     rec=_record(c,row["sha"])
+    focus=[v for v in tasks if v.get("focus")]
+    remaining=sum(v["answer"] is None for v in focus)
+    optional_remaining=sum(v["answer"] is None and not v.get("focus") for v in tasks)
     return dict(id=row["id"],sha=row["sha"],run=row["run"],filename=Path(rec["path"]).name,
-        kind=rec["subtype"],tasks=tasks,remaining=sum(v["answer"] is None for v in tasks),
+        kind=rec["subtype"],tasks=tasks,remaining=remaining,focus_total=len(focus),
+        focus_completed=len(focus)-remaining,optional_remaining=optional_remaining,
+        total_remaining=remaining+optional_remaining,
         completed=sum(v["answer"] is not None for v in tasks))
 
 def _check(st):
@@ -204,7 +266,7 @@ def current(st,sid):
                       (ident,sid,sha,run,json.dumps(tasks,allow_nan=False),time.time()))
             c.execute("INSERT OR IGNORE INTO gold_exposure VALUES(?,?)",(sha,time.time()))
             return dict(plan=_view(c,_active(c,sid)))
-    return dict(plan=None,reason="All eligible zones in this snapshot reviewed; refresh the model or use point review")
+    return dict(plan=None,reason="All eligible recordings sampled in this snapshot; refresh the model to continue")
 
 def waveform(st,sid,ident):
     _check(st)
@@ -271,7 +333,9 @@ def add(st,sid,ident,lo,hi):
         if c.execute("SELECT 1 FROM zone_review WHERE sha=? AND undone IS NULL AND lo<=? AND hi>=?",(row["sha"],hi,lo)).fetchone():
             raise ValueError("Manual area overlaps a previously reviewed zone")
         _,prepared=E.prepared_recording(rec)
-        tasks.insert(0,task(lo,hi,"manual missed area",t,p,y,prepared["ex"].max(1)))
+        new_task=task(lo,hi,"manual missed area",t,p,y,prepared["ex"].max(1))
+        new_task.update(focus=True,focus_policy=FOCUS_POLICY)
+        tasks.insert(0,new_task)
         c.execute("UPDATE zone_file SET tasks=? WHERE id=?",(json.dumps(tasks),ident))
         return _view(c,_active(c,sid))
 
@@ -293,6 +357,8 @@ def finish(st,sid,ident):
         c.execute("BEGIN IMMEDIATE")
         row=_active(c,sid)
         if not row or row["id"]!=ident:raise ValueError("No matching active zone recording")
-        if _view(c,row)["remaining"]:raise ValueError("Review all listed zones before moving to the next recording")
+        if _view(c,row)["remaining"]:raise ValueError("Review all priority zones before moving to the next recording")
+        # Closing a sampled recording is not a claim of exhaustive review.
+        # The other tasks never become human answers or new training labels.
         c.execute("UPDATE zone_file SET finished=? WHERE id=?",(time.time(),ident))
     return {"finished":True}
