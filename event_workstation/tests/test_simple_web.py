@@ -308,7 +308,7 @@ def test_auto_not_tap_current_file_strict_threshold_and_undo(tmp_path,monkeypatc
     state=np.zeros(24,np.int8)
     for a in (1,5,9,13,17):state[a:a+2]=-1
     teacher=np.zeros(24);prob=np.zeros(24)
-    for a,x,y in ((1,.02,.03),(5,.10,.01),(9,.01,.10),(13,.09,.08),(17,.98,.99)):
+    for a,x,y in ((1,.02,.03),(5,.50,.01),(9,.01,.50),(13,.49,.48),(17,.98,.99)):
         teacher[a:a+2]=x;prob[a:a+2]=y
     ts=np.arange(24)*4+100
     for row in rows:
@@ -347,8 +347,8 @@ def test_auto_not_tap_current_file_strict_threshold_and_undo(tmp_path,monkeypatc
 
 def test_auto_not_tap_rule_protects_human_and_excludes_boundaries():
     from event_workstation import selflearn_review as H
-    d=dict(label=-1,source="automatic",teacher_score=.09,selflearn_score=.08)
+    d=dict(label=-1,source="automatic",teacher_score=.49,selflearn_score=.48)
     assert H.eligible_dot(d,0) and not H.eligible_dot(d,1)
-    for patch in (dict(teacher_score=.1),dict(selflearn_score=.1),dict(teacher_score=None),
+    for patch in (dict(teacher_score=.5),dict(selflearn_score=.5),dict(teacher_score=.51),dict(selflearn_score=.51),dict(teacher_score=None),
                   dict(source="human"),dict(source="mixed"),dict(label=0)):
         assert not H.eligible_dot(d|patch,0)

@@ -10,7 +10,7 @@ from . import engine as E, sessions
 VISIBLE_SAMPLES=(0,32,64,128,160,256,512,1024,2048)
 LEASE_SECONDS=120
 AUTO_TAP_THRESHOLD=.95
-AUTO_NOT_TAP_THRESHOLD=.10
+AUTO_NOT_TAP_THRESHOLD=.50
 
 def _view_key(sid,client=None):
     return "selflearn_view:"+sid+(":"+client if client else "")

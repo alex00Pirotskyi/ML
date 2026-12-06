@@ -28,7 +28,7 @@
  <div class="bar"><input id="filter" class="grow" type="search" placeholder="Filter filename / gesture"><button id="prev" disabled>Previous</button><button id="next" disabled>Next</button></div>
  <select id="file" aria-label="Recording" disabled><option>Waiting for self-learning results</option></select>
  <p id="fileStats" class="small">Start a session to review the results.</p>
- <div class="bar view-controls"><label>Visible samples <select id="sampleCount" disabled><option value="32">32</option><option value="64">64</option><option value="128">128</option><option value="160" selected>160</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label><label><input id="showChannels" type="checkbox" disabled> Show individual channels</label><span id="windowInfo" class="small grow"></span><button id="prevMarker" disabled title="Previous dot (Left arrow)">← Dot</button><button id="nextMarker" disabled title="Next dot (Right arrow)">Dot →</button><button id="nextDot" disabled>Next uncertain dot</button><button id="autoLabel" disabled title="Auto-label yellow dots in this file only if both TAP scores are strictly above 95%">Auto-label TAPs</button><button id="autoNotTap" disabled title="Auto-label yellow dots in this file only if both TAP scores are strictly below 10%">Auto-label NOT TAPs</button></div>
+ <div class="bar view-controls"><label>Visible samples <select id="sampleCount" disabled><option value="32">32</option><option value="64">64</option><option value="128">128</option><option value="160" selected>160</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label><label><input id="showChannels" type="checkbox" disabled> Show individual channels</label><span id="windowInfo" class="small grow"></span><button id="prevMarker" disabled title="Previous dot (Left arrow)">← Dot</button><button id="nextMarker" disabled title="Next dot (Right arrow)">Dot →</button><button id="nextDot" disabled>Next uncertain dot</button><button id="autoLabel" disabled title="Auto-label yellow dots in this file only if both TAP scores are strictly above 95%">Auto-label TAPs</button><button id="autoNotTap" disabled title="Auto-label yellow dots in this file only if both TAP scores are strictly below 50%">Auto-label NOT TAPs</button></div>
  <p id="autoStatus" class="small" aria-live="polite"></p>
  <div class="legend"><span><b style="color:#e3c076">●</b> Needs review</span><span><b style="color:#78d5ad">●</b> All labeled TAPs</span><span><b style="color:#78d5ad">◉</b> Human-confirmed TAP</span><span><b style="color:#f28d92">●</b> Rejected</span></div>
  <div class="plot-wrap"><canvas id="overview" aria-label="Recording overview with event dots"></canvas><canvas id="detail" aria-label="Selected event waveform"></canvas></div>
@@ -358,7 +358,7 @@ function setTarget(dot){
  if(!wave||!dot)return;
  target=dot;setView(dot.row);
  const t=wave.t;
- const source=dot.source==='human'?'human-confirmed':dot.source==='mixed'?'human + automatic':dot.source==='auto-accepted'?(dot.label===1?'auto-accepted (>95% both)':'auto-rejected (<10% both)'):'automatic';
+ const source=dot.source==='human'?'human-confirmed':dot.source==='mixed'?'human + automatic':dot.source==='auto-accepted'?(dot.label===1?'auto-accepted (>95% both)':'auto-rejected'):'automatic';
  $('reviewTarget').textContent=dot.label===-1?'Is this a TAP?':dot.label===1?'TAP · '+source:'NOT TAP · '+source;
  $('teacherScore').textContent=pct(dot.teacher_score);
  $('selflearnScore').textContent=pct(dot.selflearn_score??dot.score);
@@ -446,7 +446,7 @@ async function autoLabel(decision){
    else chooseRegion(target?.lo||0,false);
    $('autoStatus').textContent=response.dots
      ?'Auto-labeled '+response.dots+' '+label+' dots ('+num(response.rows)+' samples). Inspect the labeled dots or press Next uncertain dot. Undo Z reverses this batch.'
-     :'No unresolved dots meet both '+(decision===1?'>95%':'<10%')+' thresholds.';
+     :'No unresolved dots meet both '+(decision===1?'>95%':'<50%')+' thresholds.';
   }
  }catch(e){$('autoStatus').textContent='Auto-label failed';err(e)}
  finally{reviewBusy=false;nav();poll()}
