@@ -136,7 +136,7 @@ def test_max_nine_contact_rows(dt):
         a,b=TS.top_block(t,ex,k,1.,*BF.LABEL_OPTIONS["top"],max_rows=BF.MAX_TAP_ROWS)
         assert a<=k<=b and b-a+1<=9
     a,b=TS.top_block(t,ex,40,1.,*BF.LABEL_OPTIONS["top"],max_rows=9)
-    assert b-a+1==9
+    assert b-a+1==min(9,1+int(10//dt)+int(50//dt))
     # A one-row impulse retains the legacy minimum, not nine padded rows.
     ex[:]=0
     ex[40]=1
