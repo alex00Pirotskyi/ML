@@ -23,15 +23,13 @@ from joblib import dump
 
 from . import binary_f1 as BF, engine as E, reference64 as R, student as S, selflearn_review as H
 
-POLICY="v10-disagreement-cycle-v2"
-PREVIOUS_POLICY="v10-disagreement-selflearn-v1"
+POLICY="v10-disagreement-dot-cycle-v3"
+PREVIOUS_POLICIES=("v10-disagreement-cycle-v2","v10-disagreement-selflearn-v1")
 ROUNDS=3
 NEG_DISAGREEMENT=.5
 POS_DISAGREEMENT=.05
 PROMOTE=.90
 REJECT=.05
-MIN_NEW_ROWS=3
-MAX_NEW_ROWS=9
 BUDGET=64*1024
 
 def disagreement(y,p,locked=False):
@@ -62,16 +60,8 @@ def resolve(original,previous,current,uncertain,locked=False):
     for lo,hi in runs(y==1):
         if np.all(low[lo:hi+1]<=REJECT):
             out[lo:hi+1]=0
-    # New TAPs need a short, sustained high-probability region. Broad
-    # activations stay unknown; they are especially dangerous false clicks.
-    candidates=unsure&(y==0)&(high>=PROMOTE)
-    for lo,hi in runs(candidates):
-        if not MIN_NEW_ROWS<=hi-lo+1<=MAX_NEW_ROWS:continue
-        # Do not extend a neighboring original contact beyond its V10 cap.
-        left=lo;right=hi
-        while left>0 and out[left-1]==1:left-=1
-        while right+1<len(y) and out[right+1]==1:right+=1
-        if right-left+1<=BF.B.V10.MAXIMUM_LABEL_SAMPLES:out[lo:hi+1]=1
+    # Use consistent self-learning scores, not fixed-length windows.
+    out[unsure&(y==0)&(high>=PROMOTE)]=1
     cert=np.where(out==1,high,np.where(out==0,1-low,0)).astype(np.float32)
     return out,cert
 
@@ -464,7 +454,7 @@ def run(st,rounds=ROUNDS):
 def copy_labels(st,records,label_dir):
     gate=require_resolved(st)
     latest,folder,rows=completed_round(st)
-    if latest.get("policy") not in (POLICY,PREVIOUS_POLICY):raise RuntimeError("Run V10 self-learning first")
+    if latest.get("policy") not in (POLICY,*PREVIOUS_POLICIES):raise RuntimeError("Run V10 self-learning first")
     manifest={r["sha"]:r for r in rows}
     if set(manifest)!={r["sha"] for _,r in records}:raise RuntimeError("Recording inventory changed; rerun self-learning")
     summaries=[]

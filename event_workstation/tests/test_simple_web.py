@@ -112,3 +112,22 @@ def test_entire_database_gate_defer_and_retrain(tmp_path,monkeypatch):
         assert calls==[("selflearn",{"rounds":3}),("train",{"selflearn":True,"confirm":True})]
         assert c.post("/api/undo",json={"session_id":sid}).json()["gate"]["uncertain_rows"]==3
         assert c.post("/api/train",json=train).status_code==409
+
+
+def test_dot_mapping_and_full_answer_without_fixed_window(tmp_path):
+    from event_workstation import selflearn_review as H
+    st=E.State(tmp_path);sid=H.open_session(st,name="Dots")["id"]
+    y=np.zeros(40,np.int8);y[3:19]=-1;y[24:26]=-1
+    human=np.zeros(40,bool);acc=np.zeros((3,40));acc[1,12]=3;acc[0,25]=4
+    p=np.full(40,.65);prior=np.zeros(40,np.int8)
+    dots=W.review_dots(y,human,acc,p,prior,p)
+    assert [(d["lo"],d["hi"],d["row"],d["label"]) for d in dots]==[(3,18,12,-1),(24,25,25,-1)]
+    row=dict(sha="c"*64,fold=1,kind="TAP")
+    H.save(st,sid,"20261206-160000-1",row,40,3,18,1,[],"tap-long")
+    H.save(st,sid,"20261206-160000-1",row,40,24,25,0,[],"reject")
+    _,history=H.snapshot(st);state,mask=H.apply(y,history[row["sha"]])
+    assert np.all(state[3:19]==1) and np.all(state[24:26]==0)
+    assert not np.any(state<0)
+    assert [(d["row"],d["label"]) for d in W.review_dots(state,mask,acc,p,prior,p)]==[(12,1),(25,0)]
+    H.undo(st,sid);_,history=H.snapshot(st);state,mask=H.apply(y,history[row["sha"]])
+    assert np.all(state[24:26]==-1)

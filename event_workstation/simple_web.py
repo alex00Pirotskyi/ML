@@ -63,6 +63,22 @@ def manifest(st,run):
     # Inspection never exposes the held-out validation or final fold.
     return [r for r in json.loads(source.read_text()) if r["fold"] in E.DEV]
 
+def review_dots(state,human,acc,prob,input_state,certainty):
+    """One dot per unresolved run, plus effective human decisions."""
+    strength=np.max(np.asarray(acc),axis=0)
+    n=len(state)
+    if any(len(v)!=n for v in (strength,prob,input_state,certainty,human)):
+        raise ValueError("Dot arrays must align with recording")
+    out=[]
+    for value,mask in ((-1,state<0),(1,human&(state==1)),(0,human&(state==0))):
+        for a,b in M.runs(mask):
+            a,b=int(a),int(b)
+            peak=a+int(np.argmax(strength[a:b+1]))
+            out.append(dict(lo=a,hi=b,row=peak,label=value,
+                score=float(prob[peak]),certainty=float(certainty[peak]),
+                previous=int(input_state[peak])))
+    return sorted(out,key=lambda d:(d["row"],d["label"]))
+
 def plot_record(st,run,sha):
     if not SHA.fullmatch(sha):raise ValueError("Invalid recording ID")
     row=next((r for r in manifest(st,run) if r["sha"]==sha),None)
@@ -88,10 +104,12 @@ def plot_record(st,run,sha):
     # UNSURE is not a binary answer, even if a human already inspected it.
     pending=(state<0) if row["kind"] in E.POS else np.zeros(n,bool)
     tasks=[dict(lo=int(a),hi=int(b)) for a,b in M.runs(pending)]
+    dots=review_dots(state,human,acc,data["ml_prob"],data.get("input_state",data["original"]),data["certainty"]) if row["kind"] in E.POS else []
     def series(a):return np.round(np.nan_to_num(a,nan=0.,posinf=0.,neginf=0.),5).tolist()
     return dict(record=row,t=t.tolist(),acc=series(acc),emg=series(emg),
         pointer=s["ptr"].tolist(),original=data["original"].tolist(),state=state.tolist(),
-        automatic_state=automatic.tolist(),human=human.astype(int).tolist(),tasks=tasks,
+        automatic_state=automatic.tolist(),human=human.astype(int).tolist(),tasks=tasks,dots=dots,
+        acc_max=series(acc.max(axis=0)),emg_max=series(emg.max(axis=0)),
         uncertain=data["disagreed"].astype(int).tolist(),certainty=series(data["certainty"]),
         initial=series(initial),prob=series(data["ml_prob"]),initial_available="ml_prob_initial" in data)
 

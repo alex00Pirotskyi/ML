@@ -3,8 +3,8 @@
 <title>V10 Self-learning</title>
 <style>
 :root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--red:#f28d92;--blue:#82b8f9;--amber:#e3c076}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}main{max-width:1450px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:7px 0;color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1}.small{font-size:12px;color:var(--muted)}button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}#start{background:#237c65;border-color:#459b81;min-width:150px;font-weight:700;padding:13px 20px}progress{width:100%;height:12px;accent-color:var(--green)}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0}.metric{padding:12px;background:#252b31;border-radius:8px;min-width:0}.metric strong{display:block;font-size:21px;margin:3px 0}.metric span{font-size:12px;color:var(--muted)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:7px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}.matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.matrix table td:nth-child(2),.matrix table td:nth-child(3){text-align:center}.good{color:var(--green)}.bad{color:var(--red)}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin:8px 0}.legend b{font-size:15px}.plot-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#171b20}canvas{width:100%;display:block;touch-action:none}#overview{height:90px;cursor:crosshair}#detail{height:420px;cursor:crosshair}#file{max-width:100%;width:100%;min-width:0}#filter{max-width:260px}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:190px;overflow:auto;font-size:11px}code{overflow-wrap:anywhere}#auth[hidden],section[hidden],div[hidden]{display:none}
-@media(max-width:650px){main{padding:10px}.card{padding:12px}#detail{height:390px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}main{max-width:1450px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:7px 0;color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1}.small{font-size:12px;color:var(--muted)}button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}#start{background:#237c65;border-color:#459b81;min-width:150px;font-weight:700;padding:13px 20px}progress{width:100%;height:12px;accent-color:var(--green)}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0}.metric{padding:12px;background:#252b31;border-radius:8px;min-width:0}.metric strong{display:block;font-size:21px;margin:3px 0}.metric span{font-size:12px;color:var(--muted)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:7px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}.matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.matrix table td:nth-child(2),.matrix table td:nth-child(3){text-align:center}.good{color:var(--green)}.bad{color:var(--red)}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin:8px 0}.legend b{font-size:15px}.plot-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#171b20}canvas{width:100%;display:block;touch-action:none}#overview{height:100px;cursor:pointer}#detail{height:300px;cursor:pointer}#tap,#notTap{min-height:48px;min-width:124px;font-size:17px;font-weight:700}#reviewTarget{font-size:15px}.dot-info{font-variant-numeric:tabular-nums}#file{max-width:100%;width:100%;min-width:0}#filter{max-width:260px}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:190px;overflow:auto;font-size:11px}code{overflow-wrap:anywhere}#auth[hidden],section[hidden],div[hidden],details[hidden]{display:none}
+@media(max-width:650px){main{padding:10px}.card{padding:12px}#detail{height:290px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body><main>
 <header><h1>V10 self-learning</h1><p>Automatic label cleaning · human corrections · 64 KiB</p></header>
 <section class="card"><div class="bar"><select id="session" aria-label="Saved session"><option value="">New session</option></select><input id="sessionName" class="grow" placeholder="Session name" maxlength="80"><button id="start" disabled>Start / Resume</button><button id="update" disabled>Next learning round</button><button id="train" disabled>Train final 14 KiB F1</button></div><p id="sessionStatus">Choose a saved session or enter a new name.</p><p id="gateStatus">Complete the first learning round.</p></section>
@@ -15,30 +15,29 @@
  <p id="summary">1. V10 labels → 2. Teacher → 3. Mark disagreements -1 → 4. Self-learning → 5. Resolve every uncertain region.</p>
  <details id="logDetails"><summary class="small">Server log</summary><pre id="log"></pre></details>
 </section>
-<section id="results" class="card" hidden>
+<details id="results" class="card" hidden><summary><strong>Model performance &amp; confusion matrices</strong></summary>
  <h2>Results · baseline vs cleaned</h2><div class="metrics" id="metrics"></div>
  <div id="validation"></div><div class="matrix" id="matrices"></div>
  <p class="small">Fold 4 uses unchanged V10 reference labels. Human-event metrics use saved reviews for evaluation only. Neither is proof of perfect physical TAP recognition.</p>
  <p class="small">Saved labels and models: <code id="folder"></code></p>
-</section>
+</details>
 <section id="finalResult" class="card" hidden><div class="bar"><h2 class="grow">Final trained models</h2><button id="download">Download models (.zip)</button></div><p id="finalInfo"></p></section>
 <section id="inspection" class="card">
  <div class="bar"><h2 class="grow">Verify the labels</h2><span id="available" class="small">No completed recordings yet</span></div>
  <div class="bar"><input id="filter" class="grow" type="search" placeholder="Filter filename / gesture"><button id="prev" disabled>Previous</button><button id="next" disabled>Next</button></div>
  <select id="file" aria-label="Recording" disabled><option>Waiting for self-learning results</option></select>
- <div class="bar" style="margin:10px 0"><span id="fileStats" class="small grow">Results appear as the recordings are processed.</span><button id="zoomIn" disabled>Zoom in</button><button id="zoomOut" disabled>Zoom out</button><button id="reset" disabled>Full file</button></div>
- <div class="legend"><span><b style="color:#82b8f9">━</b> Final ML probability</span><span><b style="color:#89919b">┄</b> Initial ML probability</span><span><b style="color:#78d5ad">┄</b> Label certainty</span><span><b style="color:#e3c076">■</b> Disagreement</span><span><b style="color:#78d5ad">■</b> TAP</span><span><b style="color:#f28d92">■</b> Uncertain / excluded</span></div>
- <div class="plot-wrap"><canvas id="overview"></canvas><canvas id="detail"></canvas></div>
- <div class="bar" style="margin:12px 0"><strong id="reviewTarget" class="grow">Start or resume a session to review uncertain regions</strong><button id="tap" disabled style="background:#237c65">1 · TAP</button><button id="notTap" disabled style="background:#78383e">2 · NOT TAP</button><button id="unsure" disabled>3 · UNSURE / defer</button><button id="skip" disabled>Next unresolved ↵</button><button id="undo" disabled>Undo Z</button></div>
- <p id="hover" class="small">Drag over the overview to zoom. Click or drag the detail plot to select a manual region. Green inside the highlighted region is the proposed TAP contact.</p>
- <p class="small">ACC: log power, X/Y/Z (bins 1–5). EMG: log PSD magnitude, three channels. Original and cleaned labels are aligned by source row index.</p>
+ <p id="fileStats" class="small">Start a session to review the results.</p>
+ <div class="legend"><span><b style="color:#e3c076">●</b> Needs review</span><span><b style="color:#78d5ad">●</b> TAP</span><span><b style="color:#f28d92">●</b> NOT TAP</span></div>
+ <div class="plot-wrap"><canvas id="overview" aria-label="Recording overview with event dots"></canvas><canvas id="detail" aria-label="Selected event waveform"></canvas></div>
+ <div class="bar" style="margin:12px 0"><div class="grow"><strong id="reviewTarget">Select a yellow dot</strong><p id="dotInfo" class="dot-info small"></p></div><button id="tap" disabled style="background:#237c65">1 · TAP</button><button id="notTap" disabled style="background:#78383e">2 · NOT TAP</button><button id="undo" disabled>Undo Z</button></div>
+ <p id="hover" class="small">Click a dot to inspect it. Press 1 or 2 to answer; the next uncertain dot opens automatically.</p>
 </section>
 </main><script>
 'use strict';
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
-let token='',connected=OPEN_ACCESS,loading=false,starting=false,run=null,listKey='',all=[],visible=[],wave=null,lo=0,hi=0,drag=null,plotSeq=0,selected='',lastJob=null;
-let session=null,savedCursor=null,sessionKey='',target=null,contact=null,reviewBusy=false,detailDrag=null,humanRevision=0,modelRevision=0,sessionChoice='',sessionInit=false,pendingUpdate=false,gateState={ready:false,pending:[]},latestRun=null,finalResult=null,serverFrozen=false;
+let token='',connected=OPEN_ACCESS,loading=false,starting=false,run=null,listKey='',all=[],visible=[],wave=null,lo=0,hi=0,plotSeq=0,selected='',lastJob=null;
+let session=null,savedCursor=null,sessionKey='',target=null,reviewBusy=false,humanRevision=0,modelRevision=0,sessionChoice='',sessionInit=false,pendingUpdate=false,gateState={ready:false,pending:[]},latestRun=null,finalResult=null,serverFrozen=false;
 try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
 connected=connected||!!token;$('auth').hidden=connected;
 const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
@@ -123,7 +122,7 @@ async function poll(){
   if(session&&q.plot_run&&q.available){
    // A completed generation is the only editable round. Automatically
    // switch all clients after the next generation is published.
-   if(run&&run!==q.plot_run&&!reviewBusy){savedCursor=null;run=null;listKey='';selected='';wave=null;target=null;contact=null;plotSeq++;pendingUpdate=false}
+   if(run&&run!==q.plot_run&&!reviewBusy){savedCursor=null;run=null;listKey='';selected='';wave=null;target=null;plotSeq++;pendingUpdate=false}
    const wanted=q.plot_run;
    const key=wanted+':'+q.available;
    if(key!==listKey){
@@ -137,7 +136,7 @@ async function poll(){
 }
 function renderGate(g){
  gateState=g||{ready:false,pending:[]};
- $('gateStatus').textContent=g?.error?g.error:g?.run?'Cycle '+g.cycle+' · '+num(g.uncertain_rows)+' uncertain samples · '+num(g.uncertain_regions)+' regions · '+num(g.uncertain_files)+' files'+(g.ready?' · Ready for next round or final training':' · All must be resolved'):'Complete the first learning round.';
+ $('gateStatus').textContent=g?.error?g.error:g?.run?'Cycle '+g.cycle+' · '+num(g.uncertain_rows)+' uncertain samples · '+num(g.uncertain_regions)+' dots · '+num(g.uncertain_files)+' files'+(g.ready?' · Ready for next round or final training':' · All must be resolved'):'Complete the first learning round.';
  const busy=lastJob?.status==='running'||starting||reviewBusy||serverFrozen;
  $('update').disabled=busy||!session||!g?.ready;
  $('train').disabled=busy||!session||!g?.ready;
@@ -173,7 +172,7 @@ async function openSession(retrain=false){
   $('sessionStatus').textContent=session.name+' · '+session.reviewed+' saved decisions'+(response.started?' · worker started':' · resumed');
   if(response.started){lastJob=response.job;$('stage').textContent='Worker started';$('logDetails').open=true}
   // Resume on the saved recording, even if a newer model has since finished.
-  run=savedCursor?.run||null;listKey='';selected='';wave=null;target=null;contact=null;plotSeq++;draw();
+  run=savedCursor?.run||null;listKey='';selected='';wave=null;target=null;plotSeq++;draw();
   if(retrain&&response.started)pendingUpdate=true;
   await poll()
  }catch(e){err(e);$('sessionStatus').textContent=e.message}
@@ -199,163 +198,151 @@ function nav(){
  const i=visible.findIndex(r=>r.sha===selected);
  $('prev').disabled=reviewBusy||i<=0;$('next').disabled=reviewBusy||i<0||i>=visible.length-1;
  $('file').disabled=reviewBusy||!visible.length;$('filter').disabled=reviewBusy;
- for(const k of ['zoomIn','zoomOut','reset'])$(k).disabled=!wave;
  const locked=lastJob?.status==='running'||starting||serverFrozen;
  const editable=!!session&&!!wave&&['TAP','SWIPE'].includes(wave.record.kind)&&!!target&&!reviewBusy&&!locked;
- for(const k of ['tap','notTap','unsure'])$(k).disabled=!editable;
- $('skip').disabled=!wave||!session||reviewBusy||locked;$('undo').disabled=!session||reviewBusy||locked;
+ for(const k of ['tap','notTap'])$(k).disabled=!editable;
+ $('undo').disabled=!session||reviewBusy||locked;
  renderGate(gateState);
 }
 $('filter').oninput=filterFiles;$('file').onchange=()=>loadPlot($('file').value);
 $('prev').onclick=()=>{const i=visible.findIndex(r=>r.sha===selected);if(i>0)loadPlot(visible[i-1].sha)};
 $('next').onclick=()=>{const i=visible.findIndex(r=>r.sha===selected);if(i>=0&&i<visible.length-1)loadPlot(visible[i+1].sha)};
 async function loadPlot(sha,resume=0){
- const seq=++plotSeq,requested=run;selected=sha;$('file').value=sha;target=null;contact=null;
+ const seq=++plotSeq,requested=run;selected=sha;$('file').value=sha;target=null;
  $('fileStats').textContent='Loading recording…';wave=null;draw();nav();
  try{
   const v=await api('plot/'+sha+'?run='+encodeURIComponent(requested));
   if(seq!==plotSeq||run!==requested)return;
   wave=v;lo=0;hi=v.t.length-1;
-  const r=v.record,remaining=(v.tasks||[]).reduce((n,z)=>n+z.hi-z.lo+1,0);
-  $('fileStats').textContent=num(r.rows)+' samples · '+num(r.original_tap)+' → '+num(v.state.filter(y=>y===1).length)+' TAP rows · '+num(remaining)+' uncertain'+(v.initial_available?'':' · gray curve = preceding round (older run)');
-  chooseRegion(resume,false);nav()
+  refreshFileStats();chooseRegion(resume,true);nav()
  }catch(e){if(seq===plotSeq){$('fileStats').textContent=e.message;err(e)}}
 }
 function cursor(row){
  if(!session||!wave)return Promise.resolve();
  return api('checkpoint',{session_id:session.id,run,sha:selected,row_index:Math.max(0,Math.min(wave.t.length-1,row))}).catch(err)
 }
-function setTarget(a,b,focus=true){
+function refreshFileStats(){
  if(!wave)return;
- a=Math.max(0,Math.min(wave.t.length-1,a));b=Math.max(a,Math.min(wave.t.length-1,b));
- target={lo:a,hi:b};
- let peak=a,best=-1;
- for(let i=a;i<=b;i++){const v=Math.max(...wave.acc.map(x=>x[i]));if(v>best){peak=i;best=v}}
- const start=Math.max(a,Math.min(b-8,peak-3));contact=[start,Math.min(b,start+8)];
- $('reviewTarget').textContent='Selected '+(b-a+1)+' samples · TAP contact '+(contact[1]-contact[0]+1)+' samples';
- if(focus){let left=a,right=b;while(left>0&&wave.t[a]-wave.t[left]<220)left--;while(right<wave.t.length-1&&wave.t[right]-wave.t[b]<220)right++;zoom(left,right)}
- else draw();nav();cursor(a)
+ const remaining=(wave.dots||[]).filter(d=>d.label===-1).length;
+ $('fileStats').textContent=wave.record.path.split('/').pop()+' · '+remaining+' dots to review in this file';
+}
+function setTarget(dot){
+ if(!wave||!dot)return;
+ target=dot;
+ const t=wave.t;
+ let left=dot.lo,right=dot.hi;
+ while(left>0&&t[dot.row]-t[left]<350)left--;
+ while(right<t.length-1&&t[right]-t[dot.row]<350)right++;
+ lo=left;hi=right;
+ $('reviewTarget').textContent=dot.label===-1?'Is this a TAP?':dot.label===1?'TAP · saved':'NOT TAP · saved';
+ const prev=dot.previous===1?'TAP':dot.previous===0?'NOT TAP':'unknown';
+ $('dotInfo').textContent=(t[dot.row]/1000).toFixed(3)+' s · Model TAP probability '+pct(dot.score)+' · Previous label: '+prev+' · '+(dot.hi-dot.lo+1)+' samples';
+ draw();nav();cursor(dot.lo)
 }
 function chooseRegion(from=0,advance=false){
  if(!wave)return;
- const tasks=wave.tasks||[],task=tasks.find(z=>z.hi>=from);
- if(task){setTarget(task.lo,task.hi);return}
- target=null;contact=null;
- $('reviewTarget').textContent=tasks.length?'No later uncertain region · choose another file or inspect manually':'No unresolved regions · inspect manually or next recording';
- draw();nav();
+ const tasks=(wave.dots||[]).filter(d=>d.label===-1),task=tasks.find(d=>d.hi>=from)||tasks[0];
+ if(task){setTarget(task);return}
+ target=null;
+ $('reviewTarget').textContent='No uncertain dots in this recording';
+ $('dotInfo').textContent='';draw();nav();
  if(advance){
   const pending=gateState.pending||[],other=pending.find(p=>p.sha!==selected);
   if(other){if(!visible.some(r=>r.sha===other.sha)){$('filter').value='';filterFiles()}loadPlot(other.sha,other.first)}
-  else if(tasks.length)setTarget(tasks[0].lo,tasks[0].hi)
-  else $('reviewTarget').textContent=gateState.ready?'All uncertainty resolved. Choose Next learning round or Train final.':'No remaining region in this file. Checking dataset…';
+  else $('reviewTarget').textContent=gateState.ready?'All uncertainty resolved. Choose Next learning round or Train final.':'No remaining dots in this file.';
  }
 }
 async function saveReview(decision){
  if(reviewBusy||!session||!wave||!target||lastJob?.status==='running'||serverFrozen||!['TAP','SWIPE'].includes(wave.record.kind))return;
  reviewBusy=true;nav();err(null);
- // A long merged region may contain multiple taps. Never silently turn
- // the rest of a broad uncertain region into NOT TAP after one TAP answer.
- const narrow=decision===1&&target.hi-target.lo+1>13;
- const a=narrow?contact[0]:target.lo,b=narrow?contact[1]:target.hi,sha=selected,currentRun=run;
+ const a=target.lo,b=target.hi,sha=selected,currentRun=run;
  try{
-  const response=await api('review',{session_id:session.id,run,sha,row_index:a,lo:a,hi:b,decision,positive:decision===1?[contact]:[],request:(crypto.randomUUID?.()||Date.now()+'-'+Math.random())});
+  const response=await api('review',{session_id:session.id,run,sha,row_index:a,lo:a,hi:b,decision,request:(crypto.randomUUID?.()||Date.now()+'-'+Math.random())});
   $('sessionStatus').textContent=session.name+' · correction saved';humanRevision=response.revision;renderGate(response.gate);
   const refreshed=await api('plot/'+sha+'?run='+encodeURIComponent(currentRun));
-  if(run===currentRun&&selected===sha){wave=refreshed;chooseRegion(narrow?target.lo:b+1,true)}
+  if(run===currentRun&&selected===sha){wave=refreshed;refreshFileStats();chooseRegion(b+1,true)}
  }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}
 }
-$('tap').onclick=()=>saveReview(1);$('notTap').onclick=()=>saveReview(0);$('unsure').onclick=()=>saveReview(-1);
-$('skip').onclick=()=>chooseRegion(target?target.hi+1:wave.t.length,true);
+$('tap').onclick=()=>saveReview(1);$('notTap').onclick=()=>saveReview(0);
 $('undo').onclick=async()=>{if(!session||reviewBusy)return;reviewBusy=true;nav();try{
  const r=await api('undo',{session_id:session.id});renderGate(r.gate);if(r.cursor){if(run!==r.cursor.run){run=r.cursor.run;listKey='';savedCursor=r.cursor;selected='';await poll()}else await loadPlot(r.cursor.sha,r.cursor.row_index)}
  }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}};
 document.addEventListener('keydown',e=>{
- if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement?.tagName))return;
- const id=({'1':'tap','2':'notTap','3':'unsure','Enter':'skip','z':'undo'})[e.key];
+ if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
+ const id=({'1':'tap','2':'notTap','z':'undo','Z':'undo'})[e.key];
  if(id&&!$(id).disabled){e.preventDefault();$(id).click()}
 });
+const DOT_COLORS={'-1':'#e3c076','1':'#78d5ad','0':'#f28d92'};
 function frame(canvas){
  const r=canvas.getBoundingClientRect(),dpr=devicePixelRatio||1;
  if(!r.width||!r.height)return null;
  canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);
  const c=canvas.getContext('2d');c.scale(dpr,dpr);c.fillStyle='#171b20';c.fillRect(0,0,r.width,r.height);
- return {c,w:r.width,h:r.height,x0:86,x1:Math.max(90,r.width-12)}
+ return {c,w:r.width,h:r.height,x0:80,x1:Math.max(84,r.width-12)}
 }
 function geometry(q,a,b){
- const t=wave.t;const d=Math.max(1,t[b]-t[a]);
+ const t=wave.t,d=Math.max(1,t[b]-t[a]);
  return {...q,a,b,x:i=>q.x0+(t[i]-t[a])/d*(q.x1-q.x0)}
 }
-function label(q,s,y){q.c.fillStyle='#aab4bf';q.c.font='11px system-ui';q.c.fillText(s,5,y)}
-function guide(q,y){const c=q.c;c.strokeStyle='#404951';c.setLineDash([3,4]);c.beginPath();c.moveTo(q.x0,y);c.lineTo(q.x1,y);c.stroke();c.setLineDash([])}
-function line(q,values,top,bottom,scale,color,dashed=false){
- const c=q.c;c.strokeStyle=color;c.lineWidth=1.2;c.setLineDash(dashed?[4,3]:[]);c.beginPath();
- for(let i=q.a;i<=q.b;i++){const y=bottom-Math.max(0,Math.min(1,scale(values[i])))*(bottom-top);if(i===q.a)c.moveTo(q.x(i),y);else c.lineTo(q.x(i),y)}
- c.stroke();c.setLineDash([])
+function label(q,s,y,color='#aab4bf'){q.c.fillStyle=color;q.c.font='12px system-ui';q.c.fillText(s,8,y)}
+function signal(q,values,top,bottom,name,color,maxValue=null){
+ const c=q.c;let max=maxValue||.01;
+ if(maxValue===null)for(let i=q.a;i<=q.b;i++)max=Math.max(max,Math.abs(values[i]));
+ label(q,name,top+16,color);
+ c.strokeStyle='#343b43';c.lineWidth=1;c.beginPath();c.moveTo(q.x0,bottom);c.lineTo(q.x1,bottom);c.stroke();
+ c.strokeStyle=color;c.lineWidth=1.6;c.beginPath();
+ for(let i=q.a;i<=q.b;i++){
+  const y=bottom-Math.max(0,Math.min(1,values[i]/max))*(bottom-top-5);
+  if(i===q.a)c.moveTo(q.x(i),y);else c.lineTo(q.x(i),y)
+ }c.stroke()
 }
-function stripe(q,values,top,height,colorFor){
- const c=q.c;let start=q.a;
- for(let i=q.a+1;i<=q.b+1;i++){
-  if(i<=q.b&&values[i]===values[start])continue;
-  const color=colorFor(values[start]);if(color){c.fillStyle=color;const left=q.x(start),right=i<=q.b?q.x(i):q.x(q.b)+1;c.fillRect(left,top,Math.max(1,right-left),height)}
-  start=i
+function selectedDot(d){return target&&target.lo===d.lo&&target.hi===d.hi&&target.label===d.label}
+function drawDots(q,y,top,bottom,overview){
+ const c=q.c;
+ for(const d of wave.dots||[]){
+  if(d.row<q.a||d.row>q.b)continue;
+  const x=q.x(d.row),chosen=selectedDot(d),color=DOT_COLORS[d.label];
+  if(chosen&&!overview){
+   c.strokeStyle=color;c.lineWidth=1.2;c.setLineDash([3,4]);c.beginPath();c.moveTo(x,top);c.lineTo(x,bottom);c.stroke();c.setLineDash([])
+  }
+  c.fillStyle=color;c.beginPath();c.arc(x,y,chosen?6:(overview?3:4),0,Math.PI*2);c.fill();
+  if(chosen){c.strokeStyle='#fff';c.lineWidth=1.8;c.beginPath();c.arc(x,y,9,0,Math.PI*2);c.stroke()}
+ }
+}
+function axis(q){
+ const c=q.c;c.fillStyle='#aab4bf';c.font='10px system-ui';
+ for(let i=0;i<=4;i++){
+  const frac=i/4,x=q.x0+(q.x1-q.x0)*frac;
+  const t=wave.t[q.a]+frac*(wave.t[q.b]-wave.t[q.a]);
+  c.fillText((t/1000).toFixed(2)+'s',Math.min(x-8,q.w-43),q.h-5)
  }
 }
 function draw(){
  const o=frame($('overview')),d=frame($('detail'));
  if(!wave||!wave.t.length||!o||!d)return;
  const n=wave.t.length,oq=geometry(o,0,n-1),q=geometry(d,lo,hi);
- label(oq,'Overview',14);stripe(oq,wave.uncertain,5,oq.h-18,v=>v?'#544728':null);
- line(oq,wave.prob,5,oq.h-17,v=>v,'#82b8f9');oq.c.strokeStyle='#e3c076';oq.c.strokeRect(oq.x(lo),1,Math.max(2,oq.x(hi)-oq.x(lo)),oq.h-13);
- label(oq,'0 s',oq.h-3);oq.c.fillStyle='#aab4bf';oq.c.fillText((wave.t[n-1]/1000).toFixed(2)+' s',oq.w-55,oq.h-3);
- const h=q.h,probBottom=h*.25,accBottom=h*.47,emgBottom=h*.69,ptrTop=h*.71,labelsTop=h*.80;
- stripe(q,wave.uncertain,0,h-14,v=>v?'#393323':null);
- if(target&&target.hi>=lo&&target.lo<=hi){
-  q.c.fillStyle='#6a512d';const a=q.x(Math.max(lo,target.lo)),b=q.x(Math.min(hi,target.hi));q.c.fillRect(a,0,Math.max(2,b-a),h-14);
-  if(contact){q.c.fillStyle='#2d674e';const ca=q.x(Math.max(lo,contact[0])),cb=q.x(Math.min(hi,contact[1]));q.c.fillRect(ca,0,Math.max(2,cb-ca),h-14)}
+ label(oq,'Full file',14);signal(oq,wave.acc_max,19,oq.h-37,'ACC','#69cdb8');
+ drawDots(oq,oq.h-24,19,oq.h-36,true);axis(oq);
+ const h=q.h;
+ signal(q,wave.acc_max,28,h*.40,'ACC','#69cdb8');
+ signal(q,wave.emg_max,h*.44,h*.73,'EMG','#e2c081');
+ signal(q,wave.pointer,h*.77,h-25,'Pointer','#b5bac3',1);
+ drawDots(q,15,25,h-22,false);axis(q)
+}
+function pickDot(canvas,event,a,b){
+ if(!wave||!session||reviewBusy||lastJob?.status==='running'||serverFrozen)return;
+ const rect=canvas.getBoundingClientRect(),px=event.clientX-rect.left;
+ const x0=80,x1=Math.max(84,rect.width-12),span=Math.max(1,wave.t[b]-wave.t[a]);
+ let chosen=null,best=Infinity;
+ for(const d of wave.dots||[]){
+  if(d.row<a||d.row>b)continue;
+  const x=x0+(wave.t[d.row]-wave.t[a])/span*(x1-x0),distance=Math.abs(px-x);
+  if(distance<best){chosen=d;best=distance}
  }
- label(q,'Probability',13);guide(q,probBottom-(probBottom-8)*.5);guide(q,probBottom-(probBottom-8)*.85);
- label(q,'0.85',probBottom-(probBottom-8)*.85+4);label(q,'0.50',probBottom-(probBottom-8)*.5+4);
- line(q,wave.initial,8,probBottom,v=>v,'#89919b',true);line(q,wave.prob,8,probBottom,v=>v,'#82b8f9');
- line(q,wave.certainty,8,probBottom,v=>v,'#78d5ad',true);
- let am=.01,em=.01;
- for(let i=lo;i<=hi;i++){for(const v of wave.acc)am=Math.max(am,v[i]);for(const v of wave.emg)em=Math.max(em,v[i])}
- label(q,'ACC X/Y/Z',probBottom+14);label(q,'EMG CH1–3',accBottom+14);
- ['#efa95f','#78d5ad','#b5a0f7'].forEach((col,i)=>{line(q,wave.acc[i],probBottom+5,accBottom,v=>v/am,col);line(q,wave.emg[i],accBottom+5,emgBottom,v=>v/em,col)});
- label(q,'Pointer',ptrTop+10);line(q,wave.pointer,ptrTop,labelsTop-4,v=>v,'#ccd2d8');
- const col=v=>v===1?'#4d9b75':v===-1?'#bd5863':'#4b525a';
- const step=Math.max(10,(h-labelsTop-18)/2);
- label(q,'Original',labelsTop+9);stripe(q,wave.original,labelsTop,step-2,col);
- label(q,'Cleaned',labelsTop+step+9);stripe(q,wave.state,labelsTop+step,step-2,col);
- if(wave.human)stripe(q,wave.human,labelsTop+step,3,v=>v?'#f2dfa1':null);
- label(q,(wave.t[lo]/1000).toFixed(3)+' s',h-3);q.c.fillStyle='#aab4bf';q.c.fillText((wave.t[hi]/1000).toFixed(3)+' s',q.w-62,h-3)
+ if(chosen&&best<=16)setTarget(chosen)
 }
-function rowAt(canvas,event,a,b){
- const r=canvas.getBoundingClientRect(),fraction=Math.max(0,Math.min(1,(event.clientX-r.left-86)/Math.max(1,r.width-98)));
- const target=wave.t[a]+fraction*(wave.t[b]-wave.t[a]);let l=a,h=b;
- while(l<h){const m=(l+h)>>1;if(wave.t[m]<target)l=m+1;else h=m}
- return l>a&&Math.abs(wave.t[l-1]-target)<Math.abs(wave.t[l]-target)?l-1:l
-}
-function zoom(a,b){
- if(!wave)return;const n=wave.t.length;
- a=Math.max(0,Math.min(n-1,Math.floor(a)));b=Math.max(a,Math.min(n-1,Math.ceil(b)));
- if(b-a<12){a=Math.max(0,a-6);b=Math.min(n-1,a+12)}
- lo=a;hi=b;draw()
-}
-$('zoomIn').onclick=()=>{const mid=(lo+hi)/2,w=(hi-lo)/4;zoom(mid-w,mid+w)};
-$('zoomOut').onclick=()=>{const mid=(lo+hi)/2,w=hi-lo;zoom(mid-w,mid+w)};
-$('reset').onclick=()=>zoom(0,wave.t.length-1);
-$('overview').onpointerdown=e=>{if(!wave)return;drag=rowAt($('overview'),e,0,wave.t.length-1);$('overview').setPointerCapture(e.pointerId)};
-$('overview').onpointerup=e=>{if(drag==null||!wave)return;const b=rowAt($('overview'),e,0,wave.t.length-1),a=drag;drag=null;
- if(Math.abs(a-b)<3){const width=Math.max(30,(hi-lo)/2);zoom(a-width,a+width)}else zoom(Math.min(a,b),Math.max(a,b))};
-$('overview').onpointercancel=()=>drag=null;
-$('detail').onpointerdown=e=>{if(!wave||!session||reviewBusy)return;detailDrag=rowAt($('detail'),e,lo,hi);$('detail').setPointerCapture(e.pointerId)};
-$('detail').onpointerup=e=>{if(detailDrag==null||!wave)return;const a=detailDrag,b=rowAt($('detail'),e,lo,hi);detailDrag=null;
- if(a===b){const existing=(wave.tasks||[]).find(v=>v.lo<=a&&v.hi>=a);if(existing)setTarget(existing.lo,existing.hi,false);else setTarget(Math.max(0,a-3),Math.min(wave.t.length-1,a+5),false)}
- else setTarget(Math.min(a,b),Math.max(a,b),false)
-};
-$('detail').onpointercancel=()=>detailDrag=null;
-$('detail').onpointermove=e=>{if(!wave)return;const i=rowAt($('detail'),e,lo,hi);
- $('hover').textContent='Row '+i+' · '+wave.t[i].toFixed(1)+' ms · original '+wave.original[i]+' → cleaned '+wave.state[i]+' · initial p '+wave.initial[i].toFixed(3)+' · final p '+wave.prob[i].toFixed(3)+' · certainty '+wave.certainty[i].toFixed(3)};
+$('overview').onclick=e=>pickDot($('overview'),e,0,wave?wave.t.length-1:0);
+$('detail').onclick=e=>pickDot($('detail'),e,lo,hi);
 new ResizeObserver(draw).observe($('detail'));
 setInterval(poll,3000);poll();draw()
 </script></body></html>

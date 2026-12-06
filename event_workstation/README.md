@@ -565,3 +565,17 @@ history and recordings are preserved. Iterative automatic labels may carry
 earlier fold-model feedback, so agreement is not independent physical truth;
 the fixed validation fold is the comparison reference. No guarantee that
 the uncertainty count decreases monotonically.
+
+### Simple dot review
+The default UI displays a full-file ACC overview and a local ACC, EMG and
+PointerState view with colored dots. No probability curves, area ranking,
+contact-window selection or fixed nine-sample rule. Each yellow dot maps to
+one contiguous unresolved run; pressing TAP or NOT TAP assigns its entire
+actual run, without expanding or clipping it. Green/red dots show effective
+human decisions and may be corrected. Model score and previous label appear
+as text. The review advances automatically, and the dataset-wide zero-unknown
+gate remains unchanged. The original V10 labeler stays intact; in future
+self-learning rounds stable high-confidence positive rows are no longer
+restricted by a sample-count cap. This can permit wider positive runs and
+must be checked against held-out gesture protection. Existing artifacts and
+reviews are not regenerated or erased.

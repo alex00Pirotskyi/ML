@@ -23,10 +23,11 @@ def test_resolve_recover_remove_and_leave_ambiguous():
     locked,cert=M.resolve(y,a,b,ever,locked=True)
     assert not locked.any() and np.all(cert==1)
 
-def test_broad_activation_not_promoted():
-    y=np.zeros(20,np.int8);p=np.full(20,.98)
-    state,cert=M.resolve(y,p,p,M.disagreement(y,p))
-    assert np.all(state==-1) and not cert.any()
+def test_stable_scores_have_no_fixed_sample_limit():
+    for n in (1,2,9,13,20,37):
+        y=np.zeros(n,np.int8);p=np.full(n,.98)
+        state,cert=M.resolve(y,p,p,M.disagreement(y,p))
+        assert np.all(state==1) and np.allclose(cert,.98)
 
 def test_clean_pair_does_not_train_on_peer_predictions(monkeypatch):
     a=dict(y=np.array([0,1,0]),nominal=np.zeros((3,2)),locked=np.array([False,False,True]))

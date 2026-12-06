@@ -65,9 +65,12 @@ def save(st,sid,run,row,n,lo,hi,decision,positive,request):
     if not 0<=lo<=hi<n or decision not in (-1,0,1):raise ValueError("Invalid review region")
     spans=[]
     if decision==1:
-        if len(positive)!=1:raise ValueError("Select a single TAP contact (1–9 samples)")
+        # Without explicit bounds, TAP resolves the complete selected dot.
+        # Older clients may still submit a subinterval, without a length cap.
+        if not positive:positive=[[lo,hi]]
+        if len(positive)!=1:raise ValueError("Expected a single TAP interval")
         a,b=positive[0]
-        if not lo<=a<=b<=hi or b-a+1>9:raise ValueError("TAP contact must contain 1–9 samples within the region")
+        if not lo<=a<=b<=hi:raise ValueError("TAP interval must be inside the selected dot")
         spans=[[a,b]]
     elif positive:raise ValueError("Only TAP can have a positive contact")
     with st.connect() as c:
