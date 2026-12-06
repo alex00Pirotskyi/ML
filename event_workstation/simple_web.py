@@ -12,7 +12,7 @@ import threading
 
 import numpy as np
 from fastapi import FastAPI,Depends,Header,HTTPException,Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse,FileResponse
 from pydantic import BaseModel,Field
 from typing import Literal
 from fastapi.middleware.gzip import GZipMiddleware
@@ -44,6 +44,9 @@ class Review(Cursor):
 
 class Undo(BaseModel):
     session_id:str=Field(pattern="^[0-9a-f]{32}$")
+
+class Train(Undo):
+    run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
 
 def _folder(st,run):
     if not RUN_ID.fullmatch(run):raise ValueError("Invalid run ID")
@@ -82,9 +85,8 @@ def plot_record(st,run,sha):
     _,reviews=H.snapshot(st)
     automatic=data.get("automatic_state",data["state"])
     state,human=H.apply(automatic,reviews.get(sha,[]))
-    # Only unresolved automatic regions are mandatory candidates. Explicit
-    # human UNSURE is already reviewed and is not queued again.
-    pending=(state<0)&~human if row["kind"] in E.POS else np.zeros(n,bool)
+    # UNSURE is not a binary answer, even if a human already inspected it.
+    pending=(state<0) if row["kind"] in E.POS else np.zeros(n,bool)
     tasks=[dict(lo=int(a),hi=int(b)) for a,b in M.runs(pending)]
     def series(a):return np.round(np.nan_to_num(a,nan=0.,posinf=0.,neginf=0.),5).tolist()
     return dict(record=row,t=t.tolist(),acc=series(acc),emg=series(emg),
@@ -96,7 +98,19 @@ def plot_record(st,run,sha):
 def create_app(st,token,*,no_auth=False):
     app=FastAPI(title="V10 self-learning",docs_url=None,redoc_url=None,openapi_url=None)
     app.add_middleware(GZipMiddleware,minimum_size=1024)
-    jobs=Jobs(st);mutex=threading.RLock()
+    jobs=Jobs(st);mutex=threading.RLock();gate_cache={}
+    def gate():
+        return M.review_state(st,gate_cache)
+    def editable():
+        if jobs.busy():raise HTTPException(409,"Wait for the active model job to complete")
+        if st.get("final_used") or verification.is_active(st):raise HTTPException(409,"Review is frozen")
+    def final_result():
+        run=st.get("latest_student")
+        if not run:return None
+        from . import student_artifacts as A
+        report=A.read_json(st.path/"students"/run/"report.json",{})
+        if not report.get("selflearn_run"):return None
+        return dict(id=run,folder=str(st.path/"students"/run),report=report)
     def auth(authorization:str=Header(default="")):
         if not no_auth and not hmac.compare_digest(authorization.encode(),("Bearer "+token).encode()):
             raise HTTPException(401,"Invalid access token")
@@ -121,20 +135,15 @@ def create_app(st,token,*,no_auth=False):
     def status():
         result=M.status(st)
         job=jobs.status()
-        current=result.get("progress") or {}
         latest=result.get("latest") or {}
-        run=current.get("run") if job.get("action")=="selflearn" and job.get("status")=="running" else latest.get("run")
-        available=0
-        if run:
-            try:available=len(manifest(st,run))
-            except ValueError:run=None
-        if not available and latest.get("run") and run!=latest["run"]:
-            run=latest["run"]
-            try:available=len(manifest(st,run))
-            except ValueError:run=None
+        run=latest.get("run")
+        available=len(manifest(st,run)) if run else 0
+        with mutex:
+            try:g=gate()
+            except (ValueError,OSError,RuntimeError,KeyError) as e:g=dict(run=run,ready=False,error=str(e),pending=[])
         return dict(job=job,progress=result["progress"],latest=result["latest"],plot_run=run,
                     available=available,frozen=bool(st.get("final_used")),sessions=H.list_sessions(st),
-                    human_revision=st.get("selflearn_review_revision",0))
+                    human_revision=st.get("selflearn_review_revision",0),gate=g,final=final_result())
 
     @app.post("/api/start",dependencies=protected)
     def start(body:Start):
@@ -145,12 +154,21 @@ def create_app(st,token,*,no_auth=False):
                 session=H.open_session(st,body.session_id,body.name)
                 current=M.status(st)
                 launched=False
-                if not jobs.busy() and (body.retrain or not current.get("latest")):
+                if body.retrain:
+                    editable()
+                    M.require_resolved(st,gate_cache)
                     jobs.start("selflearn",{"rounds":M.ROUNDS});launched=True
+                elif not jobs.busy() and not current.get("latest"):
+                    jobs.start("selflearn",{"rounds":M.ROUNDS});launched=True
+                latest=current.get("latest") or {}
+                if session["cursor"] and session["cursor"]["run"]!=latest.get("run"):
+                    session["cursor"]=None
                 return dict(session=session,started=launched,job=jobs.status())
             except (RuntimeError,ValueError,OSError) as e:raise HTTPException(409,str(e)) from e
 
     def checked_record(body):
+        latest=M.status(st)["latest"] or {}
+        if body.run!=latest.get("run"):raise ValueError("Open the latest completed learning round")
         row=next((r for r in manifest(st,body.run) if r["sha"]==body.sha),None)
         if not row or not 0<=body.row_index<row["rows"]:raise ValueError("Unknown recording or row")
         return row
@@ -165,18 +183,43 @@ def create_app(st,token,*,no_auth=False):
     @app.post("/api/review",dependencies=protected)
     def review(body:Review):
         with mutex:
-            if st.get("final_used") or verification.is_active(st):raise HTTPException(409,"Review is frozen")
+            editable()
             try:
                 row=checked_record(body)
                 H.save(st,body.session_id,body.run,row,row["rows"],body.lo,body.hi,body.decision,body.positive,body.request)
-                return {"saved":True,"revision":st.get("selflearn_review_revision",0)}
+                return {"saved":True,"revision":st.get("selflearn_review_revision",0),"gate":gate()}
             except ValueError as e:raise HTTPException(409,str(e)) from e
 
     @app.post("/api/undo",dependencies=protected)
     def undo(body:Undo):
         with mutex:
-            if st.get("final_used") or verification.is_active(st):raise HTTPException(409,"Review is frozen")
-            return {"cursor":H.undo(st,body.session_id)}
+            editable()
+            cursor=H.undo(st,body.session_id)
+            if cursor:
+                latest=M.status(st)["latest"] or {}
+                cursor["run"]=latest.get("run") or cursor["run"]
+            return {"cursor":cursor,"gate":gate()}
+
+    @app.post("/api/train",dependencies=protected)
+    def train(body:Train):
+        with mutex:
+            editable()
+            try:
+                H.open_session(st,body.session_id)
+                g=M.require_resolved(st,gate_cache)
+                if body.run!=g["run"]:raise RuntimeError("Open the latest completed learning round")
+                return jobs.start("train",{"selflearn":True,"confirm":True})
+            except (ValueError,RuntimeError,OSError) as e:raise HTTPException(409,str(e)) from e
+
+    @app.get("/api/models/{run}",dependencies=protected)
+    def models(run:str):
+        from . import student_artifacts as A
+        try:
+            file=A.artifact_path(st,run,"models.zip")
+            report=A.read_json(file.parent/"report.json",{})
+            if not report.get("selflearn_run"):raise ValueError("Not a self-learning training run")
+            return FileResponse(file,filename="models.zip")
+        except (ValueError,OSError) as e:raise HTTPException(404,str(e)) from e
 
     @app.get("/api/recordings",dependencies=protected)
     def recordings(run:str=Query(pattern=r"^\d{8}-\d{6}-\d+$")):
@@ -184,7 +227,12 @@ def create_app(st,token,*,no_auth=False):
         except ValueError as e:raise HTTPException(404,str(e)) from e
         # The interesting recordings appear first, but every saved
         # development recording remains selectable.
-        rows.sort(key=lambda r:(r["kind"] not in E.POS,-(r["recovered_tap_rows"]+r["removed_tap_rows"]+r["uncertain"]),r["path"]))
+        with mutex:
+            latest=M.status(st)["latest"] or {}
+            pending={v["sha"]:v for v in gate()["pending"]} if latest.get("run")==run else {}
+        for row in rows:
+            row["remaining"]=pending.get(row["sha"],{}).get("rows",0)
+        rows.sort(key=lambda r:(not r["remaining"],r["kind"] not in E.POS,-r["remaining"],r["path"]))
         return {"recordings":rows}
 
     @app.get("/api/plot/{sha}",dependencies=protected)

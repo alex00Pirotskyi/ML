@@ -23,7 +23,8 @@ from joblib import dump
 
 from . import binary_f1 as BF, engine as E, reference64 as R, student as S, selflearn_review as H
 
-POLICY="v10-disagreement-selflearn-v1"
+POLICY="v10-disagreement-cycle-v2"
+PREVIOUS_POLICY="v10-disagreement-selflearn-v1"
 ROUNDS=3
 NEG_DISAGREEMENT=.5
 POS_DISAGREEMENT=.05
@@ -82,6 +83,68 @@ def status(st):
     root=st.path/"selflearn"
     return dict(progress=_read(root/"progress.json"),latest=_read(root/"latest.json"))
 
+def completed_round(st,latest=None):
+    latest=latest if latest is not None else status(st)["latest"]
+    if not latest:raise RuntimeError("Complete the first learning round")
+    run_id=latest.get("run","")
+    if not re.fullmatch(r"\d{8}-\d{6}-\d+",run_id):raise RuntimeError("Invalid learning round")
+    folder=st.path/"selflearn"/run_id
+    rows=json.loads((folder/"manifest.json").read_text())
+    if not rows or len({r["sha"] for r in rows})!=len(rows):raise RuntimeError("Incomplete or duplicate recording manifest")
+    if latest.get("files") is not None and (latest["files"]!=len(rows) or {r["fold"] for r in rows}!={1,2,3,4}):
+        raise RuntimeError("Completed round inventory is incomplete")
+    if any(r["fold"] not in (1,2,3,4) or not re.fullmatch(r"[0-9a-f]{64}",r["sha"]) for r in rows):
+        raise RuntimeError("Invalid recording manifest")
+    return latest,folder,rows
+
+def automatic_labels(folder,row):
+    with np.load(folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
+        y=z["automatic_state"] if "automatic_state" in z.files else z["state"]
+    if y.shape!=(row["rows"],) or not np.isin(y,[-1,0,1]).all():
+        raise RuntimeError("Invalid saved labels: "+row["path"])
+    if row["kind"] in E.NEG and np.any(y!=0):
+        raise RuntimeError("Hard negative was relabeled: "+row["path"])
+    if row["fold"]==S.VALID and np.any(y<0):
+        raise RuntimeError("Validation labels must stay binary")
+    return np.asarray(y,np.int8)
+
+def review_state(st,cache=None):
+    latest=status(st)["latest"]
+    if not latest:return dict(run=None,cycle=0,ready=False,uncertain_rows=None,uncertain_regions=None,uncertain_files=None,pending=[])
+    cache={} if cache is None else cache
+    run_id=latest["run"];revision=st.get("selflearn_review_revision",0)
+    if cache.get("run")==run_id and cache.get("revision")==revision:return cache["result"]
+    latest,folder,rows=completed_round(st,latest)
+    if cache.get("run")!=run_id:
+        cache.clear()
+        cache["arrays"]={r["sha"]:automatic_labels(folder,r) for r in rows}
+        cache["run"]=run_id
+    revision,reviews=H.snapshot(st)
+    pending=[];total=0;regions=0;reviewed=0
+    for row in rows:
+        if row["fold"] not in E.DEV:continue
+        auto=cache["arrays"][row["sha"]]
+        y,human=H.apply(auto,reviews.get(row["sha"],[])) if row["kind"] in E.POS else (auto,np.zeros(len(auto),bool))
+        mask=y<0
+        count=int(mask.sum())
+        reviewed+=int((human&~mask).sum())
+        if count:
+            blocks=list(runs(mask));regions+=len(blocks);total+=count
+            pending.append(dict(sha=row["sha"],first=int(blocks[0][0]),rows=count,regions=len(blocks)))
+    pending.sort(key=lambda p:(-p["rows"],p["sha"]))
+    result=dict(run=run_id,cycle=int(latest.get("cycle",1)),ready=total==0,
+        uncertain_rows=total,uncertain_regions=regions,uncertain_files=len(pending),
+        reviewed_rows=reviewed,revision=revision,pending=pending)
+    cache.update(revision=revision,result=result)
+    return result
+
+def require_resolved(st,cache=None):
+    gate=review_state(st,cache)
+    if not gate["ready"]:
+        if gate["run"] is None:raise RuntimeError("Complete the first learning round")
+        raise RuntimeError(f'{gate["uncertain_rows"]} uncertain samples in {gate["uncertain_regions"]} regions remain. Resolve every state=-1 before continuing.')
+    return gate
+
 def _records(st):
     # Use the existing checked recording inventory, not old event labels.
     # If no workstation inventory exists, check source files directly
@@ -122,11 +185,14 @@ def _records(st):
         if len(rows)%50==0:print("SELFLEARN INVENTORY",len(rows),"checked recordings",flush=True)
     return rows
 
-def prepare(st,row,names,cache):
+def prepare(st,row,names,cache,baseline=None):
     sha=row["sha"];rel=row["path"].removesuffix(".gz")
     src=E.data_path(row["path"])
     df,_=E.read_df(src,sha)
-    y,info=BF.B.labels(df,row["kind"],Path(rel).name,"v10",src)
+    if baseline is None:
+        y,info=BF.B.labels(df,row["kind"],Path(rel).name,"v10",src)
+    else:
+        y,info=baseline,dict(status="saved_v10_baseline")
     y=np.asarray(y,np.int8)
     if len(y)!=len(df) or not np.isin(y,[0,1]).all():raise RuntimeError("V10 did not return binary labels")
     ts=df["Timestamp"].to_numpy(np.int64)
@@ -203,18 +269,18 @@ def _sum(rows):
     return {k:sum(int(r[k]) for r in rows) for k in rows[0]} if rows else {}
 
 def save_labels(folder,it,state,certainty,previous,current,ever,validation=False,initial=None,automatic_state=None):
-    row=it["row"];sha=row["sha"];y=it["y"]
+    row=it["row"];sha=row["sha"];y=it.get("original",it["y"])
     target=folder/"labels"/(sha+".npz")
     initial=previous if initial is None else initial
     automatic_state=state if automatic_state is None else automatic_state
-    R._atomic_npz(target,t=it["t"],timestamp=it["ts"],original=y,state=state,automatic_state=automatic_state,certainty=certainty,
+    R._atomic_npz(target,t=it["t"],timestamp=it["ts"],original=y,input_state=it["y"],state=state,automatic_state=automatic_state,certainty=certainty,
                   ml_prob=current,ml_prob_prev=previous,ml_prob_initial=initial,disagreed=ever)
     # Portable per-row diagnostics, keyed by the immutable source SHA and
     # original row index. No copying millions of raw sensor feature columns.
     csv=folder/"labels"/(sha+".csv.gz")
     tmp=csv.with_suffix(".tmp")
     pd.DataFrame(dict(row=np.arange(len(y)),timestamp=it["ts"],state_original=y,
-        state=state,ml_prob=current,ml_prob_prev=previous,ml_prob_initial=initial,label_certainty=certainty,
+        state_input=it["y"],state=state,ml_prob=current,ml_prob_prev=previous,ml_prob_initial=initial,label_certainty=certainty,
         label_uncertain=(state<0).astype(np.int8),label_disagreed=ever.astype(np.int8))).to_csv(
         tmp,index=False,compression="gzip",float_format="%.7g")
     tmp.replace(csv)
@@ -241,28 +307,54 @@ def validation_report(model,items):
 def run(st,rounds=ROUNDS):
     if st.get("final_used"):raise RuntimeError("Final fold already opened")
     if not 2<=rounds<=5:raise ValueError("Use 2–5 self-learning rounds")
+    parent=status(st)["latest"]
+    previous_folder=None;previous_rows={}
+    if parent:
+        require_resolved(st)
+        parent,previous_folder,old_rows=completed_round(st,parent)
+        previous_rows={r["sha"]:r for r in old_rows}
+    cycle=int(parent.get("cycle",1))+1 if parent else 1
     root=st.path/"selflearn";root.mkdir(parents=True,exist_ok=True)
     stamp=time.strftime("%Y%m%d-%H%M%S")+"-"+str(time.time_ns())
     folder=root/stamp;folder.mkdir();(folder/"labels").mkdir()
     cache=root/"cache";cache.mkdir(exist_ok=True)
     started=time.time()
     def progress(stage,**extra):
-        E.atomic_json(root/"progress.json",dict(policy=POLICY,run=stamp,stage=stage,rounds=rounds,**extra))
+        E.atomic_json(root/"progress.json",dict(policy=POLICY,run=stamp,cycle=cycle,stage=stage,rounds=rounds,**extra))
     try:
         progress("inventory")
         rows=_records(st)
         if {r["fold"] for r in rows}!={1,2,3,4}:raise RuntimeError("Checked inventory must contain development folds 1–3 and validation 4")
+        if parent and set(previous_rows)!={r["sha"] for r in rows}:
+            raise RuntimeError("Recording inventory changed; cannot continue this labeling cycle")
         names=BF.B.F.legacy_model_inputs()
+        baseline_signature=parent.get("v10_signature") if parent else None
+        baseline_signature=baseline_signature or BF.B.label_signature("v10")
         # Only development features are prepared before fitting. Validation
         # data cannot influence masks, selection, thresholds or any model fit.
         dev=defaultdict(list)
         human_revision_new,human_reviews=H.snapshot(st)
         development=[r for r in rows if r["fold"] in E.DEV]
         for i,row in enumerate(development,1):
-            it=prepare(st,row,names,cache)
+            if parent:
+                old=previous_rows[row["sha"]]
+                if any(old[k]!=row[k] for k in ("path","fold","kind")):raise RuntimeError("Recording metadata changed")
+                with np.load(previous_folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
+                    original=z["original"]
+                    old_timestamp=z["timestamp"]
+                it=prepare(st,row,names,cache,baseline=original)
+                if not np.array_equal(old_timestamp,it["ts"]):raise RuntimeError("Recording timestamps changed")
+                automatic=automatic_labels(previous_folder,old)
+            else:
+                it=prepare(st,row,names,cache)
+                automatic=it["y"].copy()
+            it["original"]=it["y"].copy()
+            it["auto_input"]=automatic
             it["human"]=human_reviews.get(row["sha"],[]) if row["kind"] in E.POS else []
+            it["y"],it["human_mask"]=H.apply(automatic,it["human"])
+            if not np.isin(it["y"],[0,1]).all():raise RuntimeError("All uncertain labels must be resolved before the next teacher")
             dev[row["fold"]].append(it)
-            if i%25==0 or i==len(development):progress("v10_baseline",files=i,total_files=len(development))
+            if i%25==0 or i==len(development):progress("previous_labels" if parent else "v10_baseline",files=i,total_files=len(development))
         pools={fold:training_pool(dev[fold]) for fold in E.DEV}
         # Previously saved human labels are an evaluation-only diagnostic.
         # They are never used to choose masks, thresholds or pseudo-labels.
@@ -284,8 +376,8 @@ def run(st,rounds=ROUNDS):
                     with np.load(it["feature"],allow_pickle=False) as z:p=predict(model,z["x"])
                     predictions[sha]=p
                     if step==1:initial[sha]=p.copy()
-                    uncertain[sha]|=disagreement(y,p,row["kind"] in E.NEG)
-                    R.add_counts(conf,R.confusion(y,p>=S.FIRE))
+                    uncertain[sha]|=disagreement(y,p,row["kind"] in E.NEG)&~it["human_mask"]
+                    R.add_counts(conf,R.confusion(it["original"],p>=S.FIRE))
                     if reviewed.get(sha) and row["kind"] in E.POS:
                         c=R.reviewed_event_confusion(it["t"],S.replay(it["t"],p),reviewed[sha])
                         R.add_counts(audit[step]["all"],c)
@@ -301,8 +393,11 @@ def run(st,rounds=ROUNDS):
             for i,it in enumerate(dev[fold],1):
                 row=it["row"];sha=row["sha"]
                 state,certainty=resolve(it["y"],previous[sha],predictions[sha],uncertain[sha],row["kind"] in E.NEG)
-                automatic_state=state
-                state,human=H.apply(state,it.get("human",[]))
+                # Never bake a human decision into its automatic fallback.
+                # Undo can still expose the previous automatic label.
+                automatic_state=state.copy()
+                automatic_state[it["human_mask"]]=it["auto_input"][it["human_mask"]]
+                state,human=H.apply(automatic_state,it.get("human",[]))
                 manifests.append(save_labels(folder,it,state,certainty,previous[sha],predictions[sha],uncertain[sha],initial=initial[sha],automatic_state=automatic_state))
                 if i%25==0 or i==len(dev[fold]):
                     E.atomic_json(folder/"manifest.partial.json",manifests)
@@ -311,9 +406,9 @@ def run(st,rounds=ROUNDS):
         # Train one baseline and one cleaned reference model using all
         # development folds. Validation 4 is opened only after both are fixed.
         progress("validation_models")
-        if any(it.get("human") for items in dev.values() for it in items):
+        if parent or any(it.get("human") for items in dev.values() for it in items):
             del pools
-            baseline_pools=[training_pool(dev[f],use_human=False) for f in E.DEV]
+            baseline_pools=[training_pool([dict(it,y=it["original"]) for it in dev[f]],use_human=False) for f in E.DEV]
             baseline,size0=fit(baseline_pools,[np.ones(len(p["y"]),bool) for p in baseline_pools])
             del baseline_pools
         else:
@@ -332,7 +427,13 @@ def run(st,rounds=ROUNDS):
         valid=[]
         for row in rows:
             if row["fold"]!=S.VALID:continue
-            it=prepare(st,row,names,cache);valid.append(it)
+            if parent:
+                with np.load(previous_folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
+                    original=z["original"];old_timestamp=z["timestamp"]
+                it=prepare(st,row,names,cache,baseline=original)
+                if not np.array_equal(old_timestamp,it["ts"]):raise RuntimeError("Validation timestamps changed")
+            else:it=prepare(st,row,names,cache)
+            valid.append(it)
             with np.load(it["feature"],allow_pickle=False) as z:p=predict(final,z["x"])
             y=it["y"]
             cert=np.where(y==1,p,1-p).astype(np.float32)
@@ -344,11 +445,12 @@ def run(st,rounds=ROUNDS):
                         baseline_bytes=size0,selflearn_bytes=size1)
         count_keys=("rows","original_tap","tap","not_tap","uncertain","disagreed","recovered_tap_rows","removed_tap_rows")
         totals=_sum([{k:m[k] for k in count_keys} for m in manifests if m["fold"] in E.DEV])
-        report=dict(policy=POLICY,run=stamp,folder=str(folder),rounds=rounds,files=len(manifests),
+        report=dict(policy=POLICY,run=stamp,folder=str(folder),cycle=cycle,parent_run=parent["run"] if parent else None,
+            rounds=rounds,files=len(manifests),
             totals=totals,folds=summaries,validation=comparison,feature_count=len(names),
             human_revision=human_revision,selflearn_review_revision=human_revision_new,
             human_audit={str(step):{k:R.summarize(v) for k,v in kinds.items()} for step,kinds in audit.items()},
-            v10_signature=BF.B.label_signature("v10"),budget_bytes=BUDGET,
+            v10_signature=baseline_signature,budget_bytes=BUDGET,
             duration_s=time.time()-started,note="Development scores compare against imperfect V10 labels, not physical truth. Validation fold 4 is never relabeled or fitted. Certainty is stable model score support, not a calibrated probability of correctness.")
         E.atomic_json(folder/"manifest.json",manifests)
         E.atomic_json(folder/"report.json",report)
@@ -360,12 +462,10 @@ def run(st,rounds=ROUNDS):
         raise
 
 def copy_labels(st,records,label_dir):
-    latest=status(st)["latest"]
-    if not latest or latest.get("policy")!=POLICY:raise RuntimeError("Run V10 self-learning first")
-    run_id=latest["run"]
-    if not re.fullmatch(r"\d{8}-\d{6}-\d+",run_id):raise RuntimeError("Invalid self-learning run ID")
-    folder=st.path/"selflearn"/run_id
-    manifest={r["sha"]:r for r in json.loads((folder/"manifest.json").read_text())}
+    gate=require_resolved(st)
+    latest,folder,rows=completed_round(st)
+    if latest.get("policy") not in (POLICY,PREVIOUS_POLICY):raise RuntimeError("Run V10 self-learning first")
+    manifest={r["sha"]:r for r in rows}
     if set(manifest)!={r["sha"] for _,r in records}:raise RuntimeError("Recording inventory changed; rerun self-learning")
     summaries=[]
     _,human_reviews=H.snapshot(st)
@@ -380,7 +480,26 @@ def copy_labels(st,records,label_dir):
             raise RuntimeError("Validation labels must remain V10")
         if row["kind"] in E.NEG and np.any(y!=0):raise RuntimeError("Hard negative relabeled")
         if row["fold"] in E.DEV and row["kind"] in E.POS:y,_=H.apply(y,human_reviews.get(row["sha"],[]))
+        if np.any(y<0):raise RuntimeError("Uncertain labels remain: "+row["path"])
         rel=BF.B._rel(rec);path=label_dir/rec.category/(Path(rel).name+".npy")
         path.parent.mkdir(parents=True,exist_ok=True);np.save(path,y,allow_pickle=False)
-        summaries.append(dict(rel=rel,**m))
+        summaries.append(dict(rel=rel,**(m|dict(tap=int((y==1).sum()),not_tap=int((y==0).sum()),uncertain=0))))
     return latest,summaries
+
+def training_records(st):
+    """Map the verified self-learning inventory back to original F1 records."""
+    require_resolved(st)
+    _,_,manifest=completed_round(st)
+    root=E.ROOT/"DATA"
+    client=E.load_roadmap(root/"fold_roadmap_files.json",root)
+    if client.plan!=E.FILE_PLAN or client.n_folds!=5:raise RuntimeError("Expected five gesture-aware recording folds")
+    rows=_records(st)
+    if {r["sha"] for r in rows}!={r["sha"] for r in manifest}:raise RuntimeError("Recording inventory changed")
+    lookup={BF.B._rel(rec):rec for rec in client.get_records("DATA_TAP") if rec.fold_id in (1,2,3,4)}
+    result=[]
+    for row in rows:
+        rec=lookup.get(row["path"].removesuffix(".gz"))
+        if rec is None or rec.category!=row["kind"] or rec.fold_id!=row["fold"]:
+            raise RuntimeError("Recording does not match F1 roadmap")
+        result.append((rec,row))
+    return client,result,{}

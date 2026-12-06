@@ -202,10 +202,11 @@ class Predictor:
         # Small per-recording inference is faster with a single worker.
         return m.get_booster().inplace_predict(a) if hasattr(m,"get_booster") else m.predict_proba(a)[:,1]
 
-def validation_records(st,names,fold=S.VALID,final=False):
+def validation_records(st,names,fold=S.VALID,final=False,rows=None):
     if fold==S.FINAL and not final:raise RuntimeError("Final fold requires explicit final evaluation")
-    with st.connect() as c:
-        rows=[dict(x) for x in c.execute("SELECT * FROM rec WHERE fold=? AND quality=? ORDER BY sha",(fold,"reserved" if final else "checked"))]
+    if rows is None:
+        with st.connect() as c:
+            rows=[dict(x) for x in c.execute("SELECT * FROM rec WHERE fold=? AND quality=? ORDER BY sha",(fold,"reserved" if final else "checked"))]
     records=[]
     contact=S.ContactModel() if final else None
     for i,r in enumerate(rows):
@@ -236,7 +237,10 @@ def configure_trainer():
     os.environ["TAP_F1_COMPUTE_FRAMES"]="1"
 
 def train(st,settings):
-    if not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Initialize first")
+    if settings.get("selflearn"):
+        from .selflearn import require_resolved
+        require_resolved(st)
+    elif not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Initialize first")
     if st.get("final_used"):raise RuntimeError("Final fold already opened")
     configure_trainer()
     stamp=time.strftime("%Y%m%d-%H%M%S")+"-"+str(time.time_ns()%1000000)
@@ -251,13 +255,14 @@ def train(st,settings):
     def stage(name,**extra):S.train_progress(out,name,finished,total=TOTAL_TRIALS,**extra)
     try:
         stage("snapshot")
-        client,records,corrections=canonical_records(st)
         selflearn_run=None
         if settings.get("selflearn"):
-            from .selflearn import copy_labels
+            from .selflearn import copy_labels,training_records
+            client,records,corrections=training_records(st)
             stage("binary_labels")
             selflearn_run,summaries=copy_labels(st,records,label_dir)
             corrections={}
+        else:client,records,corrections=canonical_records(st)
         # No row-level teacher from an older experiment (which may have
         # fitted on fold 0 or 4) is imported. Retain the corrections only.
         atomic_json(out/"events.json",{"policy":BINARY_POLICY,"review_revision":review_revision,
@@ -342,7 +347,7 @@ def train(st,settings):
         candidates=sorted(zip(models,infos),key=lambda x:(-float(x[1]["cv_f1_score"]),int(x[1]["model_size_bytes"])))
         if not candidates:raise RuntimeError("Original F1 trainer returned no candidate models")
         stage("validation")
-        val=validation_records(st,names)
+        val=validation_records(st,names,rows=[r for _,r in records if r["fold"]==S.VALID] if selflearn_run else None)
         selected=[];errors=[]
         caps={k:float(settings.get(k,1.0)) for k in ("finger","fist","hand","other")}
         for model,info in candidates[:S.TOP_MODELS]:

@@ -62,7 +62,7 @@ def worker(st,action,settings):
             atomic_json(st.path/"job.json",{"status":"running","action":action,"started":time.time(),"pid":os.getpid()})
             # Automatic self-learning is independent of all previous review
             # policies. Do not migrate or mutate the old event database.
-            if action!="selflearn":apply_truth_policy(st)
+            if action!="selflearn" and not (action=="train" and settings.get("selflearn")):apply_truth_policy(st)
             if action=="initialize":
                 scan(st)
                 expand_impacts(st)

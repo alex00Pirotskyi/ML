@@ -7,12 +7,12 @@
 @media(max-width:650px){main{padding:10px}.card{padding:12px}#detail{height:390px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body><main>
 <header><h1>V10 self-learning</h1><p>Automatic label cleaning · human corrections · 64 KiB</p></header>
-<section class="card"><div class="bar"><select id="session" aria-label="Saved session"><option value="">New session</option></select><input id="sessionName" class="grow" placeholder="Session name" maxlength="80"><button id="start" disabled>Start / Resume</button><button id="update" hidden>Update model</button></div><p id="sessionStatus">Choose a saved session or enter a new name.</p></section>
+<section class="card"><div class="bar"><select id="session" aria-label="Saved session"><option value="">New session</option></select><input id="sessionName" class="grow" placeholder="Session name" maxlength="80"><button id="start" disabled>Start / Resume</button><button id="update" disabled>Next learning round</button><button id="train" disabled>Train final 14 KiB F1</button></div><p id="sessionStatus">Choose a saved session or enter a new name.</p><p id="gateStatus">Complete the first learning round.</p></section>
 <div id="auth" class="card" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required><button type="submit">Connect</button></form></div>
 <div id="error" role="alert"></div>
 <section class="card">
  <div class="bar"><strong id="stage">Ready</strong><span class="grow"></span><span class="small" id="progressText"></span></div><progress id="progress" max="1" value="0"></progress>
- <p id="summary">Start runs the original V10 labeler, finds disagreements and refits without manual review.</p>
+ <p id="summary">1. V10 labels → 2. Teacher → 3. Mark disagreements -1 → 4. Self-learning → 5. Resolve every uncertain region.</p>
  <details id="logDetails"><summary class="small">Server log</summary><pre id="log"></pre></details>
 </section>
 <section id="results" class="card" hidden>
@@ -21,6 +21,7 @@
  <p class="small">Fold 4 uses unchanged V10 reference labels. Human-event metrics use saved reviews for evaluation only. Neither is proof of perfect physical TAP recognition.</p>
  <p class="small">Saved labels and models: <code id="folder"></code></p>
 </section>
+<section id="finalResult" class="card" hidden><div class="bar"><h2 class="grow">Final trained models</h2><button id="download">Download models (.zip)</button></div><p id="finalInfo"></p></section>
 <section id="inspection" class="card">
  <div class="bar"><h2 class="grow">Verify the labels</h2><span id="available" class="small">No completed recordings yet</span></div>
  <div class="bar"><input id="filter" class="grow" type="search" placeholder="Filter filename / gesture"><button id="prev" disabled>Previous</button><button id="next" disabled>Next</button></div>
@@ -28,7 +29,7 @@
  <div class="bar" style="margin:10px 0"><span id="fileStats" class="small grow">Results appear as the recordings are processed.</span><button id="zoomIn" disabled>Zoom in</button><button id="zoomOut" disabled>Zoom out</button><button id="reset" disabled>Full file</button></div>
  <div class="legend"><span><b style="color:#82b8f9">━</b> Final ML probability</span><span><b style="color:#89919b">┄</b> Initial ML probability</span><span><b style="color:#78d5ad">┄</b> Label certainty</span><span><b style="color:#e3c076">■</b> Disagreement</span><span><b style="color:#78d5ad">■</b> TAP</span><span><b style="color:#f28d92">■</b> Uncertain / excluded</span></div>
  <div class="plot-wrap"><canvas id="overview"></canvas><canvas id="detail"></canvas></div>
- <div class="bar" style="margin:12px 0"><strong id="reviewTarget" class="grow">Start or resume a session to review uncertain regions</strong><button id="tap" disabled style="background:#237c65">1 · TAP</button><button id="notTap" disabled style="background:#78383e">2 · NOT TAP</button><button id="unsure" disabled>3 · UNSURE</button><button id="skip" disabled>Next region ↵</button><button id="undo" disabled>Undo Z</button></div>
+ <div class="bar" style="margin:12px 0"><strong id="reviewTarget" class="grow">Start or resume a session to review uncertain regions</strong><button id="tap" disabled style="background:#237c65">1 · TAP</button><button id="notTap" disabled style="background:#78383e">2 · NOT TAP</button><button id="unsure" disabled>3 · UNSURE / defer</button><button id="skip" disabled>Next unresolved ↵</button><button id="undo" disabled>Undo Z</button></div>
  <p id="hover" class="small">Drag over the overview to zoom. Click or drag the detail plot to select a manual region. Green inside the highlighted region is the proposed TAP contact.</p>
  <p class="small">ACC: log power, X/Y/Z (bins 1–5). EMG: log PSD magnitude, three channels. Original and cleaned labels are aligned by source row index.</p>
 </section>
@@ -37,7 +38,7 @@
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
 let token='',connected=OPEN_ACCESS,loading=false,starting=false,run=null,listKey='',all=[],visible=[],wave=null,lo=0,hi=0,drag=null,plotSeq=0,selected='',lastJob=null;
-let session=null,savedCursor=null,sessionKey='',target=null,contact=null,reviewBusy=false,detailDrag=null,humanRevision=0,modelRevision=0,sessionChoice='',sessionInit=false,pendingUpdate=false;
+let session=null,savedCursor=null,sessionKey='',target=null,contact=null,reviewBusy=false,detailDrag=null,humanRevision=0,modelRevision=0,sessionChoice='',sessionInit=false,pendingUpdate=false,gateState={ready:false,pending:[]},latestRun=null,finalResult=null,serverFrozen=false;
 try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
 connected=connected||!!token;$('auth').hidden=connected;
 const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
@@ -100,7 +101,7 @@ function renderResults(q){
 }
 function stageText(p){
  if(!p)return 'Ready';
- return ({inventory:'Checking recordings',v10_baseline:'Creating original V10 labels',fitting:'Training reference model',cleaning_training_folds:'Excluding disagreements',saving_labels:'Saving cleaned labels',validation_models:'Training comparison models',evaluating_validation:'Evaluating validation fold',complete:'Complete',failed:'Failed'})[p.stage]||p.stage
+ return ({inventory:'Checking recordings',v10_baseline:'Creating original V10 labels',previous_labels:'Loading fully corrected labels',fitting:'Training reference model',cleaning_training_folds:'Excluding disagreements',saving_labels:'Saving cleaned labels',validation_models:'Training comparison models',evaluating_validation:'Evaluating validation fold',complete:'Complete',failed:'Failed'})[p.stage]||p.stage
 }
 async function poll(){
  if(!connected||loading)return;loading=true;
@@ -108,25 +109,23 @@ async function poll(){
   const q=await api('status');lastJob=q.job;
   const busy=q.job.status==='running',p=q.progress;
   updateSessions(q.sessions||[]);humanRevision=q.human_revision||0;modelRevision=q.latest?.selflearn_review_revision||0;
+  latestRun=q.plot_run;serverFrozen=!!q.frozen;
   $('start').disabled=starting||q.frozen;$('start').textContent=starting?'Connecting…':'Start / Resume';
-  $('update').hidden=!session||humanRevision<=modelRevision;$('update').disabled=busy||starting||q.frozen;
-  $('stage').textContent=q.frozen?'Final fold frozen':busy&&q.job.action!=='selflearn'?'Previous job running':q.job.status==='failed'||q.job.status==='interrupted'?'Failed / interrupted':busy&&!p?'Worker starting':stageText(p);
+  renderGate(q.gate);renderFinal(q.final);
+  $('stage').textContent=q.frozen?'Final fold frozen':busy&&q.job.action!=='selflearn'?'Final F1 training running':q.job.status==='failed'||q.job.status==='interrupted'?'Failed / interrupted':busy&&!p?'Worker starting':stageText(p);
   if(busy||q.job.error)$('logDetails').open=true;
-  $('progressText').textContent=p?[p.fold?'Fold '+p.fold+'/3':'',p.round?'Round '+p.round+'/'+p.rounds:'',p.files?num(p.files)+' / '+num(p.total_files)+' files':''].filter(Boolean).join(' · '):'';
+  $('progressText').textContent=p?[p.cycle?'Learning cycle '+p.cycle:'',p.fold?'Fold '+p.fold+'/3':'',p.round?'Round '+p.round+'/'+p.rounds:'',p.files?num(p.files)+' / '+num(p.total_files)+' files':''].filter(Boolean).join(' · '):'';
   const progress=$('progress');
   if(busy&&p?.files&&p.total_files){progress.max=p.total_files;progress.value=p.files}else if(busy){progress.removeAttribute('value')}else{progress.max=1;progress.value=p?.stage==='complete'?1:0}
-  $('summary').textContent=q.job.error||p?.error||(busy?'Worker running: '+q.job.action+'. Saved recordings can be reviewed while the next results are being generated.':q.latest?'Model results saved. Resume your session to continue correcting.':'Enter a name and press Start to launch V10 self-learning.');
+  $('summary').textContent=q.job.error||p?.error||(busy?'Worker running: '+q.job.action+'. Review is locked until the new result is complete.':q.latest?'Resolve every remaining uncertainty before next round or final training.':'Enter a name and press Start to launch V10 self-learning.');
   if(q.job.error)err(new Error(q.job.error));
   $('log').textContent=q.job.log||'';renderResults(q.latest);
   if(session&&q.plot_run&&q.available){
-   // Keep the old plot during fitting; switch only once the requested new
-   // generation is complete and no answer is being submitted.
-   if(pendingUpdate&&!busy&&!reviewBusy&&q.latest?.run&&q.latest.run!==run){
-    savedCursor=selected?{sha:selected,row_index:target?.lo||lo}:null;
-    run=null;listKey='';selected='';wave=null;target=null;contact=null;plotSeq++;pendingUpdate=false
-   }
-   const wanted=run||q.plot_run;
-   const key=wanted+':'+(wanted===q.plot_run?q.available:'saved');
+   // A completed generation is the only editable round. Automatically
+   // switch all clients after the next generation is published.
+   if(run&&run!==q.plot_run&&!reviewBusy){savedCursor=null;run=null;listKey='';selected='';wave=null;target=null;contact=null;plotSeq++;pendingUpdate=false}
+   const wanted=q.plot_run;
+   const key=wanted+':'+q.available;
    if(key!==listKey){
     const data=await api('recordings?run='+encodeURIComponent(wanted));
     if(run!==wanted){run=wanted;selected='';wave=null;target=null;plotSeq++;draw()}
@@ -136,8 +135,33 @@ async function poll(){
   nav()
  }catch(e){err(e)}finally{loading=false}
 }
+function renderGate(g){
+ gateState=g||{ready:false,pending:[]};
+ $('gateStatus').textContent=g?.error?g.error:g?.run?'Cycle '+g.cycle+' · '+num(g.uncertain_rows)+' uncertain samples · '+num(g.uncertain_regions)+' regions · '+num(g.uncertain_files)+' files'+(g.ready?' · Ready for next round or final training':' · All must be resolved'):'Complete the first learning round.';
+ const busy=lastJob?.status==='running'||starting||reviewBusy||serverFrozen;
+ $('update').disabled=busy||!session||!g?.ready;
+ $('train').disabled=busy||!session||!g?.ready;
+}
+function renderFinal(result){
+ finalResult=result;$('finalResult').hidden=!result;
+ if(result){const w=result.report.winner||{};$('finalInfo').textContent='Run '+result.id+' · CV F1 '+pct(w.cv_f1)+' · '+num(w.bytes||w.size_bytes)+' bytes · '+result.folder}
+}
+$('download').onclick=async()=>{
+ if(!finalResult)return;
+ try{
+  const response=await fetch('/api/models/'+encodeURIComponent(finalResult.id),{headers:{Authorization:'Bearer '+token}});
+  if(!response.ok)throw Error('Model bundle unavailable');
+  const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download='models.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+ }catch(e){err(e)}
+};
+$('train').onclick=async()=>{
+ if(!session||!gateState.ready||reviewBusy||lastJob?.status==='running')return;
+ starting=true;err(null);renderGate(gateState);
+ try{await api('train',{session_id:session.id,run:gateState.run});lastJob={status:'running',action:'train'};$('stage').textContent='Starting final F1 training';$('logDetails').open=true}
+ catch(e){err(e)}finally{starting=false;await poll()}
+};
 async function openSession(retrain=false){
- if(starting||reviewBusy)return;
+ if(starting||reviewBusy||(retrain&&!gateState.ready))return;
  const sid=retrain?session?.id:$('session').value,name=$('sessionName').value.trim();
  if(!sid&&!name){err(new Error('Enter a session name first'));$('sessionName').focus();return}
  starting=true;$('start').disabled=true;$('start').textContent='Connecting…';err(null);
@@ -147,7 +171,7 @@ async function openSession(retrain=false){
   session=response.session;savedCursor=session.cursor;sessionChoice=session.id;
   try{sessionStorage.setItem('v10-session',session.id)}catch(e){}
   $('sessionStatus').textContent=session.name+' · '+session.reviewed+' saved decisions'+(response.started?' · worker started':' · resumed');
-  if(response.started){$('stage').textContent='Worker started';$('logDetails').open=true}
+  if(response.started){lastJob=response.job;$('stage').textContent='Worker started';$('logDetails').open=true}
   // Resume on the saved recording, even if a newer model has since finished.
   run=savedCursor?.run||null;listKey='';selected='';wave=null;target=null;contact=null;plotSeq++;draw();
   if(retrain&&response.started)pendingUpdate=true;
@@ -168,7 +192,7 @@ function filterFiles(){
  const found=visible.find(r=>r.sha===selected);
  if(found)select.value=selected;
  else if(savedCursor&&visible.some(r=>r.sha===savedCursor.sha)){const cursor=savedCursor;savedCursor=null;loadPlot(cursor.sha,cursor.row_index)}
- else loadPlot(visible[0].sha);
+ else {const pending=gateState.pending?.find(p=>visible.some(r=>r.sha===p.sha));loadPlot(pending?.sha||visible[0].sha,pending?.first||0)}
  nav()
 }
 function nav(){
@@ -176,9 +200,11 @@ function nav(){
  $('prev').disabled=reviewBusy||i<=0;$('next').disabled=reviewBusy||i<0||i>=visible.length-1;
  $('file').disabled=reviewBusy||!visible.length;$('filter').disabled=reviewBusy;
  for(const k of ['zoomIn','zoomOut','reset'])$(k).disabled=!wave;
- const editable=!!session&&!!wave&&['TAP','SWIPE'].includes(wave.record.kind)&&!!target&&!reviewBusy;
+ const locked=lastJob?.status==='running'||starting||serverFrozen;
+ const editable=!!session&&!!wave&&['TAP','SWIPE'].includes(wave.record.kind)&&!!target&&!reviewBusy&&!locked;
  for(const k of ['tap','notTap','unsure'])$(k).disabled=!editable;
- $('skip').disabled=!wave||!session||reviewBusy;$('undo').disabled=!session||reviewBusy;
+ $('skip').disabled=!wave||!session||reviewBusy||locked;$('undo').disabled=!session||reviewBusy||locked;
+ renderGate(gateState);
 }
 $('filter').oninput=filterFiles;$('file').onchange=()=>loadPlot($('file').value);
 $('prev').onclick=()=>{const i=visible.findIndex(r=>r.sha===selected);if(i>0)loadPlot(visible[i-1].sha)};
@@ -190,7 +216,8 @@ async function loadPlot(sha,resume=0){
   const v=await api('plot/'+sha+'?run='+encodeURIComponent(requested));
   if(seq!==plotSeq||run!==requested)return;
   wave=v;lo=0;hi=v.t.length-1;
-  const r=v.record;$('fileStats').textContent=num(r.rows)+' samples · '+num(r.original_tap)+' → '+num(r.tap)+' TAP rows · '+num(r.uncertain)+' uncertain'+(v.initial_available?'':' · gray curve = preceding round (older run)');
+  const r=v.record,remaining=(v.tasks||[]).reduce((n,z)=>n+z.hi-z.lo+1,0);
+  $('fileStats').textContent=num(r.rows)+' samples · '+num(r.original_tap)+' → '+num(v.state.filter(y=>y===1).length)+' TAP rows · '+num(remaining)+' uncertain'+(v.initial_available?'':' · gray curve = preceding round (older run)');
   chooseRegion(resume,false);nav()
  }catch(e){if(seq===plotSeq){$('fileStats').textContent=e.message;err(e)}}
 }
@@ -216,23 +243,31 @@ function chooseRegion(from=0,advance=false){
  target=null;contact=null;
  $('reviewTarget').textContent=tasks.length?'No later uncertain region · choose another file or inspect manually':'No unresolved regions · inspect manually or next recording';
  draw();nav();
- if(advance){const i=visible.findIndex(r=>r.sha===selected);if(i>=0&&i+1<visible.length)loadPlot(visible[i+1].sha)}
+ if(advance){
+  const pending=gateState.pending||[],other=pending.find(p=>p.sha!==selected);
+  if(other){if(!visible.some(r=>r.sha===other.sha)){$('filter').value='';filterFiles()}loadPlot(other.sha,other.first)}
+  else if(tasks.length)setTarget(tasks[0].lo,tasks[0].hi)
+  else $('reviewTarget').textContent=gateState.ready?'All uncertainty resolved. Choose Next learning round or Train final.':'No remaining region in this file. Checking dataset…';
+ }
 }
 async function saveReview(decision){
- if(reviewBusy||!session||!wave||!target||!['TAP','SWIPE'].includes(wave.record.kind))return;
+ if(reviewBusy||!session||!wave||!target||lastJob?.status==='running'||serverFrozen||!['TAP','SWIPE'].includes(wave.record.kind))return;
  reviewBusy=true;nav();err(null);
- const a=target.lo,b=target.hi,sha=selected,currentRun=run;
+ // A long merged region may contain multiple taps. Never silently turn
+ // the rest of a broad uncertain region into NOT TAP after one TAP answer.
+ const narrow=decision===1&&target.hi-target.lo+1>13;
+ const a=narrow?contact[0]:target.lo,b=narrow?contact[1]:target.hi,sha=selected,currentRun=run;
  try{
   const response=await api('review',{session_id:session.id,run,sha,row_index:a,lo:a,hi:b,decision,positive:decision===1?[contact]:[],request:(crypto.randomUUID?.()||Date.now()+'-'+Math.random())});
-  $('sessionStatus').textContent=session.name+' · correction saved';humanRevision=response.revision;
+  $('sessionStatus').textContent=session.name+' · correction saved';humanRevision=response.revision;renderGate(response.gate);
   const refreshed=await api('plot/'+sha+'?run='+encodeURIComponent(currentRun));
-  if(run===currentRun&&selected===sha){wave=refreshed;chooseRegion(b+1,true)}
+  if(run===currentRun&&selected===sha){wave=refreshed;chooseRegion(narrow?target.lo:b+1,true)}
  }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}
 }
 $('tap').onclick=()=>saveReview(1);$('notTap').onclick=()=>saveReview(0);$('unsure').onclick=()=>saveReview(-1);
 $('skip').onclick=()=>chooseRegion(target?target.hi+1:wave.t.length,true);
 $('undo').onclick=async()=>{if(!session||reviewBusy)return;reviewBusy=true;nav();try{
- const r=await api('undo',{session_id:session.id});if(r.cursor){if(run!==r.cursor.run){run=r.cursor.run;listKey='';savedCursor=r.cursor;selected='';await poll()}else await loadPlot(r.cursor.sha,r.cursor.row_index)}
+ const r=await api('undo',{session_id:session.id});renderGate(r.gate);if(r.cursor){if(run!==r.cursor.run){run=r.cursor.run;listKey='';savedCursor=r.cursor;selected='';await poll()}else await loadPlot(r.cursor.sha,r.cursor.row_index)}
  }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}};
 document.addEventListener('keydown',e=>{
  if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement?.tagName))return;

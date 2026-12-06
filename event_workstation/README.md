@@ -547,3 +547,21 @@ leakage. The original V10 validation baseline remains unchanged. The server
 shows a worker acknowledgement, log, and startup errors. The model update
 uses a snapshot of human corrections at its start; edits made later remain
 saved and can be included in a subsequent update.
+
+### Strict iterative labeling cycles
+Start / Resume launches the first cycle only. Original V10 labels are kept
+unchanged; the next cycle reads them from the previous saved artifacts and
+uses the previous resolved labels as its new teacher targets. Human corrections
+are protected, while automatic decisions can become uncertain again.
+The entire development inventory is checked for effective state=-1, including
+deferred UNSURE answers, on the server. Both Next learning round and Train
+final 14 KiB F1 are disabled and rejected by the backend until this count is
+zero. Every review updates the global count. A worker checks the same rule
+again before fitting or copying final-training labels. Validation fold 4
+remains original V10 and fold 0 is never opened. Review is locked during jobs.
+An unresolved region can be skipped temporarily but cannot satisfy the gate.
+The next generation automatically opens after it finishes. Old session
+history and recordings are preserved. Iterative automatic labels may carry
+earlier fold-model feedback, so agreement is not independent physical truth;
+the fixed validation fold is the comparison reference. No guarantee that
+the uncertainty count decreases monotonically.

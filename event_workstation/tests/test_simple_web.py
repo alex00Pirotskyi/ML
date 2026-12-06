@@ -18,7 +18,7 @@ def test_default_ui_has_one_training_action_and_no_legacy_routes(tmp_path,monkey
         assert first.json()["session"]["name"]=="Alex"
         assert jobs==[("selflearn",{"rounds":3})]
         assert c.get("/api/sessions").status_code==404
-        assert c.post("/api/train",json={}).status_code==404
+        assert c.post("/api/train",json={"session_id":first.json()["session"]["id"],"run":"20261206-160000-1"}).status_code==409
     with TestClient(W.create_app(st,"secret")) as c:
         assert c.get("/api/status").status_code==401
         assert c.get("/api/status",headers={"Authorization":"Bearer secret"}).status_code==200
@@ -81,3 +81,34 @@ def test_session_correction_resume_and_undo(tmp_path,monkeypatch):
         y,mask=H.apply(state,history[sha]);assert np.all(y[5:10]==1) and mask.sum()==5
         assert c.post("/api/undo",json={"session_id":sid}).json()["cursor"]["row_index"]==5
         assert c.get("/api/plot/"+sha,params={"run":run}).json()["tasks"]==[{"lo":5,"hi":9}]
+
+def test_entire_database_gate_defer_and_retrain(tmp_path,monkeypatch):
+    st=E.State(tmp_path);run="20261206-160000-7";folder=st.path/"selflearn"/run
+    (folder/"labels").mkdir(parents=True)
+    rows=[]
+    for sha in ("a"*64,"b"*64):
+        row=dict(sha=sha,path="DATA_TAP/TAP/"+sha+".csv",fold=1,kind="TAP",rows=10,
+                 original_tap=0,tap=0,recovered_tap_rows=0,removed_tap_rows=0,uncertain=3)
+        rows.append(row);state=np.zeros(10,np.int8);state[3:6]=-1
+        np.savez(folder/"labels"/(sha+".npz"),original=np.zeros(10,np.int8),automatic_state=state,state=state)
+    E.atomic_json(folder/"manifest.json",rows);E.atomic_json(st.path/"selflearn"/"latest.json",{"run":run,"policy":W.M.POLICY})
+    calls=[]
+    monkeypatch.setattr(W.Jobs,"start",lambda self,action,settings:calls.append((action,settings)) or {"started":action})
+    with TestClient(W.create_app(st,"",no_auth=True)) as c:
+        sid=c.post("/api/start",json={"name":"Round"}).json()["session"]["id"]
+        train=dict(session_id=sid,run=run);again=dict(session_id=sid,retrain=True)
+        assert c.get("/api/status").json()["gate"]["uncertain_rows"]==6
+        assert c.post("/api/train",json=train).status_code==409
+        assert c.post("/api/start",json=again).status_code==409
+        def answer(sha,decision,request):
+            return c.post("/api/review",json=dict(train,sha=sha,row_index=3,lo=3,hi=5,decision=decision,
+                positive=[[3,5]] if decision==1 else [],request=request))
+        assert answer(rows[0]["sha"],0,"first").json()["gate"]["uncertain_rows"]==3
+        assert answer(rows[1]["sha"],-1,"defer").json()["gate"]["uncertain_rows"]==3
+        assert c.post("/api/train",json=train).status_code==409
+        assert answer(rows[1]["sha"],1,"resolved").json()["gate"]["ready"]
+        assert c.post("/api/start",json=again).status_code==200
+        assert c.post("/api/train",json=train).status_code==200
+        assert calls==[("selflearn",{"rounds":3}),("train",{"selflearn":True,"confirm":True})]
+        assert c.post("/api/undo",json={"session_id":sid}).json()["gate"]["uncertain_rows"]==3
+        assert c.post("/api/train",json=train).status_code==409
