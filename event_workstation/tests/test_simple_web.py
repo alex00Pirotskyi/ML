@@ -103,16 +103,23 @@ def test_entire_database_gate_defer_and_retrain(tmp_path,monkeypatch):
         assert c.get("/api/status").json()["gate"]["uncertain_rows"]==6
         assert c.post("/api/train",json=train).status_code==409
         assert c.post("/api/start",json=again).status_code==200
+        # No positives yet: partial training must still require both classes.
+        assert c.post("/api/train",json=dict(train,allow_unresolved=True)).status_code==409
         def answer(sha,decision,request):
             return c.post("/api/review",json=dict(train,sha=sha,row_index=3,lo=3,hi=5,decision=decision,
                 positive=[[3,5]] if decision==1 else [],request=request))
-        assert answer(rows[0]["sha"],0,"first").json()["gate"]["uncertain_rows"]==3
+        assert answer(rows[0]["sha"],1,"first").json()["gate"]["uncertain_rows"]==3
+        gate=c.get("/api/status").json()["gate"]
+        assert gate["resolved_rows"]==17 and gate["resolved_tap_rows"]==3
+        assert gate["development_rows"]==20
+        assert c.post("/api/train",json=dict(train,allow_unresolved=True)).status_code==200
         assert answer(rows[1]["sha"],-1,"defer").json()["gate"]["uncertain_rows"]==3
         assert c.post("/api/train",json=train).status_code==409
         assert answer(rows[1]["sha"],1,"resolved").json()["gate"]["ready"]
         assert c.post("/api/start",json=again).status_code==200
         assert c.post("/api/train",json=train).status_code==200
-        assert calls==[("selflearn",{"rounds":3}),("selflearn",{"rounds":3}),("train",{"selflearn":True,"confirm":True})]
+        assert calls==[("selflearn",{"rounds":3}),("train",{"selflearn":True,"confirm":True,"allow_unresolved":True}),
+                       ("selflearn",{"rounds":3}),("train",{"selflearn":True,"confirm":True})]
         assert c.post("/api/undo",json={"session_id":sid}).json()["gate"]["uncertain_rows"]==3
         assert c.post("/api/train",json=train).status_code==409
 

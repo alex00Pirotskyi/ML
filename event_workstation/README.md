@@ -560,8 +560,10 @@ predictions. The same stable-score resolution thresholds apply: both of
 the last two self-learning scores at least 0.90 for TAP, or both at most
 0.05 for NOT TAP. Otherwise the unknown stays unknown. Explicit human
 answers are preserved. The report records input and output uncertainty.
-Final binary F1 training is still disabled and rejected by both the API
-and the worker until every development label is binary. Validation fold 4
+Strict final F1 training requires every development label to be binary.
+Alternatively, Train resolved labels explicitly excludes remaining -1 rows
+from feature selection and fitting while preserving them for future review.
+Validation fold 4
 remains original V10 and fold 0 is never opened. Review is locked during
 jobs; the next completed generation automatically opens. Old sessions and
 recordings are preserved. Agreement is not independent physical truth,
@@ -665,3 +667,22 @@ variable still permits smoke tests. The teacher/self-learning budget remains
 The default dashboard shows the active final job's feature/RFE, Optuna trial
 and export progress rather than stale learning-round progress. Firmware
 integration must verify the new flash budget before deployment.
+
+### Train resolved labels (early-stop shortcut)
+After a completed learning round, the same training button can run the
+original binary F1 pipeline without requiring every ambiguous dot to be
+reviewed. The user explicitly selects this mode by pressing Train resolved
+labels. The strict API default still rejects unresolved labels. State -1
+is preserved in the snapshot and dropped by the existing RFE sampler and
+legacy CSV loader; it never becomes a negative target. Explicit binary
+human corrections also use the legacy reviewed-zone mask to avoid row
+thinning and receive the existing reviewed-zone weights. The snapshot
+report records per-fold known/unknown counts and review revision, before
+legacy thinning, plus the dataset builder's usable-row and skipped-file
+counts. Validation fold 4 stays binary V10; fold 0 remains reserved.
+No new labels are inferred, no review data is overwritten, and the normal
+configured Optuna search, export checks and validation remain unchanged.
+A model can be trained and device-tested now, then improved after further
+review. Incomplete or biased labels may still miss weak taps; coverage
+does not establish real-world performance. Both classes must remain
+available for every fitting/validation split.

@@ -70,7 +70,10 @@ def test_f1_adapter_uses_original_builder_and_trainer(tmp_path,monkeypatch):
             if fold==0:continue
             path=transformed/category/name;path.parent.mkdir(exist_ok=True)
             y=np.tile([0,1],200) if cls==1 else np.zeros(400,dtype=int)
-            # Identical class support in each synthetic fold: the test exercises
+            # Insert unknown samples into training TAP files. They must
+            # disappear before fitting or CV, not become negative targets.
+            if fold in (1,2,3) and cls==1:y=np.r_[y,[-1,-1,-1]]
+            # Identical known class support in each synthetic fold: the test exercises
             # integration, not extrapolation across a shifted histogram boundary.
             pd.DataFrame({feature_names[0]:y*100,feature_names[1]:y*100+3,
                           "state":y,"class_id":cls,"weight":1.}).to_csv(path,index=False)
@@ -106,6 +109,8 @@ def test_f1_adapter_uses_original_builder_and_trainer(tmp_path,monkeypatch):
     assert infos[0]["roadmap_cv_validation_folds"]==[1,2,3]
     assert infos[0]["roadmap_test_fold"]==4 and infos[0]["cv_objective"]=="f1"
     assert infos[0]["cv_f1_score"]>.95 and infos[0]["decision_threshold"]==.85
+    assert infos[0]["split_summary"]["train_rows"]==2400
+    assert infos[0]["split_summary"]["test_rows"]==800
     report=T.export_to_c_header(models[0],infos[0],out/"TAP_EVENT.h",schema,validate=True)
     assert report["total_static_data_bytes"]<=S.BUDGET
     p=BF.Predictor(models[0]).predict(np.array([[0,3],[100,103]],np.float32))

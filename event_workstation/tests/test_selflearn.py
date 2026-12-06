@@ -157,3 +157,38 @@ def test_training_pool_excludes_unknowns_even_with_human_defer(tmp_path,monkeypa
     assert pool["y"].tolist()==[0,1,0,1,0]
     assert pool["nominal"][:,0].tolist()==[0,1,3,4,6]
     assert not pool["locked"].any()
+
+
+def test_partial_export_preserves_unknown_and_human_labels(tmp_path,monkeypatch):
+    import pytest
+    from types import SimpleNamespace
+    from event_workstation import engine as E, selflearn_review as H
+    st=E.State(tmp_path);run="20261206-210000-1";folder=st.path/"selflearn"/run
+    (folder/"labels").mkdir(parents=True)
+    rows=[];records=[]
+    for fold in (1,2,3,4):
+        raw=(f"recording-{fold}").encode();sha=E.digest(raw);path=f"DATA_TAP/TAP/f{fold}.csv"
+        source=tmp_path/path;source.parent.mkdir(parents=True,exist_ok=True);source.write_bytes(raw)
+        y=np.array([0,1,-1,-1,0],np.int8) if fold!=4 else np.array([0,1,0,0,0],np.int8)
+        original=np.array([0,1,0,0,0],np.int8)
+        row=dict(sha=sha,path=path,fold=fold,kind="TAP",rows=5,validation_original=fold==4)
+        rows.append(row);records.append((SimpleNamespace(category="TAP",rel=path),row))
+        np.savez(folder/"labels"/(sha+".npz"),original=original,state=y,automatic_state=y)
+    E.atomic_json(folder/"manifest.json",rows)
+    E.atomic_json(st.path/"selflearn"/"latest.json",dict(run=run,policy=M.POLICY,files=4))
+    monkeypatch.setattr(E,"data_path",lambda rel:tmp_path/rel)
+    monkeypatch.setattr(M.BF.B,"_rel",lambda rec:rec.rel)
+    sid=H.open_session(st,name="Partial")["id"]
+    H.save(st,sid,run,rows[0],5,2,2,1,[],"one")
+    output=tmp_path/"labels"
+    with pytest.raises(RuntimeError,match="uncertain"):M.copy_labels(st,records,output)
+    latest,report=M.copy_labels(st,records,output,allow_unresolved=True)
+    assert latest["label_revision"]==1
+    assert np.load(output/"TAP"/"f1.csv.npy").tolist()==[0,1,1,-1,0]
+    assert np.load(output/"TAP"/"f1.csv.zone.npy").tolist()==[False,False,True,False,False]
+    assert np.load(output/"TAP"/"f4.csv.npy").tolist()==[0,1,0,0,0]
+    assert sum(v["uncertain"] for v in report)==5
+    assert sum(v["human_resolved"] for v in report)==1
+    assert M.review_state(st)["uncertain_rows"]==5
+    with np.load(folder/"labels"/(rows[0]["sha"]+".npz")) as z:
+        assert z["state"].tolist()==[0,1,-1,-1,0]

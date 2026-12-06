@@ -117,11 +117,12 @@ def review_state(st,cache=None):
         cache["arrays"]={r["sha"]:automatic_labels(folder,r) for r in rows}
         cache["run"]=run_id
     revision,reviews=H.snapshot(st,run_id)
-    pending=[];total=0;regions=0;reviewed=0
+    pending=[];total=0;regions=0;reviewed=0;dev_rows=0;tap_rows=0;not_tap_rows=0
     for row in rows:
         if row["fold"] not in E.DEV:continue
         auto=cache["arrays"][row["sha"]]
         y,human=H.apply(auto,reviews.get(row["sha"],[])) if row["kind"] in E.POS else (auto,np.zeros(len(auto),bool))
+        dev_rows+=len(y);tap_rows+=int((y==1).sum());not_tap_rows+=int((y==0).sum())
         mask=y<0
         count=int(mask.sum())
         reviewed+=int((human&~mask).sum())
@@ -131,7 +132,9 @@ def review_state(st,cache=None):
     pending.sort(key=lambda p:(-p["rows"],p["sha"]))
     result=dict(run=run_id,cycle=int(latest.get("cycle",1)),ready=total==0,
         uncertain_rows=total,uncertain_regions=regions,uncertain_files=len(pending),
-        reviewed_rows=reviewed,revision=revision,pending=pending)
+        reviewed_rows=reviewed,revision=revision,pending=pending,
+        development_rows=dev_rows,resolved_rows=tap_rows+not_tap_rows,
+        resolved_tap_rows=tap_rows,resolved_not_tap_rows=not_tap_rows)
     cache.update(revision=revision,result=result)
     return result
 
@@ -140,6 +143,15 @@ def require_resolved(st,cache=None):
     if not gate["ready"]:
         if gate["run"] is None:raise RuntimeError("Complete the first learning round")
         raise RuntimeError(f'{gate["uncertain_rows"]} uncertain samples in {gate["uncertain_regions"]} regions remain. Resolve every state=-1 before continuing.')
+    return gate
+
+def training_gate(st,cache=None,*,allow_unresolved=False):
+    """A deliberate partial-label fit is allowed; the strict path remains."""
+    if not allow_unresolved:return require_resolved(st,cache)
+    gate=review_state(st,cache)
+    if gate["run"] is None:raise RuntimeError("Complete the first learning round")
+    if not gate["resolved_tap_rows"] or not gate["resolved_not_tap_rows"]:
+        raise RuntimeError("Resolved training data must contain TAP and NOT TAP samples")
     return gate
 
 def _records(st):
@@ -465,34 +477,41 @@ def run(st,rounds=ROUNDS):
         progress("failed",error=str(exc))
         raise
 
-def copy_labels(st,records,label_dir):
-    gate=require_resolved(st)
+def copy_labels(st,records,label_dir,*,allow_unresolved=False):
+    training_gate(st,allow_unresolved=allow_unresolved)
     latest,folder,rows=completed_round(st)
     if latest.get("policy") not in (POLICY,*PREVIOUS_POLICIES):raise RuntimeError("Run V10 self-learning first")
     manifest={r["sha"]:r for r in rows}
     if set(manifest)!={r["sha"] for _,r in records}:raise RuntimeError("Recording inventory changed; rerun self-learning")
     summaries=[]
-    _,human_reviews=H.snapshot(st,latest["run"])
+    revision,human_reviews=H.snapshot(st,latest["run"])
     for rec,row in records:
         m=manifest[row["sha"]]
         if any(m[k]!=row[k] for k in ("path","fold","kind")):raise RuntimeError("Recording metadata changed")
         if E.digest(E.raw(E.data_path(row["path"])))!=row["sha"]:raise RuntimeError("Recording content changed; rerun self-learning")
         with np.load(folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
             y=z["automatic_state"] if "automatic_state" in z.files else z["state"];original=z["original"]
-        if not np.isin(y,[-1,0,1]).all() or len(y)!=m["rows"]:raise RuntimeError("Invalid self-learned labels")
-        if row["fold"]==S.VALID and (not m["validation_original"] or not np.array_equal(y,original)):
-            raise RuntimeError("Validation labels must remain V10")
+        if not np.isin(y,[-1,0,1]).all() or y.shape!=(m["rows"],):raise RuntimeError("Invalid self-learned labels")
+        if row["fold"]==S.VALID and (not m["validation_original"] or not np.array_equal(y,original) or np.any(y<0)):
+            raise RuntimeError("Validation labels must remain binary V10")
         if row["kind"] in E.NEG and np.any(y!=0):raise RuntimeError("Hard negative relabeled")
-        if row["fold"] in E.DEV and row["kind"] in E.POS:y,_=H.apply(y,human_reviews.get(row["sha"],[]))
-        if np.any(y<0):raise RuntimeError("Uncertain labels remain: "+row["path"])
+        human=np.zeros(len(y),bool)
+        if row["fold"] in E.DEV and row["kind"] in E.POS:y,human=H.apply(y,human_reviews.get(row["sha"],[]))
+        if np.any(y<0) and not (allow_unresolved and row["fold"] in E.DEV and row["kind"] in E.POS):
+            raise RuntimeError("Uncertain labels remain: "+row["path"])
         rel=BF.B._rel(rec);path=label_dir/rec.category/(Path(rel).name+".npy")
         path.parent.mkdir(parents=True,exist_ok=True);np.save(path,y,allow_pickle=False)
-        summaries.append(dict(rel=rel,**(m|dict(tap=int((y==1).sum()),not_tap=int((y==0).sum()),uncertain=0))))
-    return latest,summaries
+        # Reuse the legacy reviewed-zone mechanism so effective explicit
+        # binary corrections are not lost to the normal 50% row thinning.
+        human&=(y>=0)
+        if human.any():np.save(path.with_suffix(".zone.npy"),human,allow_pickle=False)
+        summaries.append(dict(rel=rel,**(m|dict(tap=int((y==1).sum()),not_tap=int((y==0).sum()),
+            uncertain=int((y<0).sum()),human_resolved=int(human.sum())))))
+    return dict(latest,label_revision=revision),summaries
 
-def training_records(st):
+def training_records(st,*,allow_unresolved=False):
     """Map the verified self-learning inventory back to original F1 records."""
-    require_resolved(st)
+    training_gate(st,allow_unresolved=allow_unresolved)
     _,_,manifest=completed_round(st)
     root=E.ROOT/"DATA"
     client=E.load_roadmap(root/"fold_roadmap_files.json",root)

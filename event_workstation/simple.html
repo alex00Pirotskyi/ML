@@ -152,7 +152,7 @@ async function poll(){
  try{
   const q=await api('status');lastJob=q.job;
   const busy=q.job.status==='running',finalTraining=busy&&q.job.action==='train',p=finalTraining?q.final_progress:q.progress;
-  if(q.final_config)$('train').textContent='Train final '+(q.final_config.max_model_size_bytes/1024)+' KiB F1';
+  if(q.final_config)finalBudget=q.final_config.max_model_size_bytes/1024;
   updateSessions(q.sessions||[]);humanRevision=q.human_revision||0;modelRevision=q.latest?.selflearn_review_revision||0;
   latestRun=q.plot_run;serverFrozen=!!q.frozen;
   leaseRows=q.leases||[];renderParallel();
@@ -167,7 +167,7 @@ async function poll(){
   if(finalTraining&&p?.stage==='optuna'&&p.total){progress.max=p.total;progress.value=p.completed}
   else if(finalTraining&&p?.file_total){progress.max=p.file_total;progress.value=p.files||0}
   else if(busy&&p?.files&&p.total_files){progress.max=p.total_files;progress.value=p.files}else if(busy){progress.removeAttribute('value')}else{progress.max=1;progress.value=p?.stage==='complete'?1:0}
-  $('summary').textContent=q.job.error||p?.error||(busy?'Worker running: '+q.job.action+'. Review is locked until the new result is complete.':q.latest?'Start another learning round anytime. Uncertain samples are excluded from fitting. Final training requires zero uncertainty.':'Enter a name and press Start to launch V10 self-learning.');
+  $('summary').textContent=q.job.error||p?.error||(busy?'Worker running: '+q.job.action+'. Review is locked until the new result is complete.':q.latest?'Train on resolved labels now, or run another learning round. Uncertain samples are excluded, not treated as NOT TAP.':'Enter a name and press Start to launch V10 self-learning.');
   if(q.job.error)err(new Error(q.job.error));
   $('log').textContent=q.job.log||'';renderResults(q.latest);
   if(session&&q.plot_run&&q.available){
@@ -188,16 +188,20 @@ async function poll(){
   nav()
  }catch(e){err(e)}finally{loading=false}
 }
+let finalBudget=100;
 function renderGate(g){
  gateState=g||{ready:false,pending:[]};
- $('gateStatus').textContent=g?.error?g.error:g?.run?'Cycle '+g.cycle+' · '+num(g.uncertain_rows)+' uncertain samples · '+num(g.uncertain_regions)+' dots · '+num(g.uncertain_files)+' files'+(g.ready?' · Ready for next round or final training':' · Next round available; resolve all before final training'):'Complete the first learning round.';
+ const coverage=g?.development_rows? ' · '+pct(g.resolved_rows/g.development_rows)+' resolved (before thinning)':'';
+ $('gateStatus').textContent=g?.error?g.error:g?.run?'Cycle '+g.cycle+' · '+num(g.uncertain_rows)+' uncertain samples · '+num(g.uncertain_regions)+' dots · '+num(g.uncertain_files)+' files'+coverage+(g.ready?' · Ready for final training':' · Uncertain samples will be excluded if you train now'):'Complete the first learning round.';
  const busy=lastJob?.status==='running'||starting||reviewBusy||claimBusy||serverFrozen;
  $('update').disabled=busy||!session||!g?.run||!!g?.error;
- $('train').disabled=busy||!session||!g?.ready;
+ const resolvedEnough=!!g?.resolved_tap_rows&&!!g?.resolved_not_tap_rows;
+ $('train').disabled=busy||!session||!g?.run||!!g?.error||(!g?.ready&&!resolvedEnough);
+ $('train').textContent=(g?.ready?'Train final ':'Train resolved labels · ')+finalBudget+' KiB F1';
 }
 function renderFinal(result){
  finalResult=result;$('finalResult').hidden=!result;
- if(result){const w=result.report.winner||{};$('finalInfo').textContent='Run '+result.id+' · CV F1 '+pct(w.cv_f1)+' · '+num(w.bytes||w.size_bytes)+' bytes · '+result.folder}
+ if(result){const w=result.report.winner||{},snapshot=result.report.label_snapshot;$('finalInfo').textContent='Run '+result.id+' · CV F1 '+pct(w.cv_f1)+' · '+num(w.bytes||w.size_bytes)+' bytes'+(snapshot?' · '+num(snapshot.excluded_uncertain_rows)+' uncertain samples excluded':'')+' · '+result.folder}
 }
 $('download').onclick=async()=>{
  if(!finalResult)return;
@@ -208,9 +212,10 @@ $('download').onclick=async()=>{
  }catch(e){err(e)}
 };
 $('train').onclick=async()=>{
- if(!session||!gateState.ready||reviewBusy||lastJob?.status==='running')return;
+ if($('train').disabled||!session||!gateState.run)return;
+ const partial=!gateState.ready;
  starting=true;err(null);renderGate(gateState);
- try{await api('train',{session_id:session.id,run:gateState.run});lastJob={status:'running',action:'train'};$('stage').textContent='Starting final F1 training';$('logDetails').open=true}
+ try{await api('train',{session_id:session.id,run:gateState.run,allow_unresolved:partial});lastJob={status:'running',action:'train'};$('stage').textContent=partial?'Training on resolved labels only':'Starting final F1 training';$('logDetails').open=true}
  catch(e){err(e)}finally{starting=false;await poll()}
 };
 async function openSession(retrain=false){

@@ -64,6 +64,7 @@ class AutoLabel(Lease):
 
 class Train(Undo):
     run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
+    allow_unresolved:bool=False
 
 class View(Undo):
     visible_samples:Literal[0,32,64,128,160,256,512,1024,2048]
@@ -335,9 +336,11 @@ def create_app(st,token,*,no_auth=False):
             editable()
             try:
                 H.open_session(st,body.session_id)
-                g=M.require_resolved(st,gate_cache)
+                g=M.training_gate(st,gate_cache,allow_unresolved=body.allow_unresolved)
                 if body.run!=g["run"]:raise RuntimeError("Open the latest completed learning round")
-                return jobs.start("train",{"selflearn":True,"confirm":True})
+                settings={"selflearn":True,"confirm":True}
+                if body.allow_unresolved:settings["allow_unresolved"]=True
+                return jobs.start("train",settings)
             except (ValueError,RuntimeError,OSError) as e:raise HTTPException(409,str(e)) from e
 
     @app.get("/api/models/{run}",dependencies=protected)

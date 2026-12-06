@@ -243,9 +243,10 @@ def configure_trainer():
     os.environ["TAP_F1_COMPUTE_FRAMES"]="1"
 
 def train(st,settings):
+    allow_unresolved=bool(settings.get("selflearn") and settings.get("allow_unresolved"))
     if settings.get("selflearn"):
-        from .selflearn import require_resolved
-        require_resolved(st)
+        from .selflearn import training_gate
+        training_gate(st,allow_unresolved=allow_unresolved)
     elif not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Initialize first")
     if st.get("final_used"):raise RuntimeError("Final fold already opened")
     configure_trainer()
@@ -262,19 +263,32 @@ def train(st,settings):
         budget_bytes=MAX_MODEL_SIZE_BYTES,min_realistic_size=MIN_REALISTIC_SIZE,**extra)
     try:
         stage("snapshot")
-        selflearn_run=None
+        selflearn_run=None;label_snapshot=None
         if settings.get("selflearn"):
             from .selflearn import copy_labels,training_records
-            client,records,corrections=training_records(st)
+            client,records,corrections=training_records(st,allow_unresolved=allow_unresolved)
             stage("binary_labels")
-            selflearn_run,summaries=copy_labels(st,records,label_dir)
+            selflearn_run,summaries=copy_labels(st,records,label_dir,allow_unresolved=allow_unresolved)
+            by_fold={}
+            for fold in (1,2,3,4):
+                group=[v for v in summaries if v["fold"]==fold]
+                by_fold[str(fold)]={key:sum(int(v[key]) for v in group) for key in ("rows","tap","not_tap","uncertain","human_resolved")}
+            dev=[v for v in summaries if v["fold"] in (1,2,3)]
+            label_snapshot=dict(revision=selflearn_run["label_revision"],allow_unresolved=allow_unresolved,
+                development_rows=sum(int(v["rows"]) for v in dev),
+                excluded_uncertain_rows=sum(int(v["uncertain"]) for v in dev),
+                resolved_tap_rows=sum(int(v["tap"]) for v in dev),
+                resolved_not_tap_rows=sum(int(v["not_tap"]) for v in dev),
+                human_resolved_rows=sum(int(v["human_resolved"]) for v in dev),by_fold=by_fold)
+            print("F1 LABEL SNAPSHOT",json.dumps(label_snapshot),flush=True)
             corrections={}
         else:client,records,corrections=canonical_records(st)
         # No row-level teacher from an older experiment (which may have
         # fitted on fold 0 or 4) is imported. Retain the corrections only.
         atomic_json(out/"events.json",{"policy":BINARY_POLICY,"review_revision":review_revision,
             "fit_revision":fit_revision,"records":[{"sha":r["sha"],"path":r["path"],"fold":r["fold"],"kind":r["kind"]} for _,r in records],
-            "corrections":dict(corrections),"selflearn_run":selflearn_run["run"] if selflearn_run else None})
+            "corrections":dict(corrections),"selflearn_run":selflearn_run["run"] if selflearn_run else None,
+            "label_snapshot":label_snapshot})
         signature=digest((out/"events.json").read_bytes())
         workers=min(16,S.threads())
         stage("binary_labels",files=0,file_total=len(records))
@@ -312,10 +326,16 @@ def train(st,settings):
             writes.append((rel,str(label_dir/rec.category/(Path(rel).name+".npy")),
                            str(data/rec.category/Path(rel).name),names,B.DEFAULT_TAP_ROW_SHARE,rec.fold_id!=S.VALID,wts,
                            str((label_dir/rec.category/(Path(rel).name+".npy")).with_suffix(".zone.npy"))))
+        build_results=[]
         with ProcessPoolExecutor(workers,mp_context=B._ctx()) as ex:
             for i,result in enumerate(ex.map(B.write_one,writes,chunksize=4),1):
                 if str(result.get("status","")).startswith("error"):raise RuntimeError(str(result))
+                build_results.append(result)
                 if i%50==0 or i==len(writes):stage("build_dataset",files=i,file_total=len(writes))
+        if label_snapshot is not None:
+            label_snapshot["written_files"]=sum(v.get("status")=="written" for v in build_results)
+            label_snapshot["skipped_small_files"]=sum(v.get("status")=="skipped_left_out" for v in build_results)
+            label_snapshot["written_trainable_rows_including_validation"]=sum(int(v.get("trained_rows",0)) for v in build_results)
         stage("optuna")
         lock=threading.Lock()
         def callback(family,trial):
@@ -397,6 +417,7 @@ def train(st,settings):
         report={"id":stamp,"pipeline":selflearn_run["policy"] if selflearn_run else BINARY_POLICY,
             "selflearn_run":selflearn_run["run"] if selflearn_run else None,"winner":winner,"selected_models":selected,
             "trials":reports,"size_bytes":winner["size_bytes"],"export":winner["export"],"status":winner["status"],
+            "label_snapshot":label_snapshot,
             "caps":caps,"round":st.get("round"),"review_revision":review_revision,"fit_revision":fit_revision,
             "readiness":winner["readiness"],"snapshot_sha256":signature,
             "search":{"method":"train_tap_f1.py: binary F1 + size, original Pareto search","requested_trials":TOTAL_TRIALS,
