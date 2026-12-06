@@ -76,13 +76,14 @@ def test_complete_nested_selflearn_and_untouched_validation(tmp_path,monkeypatch
         for kind in ("TAP","FINGER"):
             sha=f"{fold*10+(kind=='TAP'):064x}"
             rows.append(dict(sha=sha,path=f"DATA_TAP/{kind}/{sha}.csv",fold=fold,kind=kind,subtype="soft" if kind=="TAP" else "finger"))
-    seen=[]
-    def prepare(st,row,names,cache):
-        seen.append(row["fold"])
+    seen=[];reused=[]
+    def prepare(st,row,names,cache,baseline=None):
+        seen.append(row["fold"]);reused.append(baseline is not None)
         t=np.arange(600)*4.4
         y=np.zeros(600,np.int8)
         if row["kind"]=="TAP":
             for k in range(100,550,30):y[k:k+6]=1
+        if baseline is not None:assert np.array_equal(y,baseline)
         rng=np.random.default_rng(int(row["sha"],16))
         x=np.column_stack((y*10+rng.normal(0,.1,len(y)),rng.normal(0,1,len(y)))).astype(np.float32)
         path=cache/(row["sha"]+".npz")
@@ -104,3 +105,33 @@ def test_complete_nested_selflearn_and_untouched_validation(tmp_path,monkeypatch
         with np.load(Path(report["folder"])/"labels"/(row["sha"]+".npz")) as z:
             if row["fold"]==4:assert np.array_equal(z["state"],z["original"])
             if row["kind"]=="FINGER":assert np.all(z["state"]==0)
+
+    # A second cycle must consume the previous resolved labels, not run V10
+    # again. Introduce a human correction to a previously negative region.
+    from event_workstation import selflearn_review as H
+    from event_workstation import binary_f1 as BF
+    import pytest
+    session=H.open_session(st,name="round test")["id"]
+    gate=M.review_state(st)
+    if gate["uncertain_rows"]:
+        with pytest.raises(RuntimeError,match="uncertain"):
+            M.run(st,rounds=2)
+        with pytest.raises(RuntimeError,match="uncertain"):
+            BF.train(st,{"selflearn":True})
+    for row in rows:
+        if row["fold"] not in E.DEV or row["kind"]!="TAP":continue
+        with np.load(Path(report["folder"])/"labels"/(row["sha"]+".npz")) as z:
+            y=z["state"]
+        for lo,hi in M.runs(y<0):
+            H.save(st,session,report["run"],row,len(y),int(lo),int(hi),0,[],"resolve-"+row["sha"]+"-"+str(lo))
+    chosen=next(r for r in rows if r["fold"]==1 and r["kind"]=="TAP")
+    H.save(st,session,report["run"],chosen,600,50,52,1,[[50,52]],"new-contact")
+    assert M.require_resolved(st)["ready"]
+    second=M.run(st,rounds=2)
+    assert second["cycle"]==2 and second["parent_run"]==report["run"]
+    assert reused==[False]*8+[True]*8
+    with np.load(Path(second["folder"])/"labels"/(chosen["sha"]+".npz")) as z:
+        assert np.all(z["original"][50:53]==0)
+        assert np.all(z["input_state"][50:53]==1)
+        assert np.all(z["state"][50:53]==1)
+        assert np.all(z["automatic_state"][50:53]==0)
