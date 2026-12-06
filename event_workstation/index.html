@@ -26,7 +26,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
  <div class="bar" style="margin:8px 0"><div class="gold-progress"><div id="goldBlockProgress"></div></div><span class="small" id="goldBlockHint"></span></div>
  <div class="bar"><strong id="goldTaskText"></strong><div class="gold-progress"><div id="goldTaskProgress"></div></div><span class="small" id="goldTaskHint"></span></div>
  <div id="goldReason" class="gold-reason"></div>
- <div class="bar" style="margin:12px 0"><button id="newBlock" class="hidden">Start next 10-recording block</button><button id="resumeTask" disabled>Next important question</button><span class="small" id="prefetchState"></span></div>
+ <div class="bar" style="margin:12px 0"><button id="newBlock" class="hidden">Start next 10-recording block</button><button id="resumeTask" disabled>Next unreviewed point</button><span class="small" id="prefetchState"></span></div>
  <p id="goldNotice" class="small"></p>
 </div>
 <div id="frozenAuditHeader" class="hidden"><div class="bar"><strong id="frozenAuditProgress">Frozen verification</strong><button id="abortAudit" class="right">Abort verification</button></div><p class="small" id="frozenAuditNote">Teacher score and labels hidden. Verify the contact from the original recording.</p></div>
@@ -54,7 +54,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
  <div class="gold-table"><table><thead><tr><th>Time</th><th>Current label</th><th>TAP score</th><th>Inspect</th><th>Explicit answer</th></tr></thead><tbody id="sequenceRows"></tbody></table></div>
  </details>
 </div>
-<p class="small">Gold review prioritizes useful questions inside one recording. Finishing a recording does not label skipped peaks. TAP / SWIPE only; trusted negatives remain locked to zero. UNSURE stays excluded. Use Blind random audit for independent verification.</p>
+<p class="small">Gold review visits important questions first, then every remaining ordinary point in the same recording. Each answer is saved. Next recording unlocks only when all points have been reviewed. TAP / SWIPE only; trusted negatives remain locked to zero. UNSURE stays unknown. Blind audits remain separate.</p>
 </section>
 <section id="trainPage" class="hidden">
 <div class="card teacher-quality">
@@ -256,7 +256,7 @@ function control(){
  $('resetPeak').disabled=$('resetPeak').disabled||frozenMode();
  if(frozenMode())$('labels').disabled=true;
  $('finishFile').classList.toggle('hidden',!goldMode());
- $('finishFile').disabled=lock||!goldMode()||!goldPlan;
+ $('finishFile').disabled=lock||!goldMode()||!goldPlan||goldPlan.remaining.length>0;
  $('resumeTask').disabled=lock||!goldPlan||!goldPlan.remaining.length;
  $('newBlock').disabled=lock;
  $('addMissing').disabled=lock||!goldPlan||!event||event.audit;
@@ -484,18 +484,19 @@ function renderGold(){
  $('goldHeader').classList.toggle('hidden',!on);$('goldSequence').classList.toggle('hidden',!on||!goldPlan);
  if(!on)return;
  const b=goldBlock,p=goldPlan,done=b?.done||0,target=b?.target||10;
- $('goldTitle').textContent=p?'Recording '+(done+1)+' of '+target:goldReason==='block_complete'?'Review block complete':goldReason==='no_high_value_tasks'?'No high-priority assisted questions':'Preparing your review block';
+ $('goldTitle').textContent=p?'Recording '+(done+1)+' of '+target:goldReason==='block_complete'?'Review block complete':goldReason==='no_high_value_tasks'?'No eligible unreviewed recordings':'Preparing your review block';
  $('goldBlockText').textContent=b?'Block '+b.number:'';
  $('goldBlockProgress').style.width=(100*done/target)+'%';$('goldBlockHint').textContent=done+' / '+target+' recordings closed';
  const n=p?.tasks.length||0,k=p?.completed||0;
- $('goldTaskText').textContent=p?k+' / '+n+' planned questions':'';
+ $('goldTaskText').textContent=p?k+' / '+n+' points reviewed':'';
  $('goldTaskProgress').style.width=(n?100*k/n:0)+'%';
- $('goldTaskHint').textContent=p?(p.remaining.length?p.remaining.length+' left in this file':'Ready to finish'):'';
+ const unsure=p?.unsure||0;
+ $('goldTaskHint').textContent=p?(p.remaining.length?p.remaining.length+' left in this file':'All ordinary points reviewed')+(unsure?' · '+unsure+' marked UNSURE':''):'';
  const task=p?.tasks.find(t=>t.id===event?.id);
- $('goldReason').textContent=p?(task?'Why this question: '+task.reason:event?.virtual?'Inspecting a location without an existing marker':'Inspecting sequence evidence'):goldReason==='block_complete'?'Your planned block is finished. Start another only if useful.':goldReason==='no_high_value_tasks'?'Routine candidates are deferred, not labeled. Check validation and blind audits before concluding.':'';
- $('goldNotice').textContent=p?'Teacher round '+p.metadata.round+' · Review useful exceptions. Finish when ready; remaining tasks can be explicitly deferred.':goldReason==='teacher_not_ready'?'Initial teacher must complete first.':'';
- $('finishFileLabel').textContent='Next recording';
- $('finishFile').title=p?.remaining.length?'Next recording; confirm deferring '+p.remaining.length+' remaining planned questions':'Finish this recording and load the next one';
+ $('goldReason').textContent=p?(task?(task.phase==='sweep'?'Final sweep · '+task.reason:'Priority review · '+task.reason):event?.virtual?'Inspecting a location without an existing marker':'Inspecting sequence evidence'):goldReason==='block_complete'?'Your review block is finished. Start the next block when ready.':goldReason==='no_high_value_tasks'?'No more eligible ordinary points. Reserved blind-audit recordings are not included.':'';
+ $('goldNotice').textContent=p?'Teacher round '+p.metadata.round+' · Review each point with 1, 2 or 3. Enter opens the next recording only after every point is reviewed.':goldReason==='teacher_not_ready'?'Initial teacher must complete first.':'';
+ $('finishFileLabel').textContent=p?.remaining.length?'Next recording ('+p.remaining.length+' left)':'Next recording';
+ $('finishFile').title=p?.remaining.length?'Review '+p.remaining.length+' remaining points first':'Finish this recording and load the next one';
  $('newBlock').classList.toggle('hidden',goldReason!=='block_complete');
  $('prefetchState').textContent=goldPrefetch?'Next waveform cached':'';
  $('addMissing').textContent=addMode?'Cancel contact selection':'Add missing TAP';
@@ -568,11 +569,15 @@ async function saveGoldAnswers(answers){
 async function finishGold(){
  if(!goldMode()||!goldPlan||busy||loading||jobBusy||frozen||auditActive())return;
  if(batchDraft.size){error(new Error('Submit or clear your batch selections first.'));return}
- const remaining=goldPlan.remaining.length;
- if(remaining&&!confirm('Defer '+remaining+' remaining planned questions? No unreviewed event will be labeled.'))return;
+ if(goldPlan.remaining.length){chooseGoldTask();return}
  busy=true;control();error(null);let completed=false;
- try{const r=await api(planPath()+'/finish',{defer:remaining>0});goldBlock=r.block;goldPlan=null;batchDraft.clear();event=null;resumePending=null;addMode=false;render();await saveCheckpoint();completed=true}
- catch(e){error(e)}
+ try{const r=await api(planPath()+'/finish',{});goldBlock=r.block;goldPlan=null;batchDraft.clear();event=null;resumePending=null;addMode=false;render();await saveCheckpoint();completed=true}
+ catch(e){
+  error(e);
+  // Another session may have undone an answer after our last snapshot.
+  // Refresh the same file; never close it based on stale client progress.
+  try{await adoptPlan(await api(planPath()))}catch(refreshError){error(refreshError)}
+ }
  finally{busy=false;control()}
  if(completed){await nextGold();status()}
 }
@@ -688,7 +693,7 @@ function render(){
  $('labels').textContent=showLabels?'Hide labels [L]':'Show labels [L]';
  $('labelLegend').classList.toggle('hidden',!showLabels);
  const counts=event?.recording_counts;
- $('fileStatus').textContent=event?(showLabels?counts.tap+' TAP  ·  '+counts.not_tap+' NOT TAP  ·  '+counts.unknown+' unresolved  ·  '+counts.reviewed+' human-reviewed  ·  '+counts.seed+' seeds  ·  '+counts.teacher+' teacher':'Labels hidden for independent review'):'';
+ $('fileStatus').textContent=event?(showLabels?counts.tap+' TAP  ·  '+counts.not_tap+' NOT TAP  ·  '+counts.unknown+' unknown labels  ·  '+counts.reviewed+' human-reviewed  ·  '+counts.seed+' seeds  ·  '+counts.teacher+' teacher':'Labels hidden for independent review'):'';
  $('selectedLabel').textContent=event&&showLabels?'Current event: '+description(event.annotation):'';
  const visible=event&&!event.frozen_audit&&(!event.audit||revealed||showLabels),score=visible?event.teacher:null;
  $('tapProbability').textContent=score==null?'—':(100*score).toFixed(1)+'%';

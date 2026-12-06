@@ -49,7 +49,7 @@ def new_block(st,sid):
     with st.connect() as c:
         c.execute("BEGIN IMMEDIATE")
         b=_block(c,sid,True)
-        if _active(c,sid):raise ValueError("Finish or defer the active recording first")
+        if _active(c,sid):raise ValueError("Finish reviewing the active recording first")
         if b["done"]<b["target"]:return b
         c.execute("INSERT INTO gold_block VALUES(?,?,?,?)",(sid,b["number"]+1,BLOCK_SIZE,time.time()))
         return _block(c,sid)
@@ -109,9 +109,11 @@ def _candidates(c,rnd,exclude=()):
     q=q.replace("SELECT e.id,","SELECT p.cluster,p.waveform,p.compact,gm.priority AS mining_priority,gm.reason AS mining_reason,e.id,",1)
     all_rows=c.execute(q+""" AND r.fold IN (1,2,3) AND r.kind IN ('TAP','SWIPE')
         AND e.audit=0 ORDER BY e.sha,e.at,e.id""").fetchall()
-    covered=defaultdict(set);by=defaultdict(list)
+    covered=defaultdict(set);by=defaultdict(list);pending=defaultdict(list)
     blocked=set(exclude)
-    blocked.update(r[0] for r in c.execute("SELECT sha FROM gold_file WHERE finished IS NULL OR round=?",(rnd,)))
+    # Previously closed partial files can be reopened in a subsequent
+    # block. Never let two sessions hold the same active recording.
+    blocked.update(r[0] for r in c.execute("SELECT sha FROM gold_file WHERE finished IS NULL"))
     blocked.update(r[0] for r in c.execute("SELECT DISTINCT sha FROM frozen_sample"))
     # Reserved by deterministic file hash only until already exposed/reviewed.
     prior={r[0] for r in c.execute("SELECT DISTINCT e.sha FROM review h JOIN event e ON e.id=h.event_id")}
@@ -121,6 +123,8 @@ def _candidates(c,rnd,exclude=()):
     for r in all_rows:
         if r["sha"] in blocked:continue
         if r["sha"] not in prior and int(r["sha"][:8],16)%100<15:continue
+        if r["human"] is not None:continue
+        pending[r["sha"]].append(r)
         p=priority(r,len(covered[_stratum(r)]))
         if p:by[r["sha"]].append((r,p))
     ranked=[]
@@ -141,6 +145,13 @@ def _candidates(c,rnd,exclude=()):
         cost=3+2.5*len(selected) # initial cost model; instrument before tuning
         tasks=[dict(id=r["id"],reason=why,priority=v) for r,v,why in sorted(selected,key=lambda x:x[0]["at"])]
         ranked.append((total/cost,sha,tasks))
+    # A low-score candidate is still an ordinary point needing an
+    # explicit answer. If no high-value files remain, continue the
+    # complete-review queue instead of declaring the work done.
+    if not ranked:
+        for sha,rows in pending.items():
+            tasks=[dict(id=r["id"],reason="Complete recording review",priority=0.) for r in rows]
+            ranked.append((0.,sha,tasks))
     return sorted(ranked,key=lambda x:(-x[0],x[1]))
 
 def _metadata(c,sha):
@@ -162,13 +173,27 @@ def _metadata(c,sha):
                 events=items,counts=counts,round=_round(c))
 
 def _plan_view(c,row):
-    meta=_metadata(c,row["sha"]);tasks=json.loads(row["tasks"])
+    meta=_metadata(c,row["sha"])
     by={e["id"]:e for e in meta["events"]}
-    # Reconcile reviews from other sessions. An UNSURE is a completed
-    # human task, but never a verified label.
-    remaining=[t for t in tasks if t["id"] in by and not by[t["id"]]["reviewed"]]
+    # Keep the original acquisition plan as the first pass. Then visit
+    # EVERY other visible ordinary event in chronological order, including
+    # low-confidence non-events and existing seed/teacher decisions.
+    # Rebuild from live metadata so older saved plans, undo, newly added
+    # points and cross-session answers all reconcile without migration.
+    tasks=[];seen=set()
+    for task in json.loads(row["tasks"]):
+        ident=task["id"]
+        if ident not in by or ident in seen:continue
+        tasks.append(dict(task,phase="priority" if task.get("priority",0)>0 else "sweep"))
+        seen.add(ident)
+    for event in meta["events"]:
+        if event["id"] in seen:continue
+        tasks.append(dict(id=event["id"],reason="Complete recording review",priority=0.,phase="sweep"))
+        seen.add(event["id"])
+    remaining=[t for t in tasks if not by[t["id"]]["reviewed"]]
+    unsure=sum(e["reviewed"] and e["label"]==-1 for e in meta["events"])
     return dict(id=row["id"],sha=row["sha"],round=row["round"],tasks=tasks,remaining=remaining,
-                completed=len(tasks)-len(remaining),metadata=meta,block=_block(c,row["session_id"]))
+                completed=len(tasks)-len(remaining),unsure=unsure,metadata=meta,block=_block(c,row["session_id"]))
 
 def current(st,sid,preferred=None):
     with st.connect() as c:
@@ -264,6 +289,10 @@ def finish(st,sid,ident,defer=False):
         c.execute("BEGIN IMMEDIATE");row=_active(c,sid)
         if row is None or row["id"]!=ident:raise ValueError("No matching active recording")
         v=_plan_view(c,row)
-        if v["remaining"] and not defer:raise ValueError("Review remaining tasks or explicitly defer them")
-        c.execute("UPDATE gold_file SET finished=?,outcome=? WHERE id=?",(time.time(),"deferred" if v["remaining"] else "reviewed",ident))
+        # Legacy clients may still send defer=true. Do not allow them to
+        # bypass whole-file supervision. UNSURE is a saved answer, not a
+        # binary label; blind-audit markers remain in their separate queue.
+        if v["remaining"]:
+            raise ValueError(f"Review all {len(v['remaining'])} remaining points before moving to the next recording")
+        c.execute("UPDATE gold_file SET finished=?,outcome=? WHERE id=?",(time.time(),"reviewed",ident))
         return _block(c,sid)

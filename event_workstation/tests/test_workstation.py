@@ -345,10 +345,13 @@ def test_gold_priority_and_file_plan(tmp_path):
     st.set("round",1)
     result=gold.current(st,sid)
     p=result["plan"];assert p["sha"]==sha
-    assert {x["id"] for x in p["tasks"]}=={ids[1],ids[2]}
+    assert [x["id"] for x in p["tasks"]]==[ids[1],ids[2],ids[0]]
+    assert [x["phase"] for x in p["tasks"]]==["priority","priority","sweep"]
     assert ids[3] not in [x["id"] for x in p["metadata"]["events"]]
     assert gold.current(st,sid)["plan"]["id"]==p["id"]
-    assert gold.current(st,sid2)["plan"] is None
+    other_plan=gold.current(st,sid2)["plan"]
+    assert other_plan["sha"]==other
+    assert [x["id"] for x in other_plan["remaining"]]==[ids[4]]
     with TestClient(create_app(st,"",False,no_auth=True)) as client:
         root=f"/api/gold/{sid}/plan/{p['id']}"
         assert client.post(root+"/finish",json={}).status_code==409
@@ -357,12 +360,19 @@ def test_gold_priority_and_file_plan(tmp_path):
         assert client.get("/api/status").json()["stats"]["reviewed"]==0
         good=[dict(event_id=ids[1],decision=1,request="a"),dict(event_id=ids[2],decision=-1,request="b")]
         got=client.post(root+"/review",json={"answers":good}).json()
-        assert got["completed"]==2 and not got["remaining"]
+        assert got["completed"]==2 and got["unsure"]==1
+        assert [x["id"] for x in got["remaining"]]==[ids[0]]
         assert client.post(root+"/review",json={"answers":good}).status_code==200
+        # Even a legacy client requesting explicit deferral cannot finish.
+        assert client.post(root+"/finish",json={"defer":True}).status_code==409
+        # A resumed session continues from the skipped low-score point.
+        assert gold.current(State(tmp_path),sid)["plan"]["remaining"][0]["id"]==ids[0]
+        got=client.post(root+"/review",json={"answers":[dict(event_id=ids[0],decision=0,request="c")]}).json()
+        assert got["completed"]==3 and not got["remaining"] and got["unsure"]==1
         assert client.post(root+"/finish",json={}).json()["block"]["done"]==1
     with st.connect() as c:
         assert c.execute("SELECT auto,seed FROM event WHERE id=?",(ids[0],)).fetchone()[:]==(-1,-1)
-        assert c.execute("SELECT COUNT(*) FROM review").fetchone()[0]==2
+        assert c.execute("SELECT COUNT(*) FROM review").fetchone()[0]==3
     assert gold.current(State(tmp_path),sid)["reason"]=="no_high_value_tasks"
 
 
@@ -683,3 +693,48 @@ def test_diagnosis_is_read_only_and_excludes_validation_and_final(tmp_path,monke
     assert calls==["0"*64] and result["review_revision"]==7
     assert result["by_gesture"]["soft"]["repaired_reference_events"]==1
     assert st.db.read_bytes()==before
+
+
+def test_complete_file_sweep_migrates_old_plan_and_requires_all_answers(tmp_path):
+    from event_workstation import gold,sessions
+    from event_workstation.engine import undo
+    st=State(tmp_path)
+    sid=sessions.create(st,"Complete review",{})
+    sha="d"*64
+    ids=[f"{i:064x}" for i in range(1,6)]
+    with st.connect() as c:
+        c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(sha,"file.csv",1,"TAP","soft","checked",5000,""))
+        c.execute("INSERT INTO gold_exposure VALUES(?,0)",(sha,))
+        for i,ident in enumerate(ids):
+            seed=1 if i==1 else -1
+            auto=0 if i==2 else -1
+            audit=int(i==4)
+            c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score,auto) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (ident,sha,1000+100*i,"other","jolt","",1,seed,audit,b"f",None,None,.01,auto))
+        c.execute("INSERT INTO gold_block VALUES(?,?,?,?)",(sid,1,10,0))
+        # Simulate a saved plan created by the former priority-only version.
+        import json
+        c.execute("INSERT INTO gold_file(id,session_id,block,sha,round,tasks,opened) VALUES(?,?,?,?,?,?,?)",
+                  ("legacy",sid,1,sha,1,json.dumps([dict(id=ids[3],priority=9.,reason="priority")]),0))
+    st.set("round",1)
+    p=gold.current(st,sid)["plan"]
+    assert p["id"]=="legacy"
+    assert [v["id"] for v in p["remaining"]]==[ids[3],ids[0],ids[1],ids[2]]
+    def answer(ident,decision,request):
+        return gold.batch(st,sid,"legacy",[dict(event_id=ident,decision=decision,request=request)])
+    answer(ids[3],1,"one")
+    answer(ids[0],0,"two")
+    answer(ids[1],1,"three")
+    p=answer(ids[2],-1,"four")
+    assert not p["remaining"] and p["unsure"]==1 and p["completed"]==4
+    assert undo(st,sid,sha)==ids[2]
+    p=gold.current(st,sid)["plan"]
+    assert [v["id"] for v in p["remaining"]]==[ids[2]]
+    import pytest
+    with pytest.raises(ValueError,match="remaining points"):
+        gold.finish(st,sid,"legacy",True)
+    answer(ids[2],0,"five")
+    assert gold.finish(st,sid,"legacy")["done"]==1
+    with st.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM review WHERE event_id=?",(ids[4],)).fetchone()[0]==0
+        assert c.execute("SELECT outcome FROM gold_file WHERE id='legacy'").fetchone()[0]=="reviewed"

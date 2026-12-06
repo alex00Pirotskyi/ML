@@ -40,3 +40,20 @@ assert.deepEqual([...trainingPage.matchAll(/<button\b[^>]*\bid="([^"]+)"/g)].map
 assert.ok(trainingPage.includes('id="qualityMetrics"'));
 assert.ok(!trainingPage.includes('id="confirm"'));
 console.log('Training page control and DOM checks passed');
+
+
+// Check real client auto-advance selection on a mixed priority/sweep plan.
+const chooseSource=html.slice(html.indexOf('function chooseGoldTask(saved=null){'),html.indexOf('function renderGold(){'));
+let chosen=[];
+const first={id:'p',reviewed:true},sweep={id:'s',reviewed:false};
+const queueContext=vm.createContext({
+ goldPlan:{metadata:{events:[first,sweep],duration_ms:3000},
+ tasks:[{id:'p'},{id:'s'}],remaining:[{id:'s'}]},
+ chooseGold:(id)=>chosen.push(id),chooseGoldTime:()=>{}
+});
+vm.runInContext(chooseSource,queueContext);
+queueContext.chooseGoldTask();
+assert.deepEqual(chosen,['s']);
+assert.ok(html.includes("||goldPlan.remaining.length>0;"));
+assert.ok(!html.includes("defer:remaining>0"));
+console.log('Complete recording sweep and auto-advance checks passed');

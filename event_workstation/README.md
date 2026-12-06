@@ -226,10 +226,14 @@ For independent ML experiments use separate --state directories instead.
 
 ### Gold V2 file-first backend
 A ten-recording review block belongs to a named session. Each file has a frozen
-high-value task list, selected by approximate benefit per review cost. Low-score
-non-events are deferred unless evidence conflicts; queue grouping never changes
-labels. A file may finish with all scheduled tasks answered (including UNSURE) or
-explicitly deferred. All ordinary non-audit candidates remain inspectable. A
+high-value first pass, selected by approximate benefit per review cost. Once the
+priority questions are answered, the plan automatically sweeps every other
+visible ordinary point in chronological order, including low-score non-events
+and seed/teacher-labeled points. A file can finish only after every ordinary
+point has a saved human decision (including UNSURE, which remains unknown).
+Existing partial plans resume with their remaining points; old partial files
+can be selected again in a subsequent block. Blind-audit markers remain in
+their separate queue. Queue grouping never changes labels. A
 bounded prepared-signal cache verifies the source hash on cache misses; label
 metadata and waveform transport are separate. Atomic batches require explicit
 answers for visible events in the active recording. A manually added contact
@@ -308,8 +312,11 @@ Review keyboard shortcuts: 1 TAP, 2 NOT TAP, 3 UNSURE, Z undo, E evidence,
 L labels, Enter Next recording (Gold review only). The Next recording button
 is alongside the other review actions. Enter works even when a review button
 retains focus after a click; text inputs and unrelated controls keep their
-normal behavior. Remaining planned questions require explicit deferral;
-unsubmitted batches cannot be silently discarded. The ten-recording block
+normal behavior. Enter / Next recording is enabled only after the whole
+ordinary recording review is complete. Answers 1/2/3 automatically advance
+to the next unreviewed point using the cached waveform. The server also
+rejects attempts to defer or close an incomplete recording, including older
+clients. Unsubmitted batches cannot be silently discarded. The ten-recording block
 still ends at its normal checkpoint.
 
 ### Simplified Training & results
