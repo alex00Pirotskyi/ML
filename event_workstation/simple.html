@@ -3,7 +3,7 @@
 <title>V10 Self-learning</title>
 <style>
 :root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--red:#f28d92;--blue:#82b8f9;--amber:#e3c076}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}main{max-width:1450px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:7px 0;color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1}.small{font-size:12px;color:var(--muted)}button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}#start{background:#237c65;border-color:#459b81;min-width:150px;font-weight:700;padding:13px 20px}progress{width:100%;height:12px;accent-color:var(--green)}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0}.metric{padding:12px;background:#252b31;border-radius:8px;min-width:0}.metric strong{display:block;font-size:21px;margin:3px 0}.metric span{font-size:12px;color:var(--muted)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:7px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}.matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.matrix table td:nth-child(2),.matrix table td:nth-child(3){text-align:center}.good{color:var(--green)}.bad{color:var(--red)}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin:8px 0}.legend b{font-size:15px}.plot-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#171b20}canvas{width:100%;display:block;touch-action:none}#overview{height:100px;cursor:pointer}#detail{height:300px;cursor:pointer}#detail.channels{height:470px}#inspection:fullscreen,#inspection.expanded{background:var(--panel);margin:0;border:0;border-radius:0;padding:12px;display:flex;flex-direction:column;overflow:auto;width:100%;height:100%;max-height:100dvh}#inspection.expanded{position:fixed;inset:0;z-index:1000}#inspection:fullscreen .plot-wrap,#inspection.expanded .plot-wrap{flex:1;min-height:250px;display:flex;flex-direction:column}#inspection:fullscreen #overview,#inspection.expanded #overview{height:80px;flex:none}#inspection:fullscreen #detail,#inspection.expanded #detail{flex:1;height:auto;min-height:180px}#inspection:fullscreen .bar,#inspection.expanded .bar{flex:none}#parallelStatus{color:var(--muted)}#reviewError{color:var(--red);white-space:pre-wrap}.score-row{display:flex;gap:22px;flex-wrap:wrap;margin:6px 0}.score-row>div{min-width:108px}.score-row strong{font-size:21px;font-variant-numeric:tabular-nums;display:block}.view-controls{margin:8px 0}.view-controls label{display:flex;gap:7px;align-items:center;font-size:12px;color:var(--muted)}.view-controls input[type=checkbox]{accent-color:var(--green);padding:0}#tap,#notTap{min-height:48px;min-width:124px;font-size:17px;font-weight:700}#reviewTarget{font-size:15px}.dot-info{font-variant-numeric:tabular-nums}#file{max-width:100%;width:100%;min-width:0}#filter{max-width:260px}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:190px;overflow:auto;font-size:11px}code{overflow-wrap:anywhere}#auth[hidden],section[hidden],div[hidden],details[hidden]{display:none}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}main{max-width:1450px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:7px 0;color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1}.small{font-size:12px;color:var(--muted)}button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}#start{background:#237c65;border-color:#459b81;min-width:150px;font-weight:700;padding:13px 20px}progress{width:100%;height:12px;accent-color:var(--green)}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0}.metric{padding:12px;background:#252b31;border-radius:8px;min-width:0}.metric strong{display:block;font-size:21px;margin:3px 0}.metric span{font-size:12px;color:var(--muted)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:7px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}.matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.matrix table td:nth-child(2),.matrix table td:nth-child(3){text-align:center}.good{color:var(--green)}.bad{color:var(--red)}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin:8px 0}.legend b{font-size:15px}.plot-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#171b20}canvas{width:100%;display:block;touch-action:none}#overview{height:100px;cursor:pointer}#detail{height:300px;cursor:pointer}#detail.channels{height:470px}#inspection:fullscreen,#inspection.expanded{background:var(--panel);margin:0;border:0;border-radius:0;padding:12px;display:flex;flex-direction:column;overflow:auto;width:100%;height:100%;max-height:100dvh}#inspection.expanded{position:fixed;inset:0;z-index:1000}#inspection:fullscreen .plot-wrap,#inspection.expanded .plot-wrap{flex:1;min-height:250px;display:flex;flex-direction:column}#inspection:fullscreen #overview,#inspection.expanded #overview{height:80px;flex:none}#inspection:fullscreen #detail,#inspection.expanded #detail{flex:1;height:auto;min-height:180px}#inspection:fullscreen .bar,#inspection.expanded .bar{flex:none}#parallelStatus{color:var(--muted)}#reviewError{display:none;color:var(--red);white-space:pre-wrap}#inspection:fullscreen #reviewError,#inspection.expanded #reviewError{display:block}.score-row{display:flex;gap:22px;flex-wrap:wrap;margin:6px 0}.score-row>div{min-width:108px}.score-row strong{font-size:21px;font-variant-numeric:tabular-nums;display:block}.view-controls{margin:8px 0}.view-controls label{display:flex;gap:7px;align-items:center;font-size:12px;color:var(--muted)}.view-controls input[type=checkbox]{accent-color:var(--green);padding:0}#tap,#notTap{min-height:48px;min-width:124px;font-size:17px;font-weight:700}#reviewTarget{font-size:15px}.dot-info{font-variant-numeric:tabular-nums}#file{max-width:100%;width:100%;min-width:0}#filter{max-width:260px}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:190px;overflow:auto;font-size:11px}code{overflow-wrap:anywhere}#auth[hidden],section[hidden],div[hidden],details[hidden]{display:none}
 @media(max-width:650px){main{padding:10px}.card{padding:12px}#detail{height:290px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body><main>
 <header><h1>V10 self-learning</h1><p>Automatic label cleaning · human corrections · 64 KiB</p></header>
@@ -41,12 +41,14 @@ const $=id=>document.getElementById(id);
 let token='',connected=OPEN_ACCESS,loading=false,starting=false,run=null,listKey='',all=[],visible=[],wave=null,lo=0,hi=0,plotSeq=0,selected='',lastJob=null;
 let session=null,savedCursor=null,sessionKey='',target=null,reviewBusy=false,humanRevision=0,modelRevision=0,sessionChoice='',sessionInit=false,pendingUpdate=false,gateState={ready:false,pending:[]},latestRun=null,finalResult=null,serverFrozen=false;
 let viewCenter=0,visibleSamples=160,individualChannels=false,viewSave=Promise.resolve();
+// Stable browser identity survives a normal close/reopen as well as refresh.
+// Separate browser profiles/devices get distinct identities.
 let clientId;
-try{clientId=sessionStorage.getItem('v10-review-client')}catch(e){}
-if(!/^[a-f0-9]{32}$/.test(clientId||'')){
- clientId=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
- try{sessionStorage.setItem('v10-review-client',clientId)}catch(e){}
+for(const kind of ['localStorage','sessionStorage']){
+ try{const value=window[kind].getItem('v10-review-client');if(/^[a-f0-9]{32}$/.test(value||'')){clientId=value;break}}catch(e){}
 }
+if(!clientId)clientId=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+for(const kind of ['localStorage','sessionStorage']){try{window[kind].setItem('v10-review-client',clientId)}catch(e){}}
 let reserved=null,claimBusy=false,leaseRows=[],waitingForFile=false;
 function leaseBody(value=reserved){return value?{session_id:value.session_id,client_id:clientId,run:value.run,sha:value.sha}:null}
 function ownLease(){return !!reserved&&reserved.run===run&&reserved.sha===selected&&reserved.session_id===session?.id}
@@ -163,9 +165,10 @@ async function poll(){
   if(q.job.error)err(new Error(q.job.error));
   $('log').textContent=q.job.log||'';renderResults(q.latest);
   if(session&&q.plot_run&&q.available){
-   // A completed generation is the only editable round. Automatically
-   // switch all clients after the next generation is published.
-   if(run&&run!==q.plot_run&&!reviewBusy&&!claimBusy){await releaseFile();savedCursor=null;run=null;listKey='';selected='';wave=null;target=null;plotSeq++;pendingUpdate=false;waitingForFile=false}
+   // A completed generation is the only editable round. Never replace
+   // the active recording while a claim or answer is in flight.
+   if(run&&run!==q.plot_run&&(reviewBusy||claimBusy)){nav();return}
+   if(run&&run!==q.plot_run){await releaseFile();savedCursor=null;run=null;listKey='';selected='';wave=null;target=null;plotSeq++;pendingUpdate=false;waitingForFile=false}
    const wanted=q.plot_run;
    const key=wanted+':'+q.available;
    if(key!==listKey){
@@ -252,7 +255,7 @@ function filterFiles(){
  const select=$('file');select.replaceChildren();
  for(const r of visible){const o=document.createElement('option');o.value=r.sha;o.dataset.base=r.path+' · '+num(gateState.pending?.find(p=>p.sha===r.sha)?.rows??0)+' uncertain samples';o.textContent=o.dataset.base;o.disabled=takenByOther(r.sha);select.append(o)}
  select.disabled=!visible.length;
- if(!visible.length){selected='';wave=null;draw();$('fileStats').textContent='No matching recording';nav();return}
+ if(!visible.length){releaseFile().then(()=>nav());selected='';wave=null;target=null;clearScore();draw();$('fileStats').textContent='No matching recording';nav();return}
  const found=visible.find(r=>r.sha===selected);
  if(found)select.value=selected;
  else if(savedCursor&&visible.some(r=>r.sha===savedCursor.sha)){const cursor=savedCursor;savedCursor=null;loadPlot(cursor.sha,cursor.row_index,true)}
@@ -293,7 +296,11 @@ async function loadPlot(sha,resume=null,automatic=false){
   }
   sha=claim.assignment.sha;resume=claim.assignment.row_index;
   reserved={...claim.assignment,session_id:sid};
-  selected=sha;$('file').value=sha;target=null;
+  selected=sha;
+  if(!visible.some(r=>r.sha===sha)){
+   $('filter').value='';filterFiles()
+  }
+  $('file').value=sha;target=null;
   $('fileStats').textContent='Loading recording…';wave=null;draw();renderParallel();
   const v=await api('plot/'+sha+'?run='+encodeURIComponent(requested));
   if(seq!==plotSeq||run!==requested)return;

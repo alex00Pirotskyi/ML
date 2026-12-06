@@ -603,8 +603,10 @@ available samples without changing the requested window for the next file.
 ### Fullscreen and parallel review
 Full screen expands only the review panel; zoom, signals, score and answer
 controls remain available. Escape exits fullscreen (or the CSS fallback).
-Multiple browsers can resume the same named session. A browser-tab client
-ID keeps its cursor, view settings and undo history separate. Recording
+Multiple browsers can resume the same named session. A persistent browser
+client ID keeps its cursor, view settings and undo history separate, including
+after closing and reopening the browser. Use one review tab per browser
+profile (separate devices/profiles have distinct client IDs). Recording
 reservations are atomic in SQLite and global across sessions for the current
 round; a client can reserve one file. Claims automatically choose an
 available unresolved recording; explicit file selection cannot steal a

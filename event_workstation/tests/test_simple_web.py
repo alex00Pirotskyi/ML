@@ -218,3 +218,21 @@ def test_parallel_claims_and_device_specific_resume_undo(tmp_path,monkeypatch):
         assert c.post("/api/view",json={"session_id":sid,"client_id":b,"visible_samples":64,"show_channels":True}).status_code==200
         assert H.open_session(st,sid,client=a)["view"]["visible_samples"]==512
         assert H.open_session(st,sid,client=b)["view"]["visible_samples"]==64
+
+
+def test_simultaneous_claims_are_atomic(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from event_workstation import selflearn_review as H
+    st=E.State(tmp_path);sid=H.open_session(st,name="Concurrent")["id"]
+    run="20261206-170000-2";files=[("a"*64,5),("b"*64,9)]
+    clients=["1"*32,"2"*32,"3"*32]
+    barrier=Barrier(len(clients))
+    def take(client):
+        barrier.wait()
+        return H.claim(st,sid,client,run,files)
+    with ThreadPoolExecutor(max_workers=len(clients)) as pool:
+        claimed=list(pool.map(take,clients))
+    assert {a["sha"] for a in claimed if a}=={sha for sha,_ in files}
+    assert sum(a is None for a in claimed)==1
+    assert len(H.leases(st,run))==2
