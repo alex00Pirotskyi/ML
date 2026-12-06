@@ -296,3 +296,59 @@ def test_auto_rule_does_not_accept_human_deferred_or_missing_teacher():
     for patch in (dict(source="human"),dict(source="mixed"),dict(teacher_score=None),
                   dict(teacher_score=.95),dict(selflearn_score=.95),dict(label=1)):
         assert not H.eligible_dot(good|patch)
+
+
+def test_auto_not_tap_current_file_strict_threshold_and_undo(tmp_path,monkeypatch):
+    from event_workstation import selflearn_review as H
+    st=E.State(tmp_path);run="20261206-190000-1";folder=st.path/"selflearn"/run
+    (folder/"labels").mkdir(parents=True)
+    sha="c"*64;other="d"*64
+    rows=[dict(sha=s,path=s+".csv",fold=1,kind="TAP",rows=24,uncertain=10,
+        original_tap=0,tap=0,recovered_tap_rows=0,removed_tap_rows=0) for s in (sha,other)]
+    state=np.zeros(24,np.int8)
+    for a in (1,5,9,13,17):state[a:a+2]=-1
+    teacher=np.zeros(24);prob=np.zeros(24)
+    for a,x,y in ((1,.02,.03),(5,.10,.01),(9,.01,.10),(13,.09,.08),(17,.98,.99)):
+        teacher[a:a+2]=x;prob[a:a+2]=y
+    ts=np.arange(24)*4+100
+    for row in rows:
+        np.savez(folder/"labels"/(row["sha"]+".npz"),t=(ts-ts[0]).astype(float),timestamp=ts,
+            original=np.zeros(24,np.int8),state=state,certainty=np.zeros(24),
+            ml_prob=prob,ml_prob_prev=prob,ml_prob_initial=teacher,disagreed=state<0)
+    E.atomic_json(folder/"manifest.json",rows);E.atomic_json(st.path/"selflearn"/"latest.json",{"run":run,"policy":W.M.POLICY})
+    monkeypatch.setattr(W.E,"data_path",lambda rel:tmp_path/rel)
+    monkeypatch.setattr(W.E,"read_df",lambda path,sha:(pd.DataFrame({"Timestamp":ts}),sha))
+    client="2"*32
+    with TestClient(W.create_app(st,"",no_auth=True)) as c:
+        sid=c.post("/api/start",json={"name":"Auto negative","client_id":client}).json()["session"]["id"]
+        body=dict(session_id=sid,client_id=client,run=run,sha=sha)
+        assert c.post("/api/claim",json=dict(body,automatic=False)).status_code==200
+        before=c.get("/api/plot/"+sha,params={"run":run}).json()
+        assert before["auto_not_tap_eligible"]==2 and before["auto_eligible"]==1
+        result=c.post("/api/auto-label",json=dict(body,decision=0))
+        assert result.status_code==200,result.text
+        q=result.json();assert q["dots"]==2 and q["rows"]==4 and q["gate"]["uncertain_rows"]==16
+        plot=c.get("/api/plot/"+sha,params={"run":run}).json()
+        assert plot["state"][1:3]==[0,0] and plot["state"][13:15]==[0,0]
+        for a in (5,9,17):assert plot["state"][a:a+2]==[-1,-1]
+        assert not any(plot["human"])
+        assert [(d["lo"],d["hi"]) for d in plot["dots"] if d["label"]==0 and d["auto_accepted"]]==[(1,2),(13,14)]
+        assert c.get("/api/plot/"+other,params={"run":run}).json()["state"]==state.tolist()
+        assert c.post("/api/auto-label",json=dict(body,decision=0)).json()["dots"]==0
+        assert c.post("/api/undo",json={"session_id":sid,"client_id":client}).json()["gate"]["uncertain_rows"]==20
+        assert c.post("/api/auto-label",json=dict(body,decision=0)).json()["dots"]==2
+        assert c.post("/api/review",json=dict(body,row_index=1,lo=1,hi=2,decision=1,request="override-negative")).status_code==200
+        after=c.get("/api/plot/"+sha,params={"run":run}).json()
+        assert after["state"][1:3]==[1,1] and after["human"][1:3]==[1,1]
+        assert c.post("/api/auto-label",json=dict(body,decision=0)).json()["dots"]==0
+        assert c.post("/api/auto-label",json=body).json()["dots"]==1
+        _,history=H.snapshot(st,"20261206-190000-2")
+        assert len(history[sha])==1 and not history[sha][0]["auto_batch"]
+
+def test_auto_not_tap_rule_protects_human_and_excludes_boundaries():
+    from event_workstation import selflearn_review as H
+    d=dict(label=-1,source="automatic",teacher_score=.09,selflearn_score=.08)
+    assert H.eligible_dot(d,0) and not H.eligible_dot(d,1)
+    for patch in (dict(teacher_score=.1),dict(selflearn_score=.1),dict(teacher_score=None),
+                  dict(source="human"),dict(source="mixed"),dict(label=0)):
+        assert not H.eligible_dot(d|patch,0)

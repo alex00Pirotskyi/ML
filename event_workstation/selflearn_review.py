@@ -10,6 +10,7 @@ from . import engine as E, sessions
 VISIBLE_SAMPLES=(0,32,64,128,160,256,512,1024,2048)
 LEASE_SECONDS=120
 AUTO_TAP_THRESHOLD=.95
+AUTO_NOT_TAP_THRESHOLD=.10
 
 def _view_key(sid,client=None):
     return "selflearn_view:"+sid+(":"+client if client else "")
@@ -133,28 +134,33 @@ def apply(y,reviews):
         if not 0<=lo<=hi<len(result):raise ValueError("Correction outside recording")
         if z.get("auto_batch"):
             part=result[lo:hi+1]
-            part[(part<0)&~mask[lo:hi+1]]=1
+            part[(part<0)&~mask[lo:hi+1]]=z["decision"]
             continue
         mask[lo:hi+1]=True
         result[lo:hi+1]=0 if z["decision"]==1 else z["decision"]
         for a,b in z["positive"]:result[a:b+1]=1
     return result,mask
 
-def eligible_dot(dot):
+def eligible_dot(dot,decision=1):
     a,b=dot.get("teacher_score"),dot.get("selflearn_score")
-    return (dot["label"]==-1 and dot.get("source")=="automatic"
+    if not (dot["label"]==-1 and dot.get("source")=="automatic"
             and a is not None and b is not None
             and np.isfinite(a) and np.isfinite(b)
-            and a>AUTO_TAP_THRESHOLD and b>AUTO_TAP_THRESHOLD)
+            and 0<=a<=1 and 0<=b<=1):
+        return False
+    if decision==1:return a>AUTO_TAP_THRESHOLD and b>AUTO_TAP_THRESHOLD
+    if decision==0:return a<AUTO_NOT_TAP_THRESHOLD and b<AUTO_NOT_TAP_THRESHOLD
+    raise ValueError("Invalid automatic decision")
 
-def save_auto(st,sid,run,row,dots,client):
+def save_auto(st,sid,run,row,dots,client,decision=1):
     """Persist one server-verified file batch atomically under its lease.
 
     The caller builds dots from current effective labels under the server
     mutex, never from browser-submitted scores or intervals.
     """
     if row["fold"] not in E.DEV or row["kind"] not in E.POS:raise ValueError("Only development TAP/SWIPE recordings are editable")
-    chosen=[d for d in dots if eligible_dot(d)]
+    if decision not in (0,1):raise ValueError("Invalid automatic decision")
+    chosen=[d for d in dots if eligible_dot(d,decision)]
     if any(not 0<=d["lo"]<=d["hi"]<row["rows"] for d in chosen):raise ValueError("Invalid automatic dot")
     with st.connect() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -164,7 +170,7 @@ def save_auto(st,sid,run,row,dots,client):
         for i,d in enumerate(chosen):
             lo,hi=d["lo"],d["hi"]
             result=c.execute("""INSERT INTO selflearn_review(session_id,run,sha,lo,hi,decision,positive,request,created)
-                VALUES(?,?,?,?,?,1,?,?,?)""",(sid,run,row["sha"],lo,hi,json.dumps([[lo,hi]]),batch+":"+str(i),time.time()))
+                VALUES(?,?,?,?,?,?,?,?,?)""",(sid,run,row["sha"],lo,hi,decision,json.dumps([[lo,hi]] if decision==1 else []),batch+":"+str(i),time.time()))
             seq=result.lastrowid
             c.execute("INSERT INTO selflearn_review_client VALUES(?,?)",(seq,client))
             c.execute("INSERT INTO selflearn_auto_review VALUES(?,?,?,?)",(seq,batch,d["teacher_score"],d["selflearn_score"]))

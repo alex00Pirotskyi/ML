@@ -59,6 +59,9 @@ class Claim(BaseModel):
 class Lease(Claim):
     sha:str=Field(pattern="^[a-f0-9]{64}$")
 
+class AutoLabel(Lease):
+    decision:Literal[0,1]=1
+
 class Train(Undo):
     run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
 
@@ -92,20 +95,23 @@ def review_dots(state,human,acc,prob,input_state,certainty,teacher=None,auto_acc
     n=len(state)
     if any(len(v)!=n for v in (strength,prob,input_state,certainty,human)) or (teacher is not None and len(teacher)!=n):
         raise ValueError("Dot arrays must align with recording")
+    auto_accepted=np.zeros(n,bool) if auto_accepted is None else np.asarray(auto_accepted,bool)
+    if auto_accepted.shape!=(n,):raise ValueError("Automatic decisions must align with recording")
     out=[]
-    for value,mask in ((-1,state<0),(1,state==1),(0,human&(state==0))):
+    for value,mask in ((-1,state<0),(1,state==1),(0,(human|auto_accepted)&(state==0))):
         for a,b in M.runs(mask):
             a,b=int(a),int(b)
             peak=a+int(np.argmax(strength[a:b+1]))
             h=human[a:b+1]
             source="human" if h.all() else "mixed" if h.any() else "automatic"
-            accepted=bool(value==1 and auto_accepted is not None and np.any(auto_accepted[a:b+1]&~h))
+            accepted=bool(value in (0,1) and np.any(auto_accepted[a:b+1]&~h))
             if accepted and source=="automatic":source="auto-accepted"
             dot=dict(lo=a,hi=b,row=peak,label=value,source=source,auto_accepted=accepted,
                 score=float(prob[peak]),selflearn_score=float(prob[peak]),
                 teacher_score=float(teacher[peak]) if teacher is not None else None,
                 certainty=float(certainty[peak]),previous=int(input_state[peak]))
-            dot["auto_eligible"]=bool(H.eligible_dot(dot))
+            dot["auto_eligible"]=bool(H.eligible_dot(dot,1))
+            dot["auto_not_tap_eligible"]=bool(H.eligible_dot(dot,0))
             out.append(dot)
     return sorted(out,key=lambda d:(d["row"],d["label"]))
 
@@ -135,7 +141,7 @@ def plot_record(st,run,sha):
     auto_accepted=np.zeros(n,bool)
     for z in history:
         if z.get("auto_batch"):auto_accepted[z["lo"]:z["hi"]+1]=True
-    auto_accepted&=(state==1)&~human
+    auto_accepted&=(state>=0)&~human
     # UNSURE is not a binary answer, even if a human already inspected it.
     pending=(state<0) if row["kind"] in E.POS else np.zeros(n,bool)
     tasks=[dict(lo=int(a),hi=int(b)) for a,b in M.runs(pending)]
@@ -145,6 +151,7 @@ def plot_record(st,run,sha):
         pointer=s["ptr"].tolist(),original=data["original"].tolist(),state=state.tolist(),
         automatic_state=automatic.tolist(),human=human.astype(int).tolist(),tasks=tasks,dots=dots,
         auto_eligible=sum(d["auto_eligible"] for d in dots),auto_threshold=H.AUTO_TAP_THRESHOLD,
+        auto_not_tap_eligible=sum(d["auto_not_tap_eligible"] for d in dots),auto_not_tap_threshold=H.AUTO_NOT_TAP_THRESHOLD,
         acc_max=series(acc.max(axis=0)),emg_max=series(emg.max(axis=0)),
         uncertain=data["disagreed"].astype(int).tolist(),certainty=series(data["certainty"]),
         initial=series(initial),prob=series(data["ml_prob"]),initial_available="ml_prob_initial" in data)
@@ -286,7 +293,7 @@ def create_app(st,token,*,no_auth=False):
             except ValueError as e:raise HTTPException(409,str(e)) from e
 
     @app.post("/api/auto-label",dependencies=protected)
-    def auto_label(body:Lease):
+    def auto_label(body:AutoLabel):
         with mutex:
             editable()
             try:
@@ -294,7 +301,7 @@ def create_app(st,token,*,no_auth=False):
                     raise ValueError("Open the latest completed learning round")
                 H.heartbeat(st,body.session_id,body.client_id,body.run,body.sha)
                 plot=plot_record(st,body.run,body.sha)
-                result=H.save_auto(st,body.session_id,body.run,plot["record"],plot["dots"],body.client_id)
+                result=H.save_auto(st,body.session_id,body.run,plot["record"],plot["dots"],body.client_id,body.decision)
                 return dict(result,gate=gate(),revision=st.get("selflearn_review_revision",0))
             except (ValueError,RuntimeError,OSError,KeyError) as e:raise HTTPException(409,str(e)) from e
 

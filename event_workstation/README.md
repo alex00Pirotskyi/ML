@@ -643,3 +643,11 @@ chronological order within the current recording, including green/red labels.
 They preserve zoom, do not change labels, and stop at the file boundaries.
 Next uncertain dot remains a separate action. Shortcuts are ignored while
 editing a text field or selecting a dropdown value.
+
+Auto-label NOT TAPs is a separate file-local batch action: it resolves only
+unresolved automatic dots whose teacher and final self-learning TAP scores
+are both strictly below 0.10. The accepted negative dots remain visible in
+red with a dashed outline and can be manually corrected. As with positive
+auto-labels, Undo reverses the latest batch and the labels are not protected
+human decisions. Both scores are measured at the displayed marker sample;
+they are not calibrated probabilities of correctness.
