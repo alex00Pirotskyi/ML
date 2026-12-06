@@ -4,9 +4,9 @@
 <style>
 :root{color-scheme:dark;--bg:#101215;--panel:#181b20;--line:#2b3037;--muted:#9a9fa7;--text:#eceeef;--green:#69cdb8;--red:#f08d89;--gold:#e2c081}*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-system,sans-serif}main{max-width:1600px;margin:auto;padding:22px}h1{font-size:18px;letter-spacing:3px;margin:0}h2{font-size:18px;font-weight:600}p{line-height:1.6;color:var(--muted)}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:#24282e;border:1px solid var(--line);padding:10px 16px;border-radius:6px}button:hover:not(:disabled){border-color:#8f9aa5;background:#30353c}button:disabled{opacity:.38;cursor:default}input,select{background:#121418;border:1px solid var(--line);border-radius:6px;padding:10px}button.primary{background:var(--green);color:#10231e;border:0;font-weight:700}.top,.bar,.actions,.tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.top{justify-content:space-between;margin-bottom:20px}.muted,.small{color:var(--muted)}.small{font-size:12px}.card{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:16px;margin-bottom:12px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px}.metric span{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}.metric strong{display:block;font-size:25px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:3px}.progress{height:4px;border-radius:3px;background:#30343b;margin-top:15px;overflow:hidden}.progress div{height:100%;background:var(--green);width:0}.login{max-width:450px;margin:12vh auto}.login input{width:100%;margin-bottom:14px}.hidden{display:none!important}.status{color:var(--gold);font-size:13px}.error{color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}.review-head{justify-content:space-between}.canvas-wrap{height:clamp(360px,53vh,650px);border:1px solid var(--line);border-radius:8px;margin:12px 0;position:relative}canvas{width:100%;height:100%;display:block;cursor:crosshair}.context-wrap{height:112px;border:1px solid var(--line);border-radius:8px;margin-bottom:12px}#context{cursor:default}.actions{justify-content:center;margin-top:12px}.actions button{min-width:150px;font-weight:650;font-size:15px;padding:14px}.tap{color:var(--green);background:#18302c}.no{color:var(--red);background:#322322}.unsure{color:var(--gold);background:#332d20}.key{font-size:11px;opacity:.65;margin-right:12px}.tabs button.active{border-color:var(--green);color:var(--green)}pre{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;color:#b8c1cb;font:12px ui-monospace,monospace;max-height:360px}label{display:block;margin:10px 0}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;border-bottom:1px solid var(--line);padding:9px 6px}th{font-weight:500;color:var(--muted)}.right{margin-left:auto}.good{color:var(--green)}.warn{color:var(--gold)}.danger{color:var(--red)}@media(max-width:750px){main{padding:12px}.actions button{min-width:90px}.metric strong{font-size:19px}.canvas-wrap{height:450px}}
-.recording-wrap{height:160px;border:1px solid var(--line);border-radius:8px;margin:10px 0}.recording-wrap canvas{cursor:pointer}.filename{font:13px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;color:#eceeef;margin:9px 0 4px}.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.file-status{font-size:12px;line-height:1.5;color:var(--muted);margin:7px 0}.selected-label{font-size:12px;color:var(--muted);margin:8px 0;overflow-wrap:anywhere}.outline{border-color:#7b8793!important}.overview-tip{color:var(--muted);font-size:12px}.session-picker{max-width:760px;margin:8vh auto}.session-picker h2{margin-top:0}.session-name-input{width:100%;margin:6px 0 12px}.session-row{display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding:14px 0}.session-row strong{display:block;overflow-wrap:anywhere}.session-row button{flex-shrink:0}.session-row .small{margin-top:4px}.session-picker h3{font-size:14px;margin:22px 0 10px}.session-row:last-child{padding-bottom:0}</style></head>
+.recording-wrap{height:160px;border:1px solid var(--line);border-radius:8px;margin:10px 0}.recording-wrap canvas{cursor:pointer}.filename{font:13px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;color:#eceeef;margin:9px 0 4px}.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.file-status{font-size:12px;line-height:1.5;color:var(--muted);margin:7px 0}.selected-label{font-size:12px;color:var(--muted);margin:8px 0;overflow-wrap:anywhere}.outline{border-color:#7b8793!important}.overview-tip{color:var(--muted);font-size:12px}.session-picker{max-width:760px;margin:8vh auto}.session-picker h2{margin-top:0}.session-name-input{width:100%;margin:6px 0 12px}.session-row{display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding:14px 0}.session-row strong{display:block;overflow-wrap:anywhere}.session-row button{flex-shrink:0}.session-row .small{margin-top:4px}.session-picker h3{font-size:14px;margin:22px 0 10px}.session-row:last-child{padding-bottom:0}.gold-progress{height:7px;background:#30343b;border-radius:4px;overflow:hidden;flex:1;min-width:80px}.gold-progress>div{height:100%;background:var(--green);width:0;transition:width .15s}.gold-table{max-height:380px;overflow:auto}.gold-table select,.gold-table button{padding:5px}.gold-header{margin:0 0 14px}.gold-header h2{margin:0;font-size:17px}.gold-reason{color:var(--gold);font-size:13px;line-height:1.5;margin:8px 0}.gold-stats summary{cursor:pointer;color:var(--muted);padding:8px 0}.gold-table th{position:sticky;top:0;background:var(--panel);z-index:1}</style></head>
 <body><main>
-<div class="top"><h1>TAP / EVENT <span class="muted">V1</span></h1><span id="connection" class="small">Local ML workstation</span></div>
+<div class="top"><h1>TAP / GOLD <span class="muted">V2</span></h1><span id="connection" class="small">Local ML workstation</span></div>
 <section id="login" class="card login"><h2>Connect to the ML workstation</h2><p>All recordings, decisions and models stay on your server. Use its private access token.</p><input id="token" type="password" placeholder="Access token" autocomplete="off"><button class="primary" id="connect">Connect</button><p class="error" id="loginError"></p></section>
 <section id="sessionPicker" class="card session-picker hidden">
 <h2>Choose a review session</h2>
@@ -16,12 +16,20 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 </section>
 <section id="app" class="hidden">
 <div class="card bar"><div><div class="small">Active session</div><strong id="activeSessionName"></strong><div class="small" id="activeSessionCounts"></div></div><button class="right" id="switchSession">Save &amp; switch session</button></div>
-<div class="card"><div class="metrics" id="metrics"></div><div class="progress"><div id="progress"></div></div></div>
+<details class="card gold-stats"><summary>Advanced dataset statistics (not a completion target)</summary><div class="metrics" id="metrics"></div><div class="progress"><div id="progress"></div></div></details>
 <div class="top"><div class="tabs"><button id="reviewTab" class="active">Review events</button><button id="trainTab">Training & results</button></div><span id="job" class="status"></span></div>
 <div class="error" id="error"></div>
-<section class="card" id="learningPanel"><div class="bar"><strong>Teacher learning · last 10 rounds</strong><span id="learningSummary" class="small right">Waiting for teacher metrics</span></div><div id="learningKpis" class="metrics" style="margin:12px 0"></div><div id="learningGraph" style="height:135px"><canvas id="learningChart"></canvas></div><p class="small" id="learningNote"></p><details><summary class="small" style="cursor:pointer">Round-by-round statistics</summary><div style="overflow:auto"><table><thead><tr><th>Round</th><th>Reviewed</th><th>Legacy discovery confirmations</th><th>Blind balanced</th><th>Score error ↓</th><th>Unresolved</th><th>Promoted</th><th>Likely non-event*</th><th>Ambiguous*</th><th>Negative high score*</th><th>Review agreement*</th></tr></thead><tbody id="learningRows"></tbody></table></div><p class="small">*Diagnostic only. Confidence is not a label. Review agreement on selected questions is not model accuracy; high scores on negative candidates are not firmware false activations per minute.</p></details></section>
+<details class="card gold-stats" id="learningPanel"><summary>Teacher learning history · last 10 rounds</summary><div class="bar"><strong>Teacher learning · last 10 rounds</strong><span id="learningSummary" class="small right">Waiting for teacher metrics</span></div><div id="learningKpis" class="metrics" style="margin:12px 0"></div><div id="learningGraph" style="height:135px"><canvas id="learningChart"></canvas></div><p class="small" id="learningNote"></p><details><summary class="small" style="cursor:pointer">Round-by-round statistics</summary><div style="overflow:auto"><table><thead><tr><th>Round</th><th>Reviewed</th><th>Legacy discovery confirmations</th><th>Blind balanced</th><th>Score error ↓</th><th>Unresolved</th><th>Promoted</th><th>Likely non-event*</th><th>Ambiguous*</th><th>Negative high score*</th><th>Review agreement*</th></tr></thead><tbody id="learningRows"></tbody></table></div><p class="small">*Diagnostic only. Confidence is not a label. Review agreement on selected questions is not model accuracy; high scores on negative candidates are not firmware false activations per minute.</p></details></details>
 <section id="reviewPage" class="card">
-<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Pattern learning · smart queue</option><option value="unknown">Unresolved events</option><option value="hard">Ambiguous off-beat / release</option><option value="audit">Blind random audit</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Reveal evidence [E]</button></div></div>
+<div id="goldHeader" class="gold-header">
+ <div class="bar"><h2 id="goldTitle">Preparing your review block</h2><span id="goldBlockText" class="right small"></span></div>
+ <div class="bar" style="margin:8px 0"><div class="gold-progress"><div id="goldBlockProgress"></div></div><span class="small" id="goldBlockHint"></span></div>
+ <div class="bar"><strong id="goldTaskText"></strong><div class="gold-progress"><div id="goldTaskProgress"></div></div><span class="small" id="goldTaskHint"></span></div>
+ <div id="goldReason" class="gold-reason"></div>
+ <div class="bar" style="margin:12px 0"><button id="finishFile" class="primary" disabled>Finish recording</button><button id="newBlock" class="hidden">Start next 10-recording block</button><button id="resumeTask" disabled>Next important question</button><span class="small" id="prefetchState"></span></div>
+ <p id="goldNotice" class="small"></p>
+</div>
+<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Gold · file-first review</option><option value="unknown">Unresolved events</option><option value="hard">Ambiguous off-beat / release</option><option value="audit">Blind random audit</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Reveal evidence [E]</button></div></div>
 <div class="filename" id="filename"></div>
 <div class="bar"><span class="small" id="recordTime"></span><button id="labels" class="right">Hide labels [L]</button><button id="backQueue" class="hidden">Back to smart queue</button></div>
 <div id="fileStatus" class="file-status"></div>
@@ -31,13 +39,21 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <span><i style="background:#69cdb8"></i>TAP</span><span><i style="background:#f08d89"></i>NOT TAP</span><span><i style="background:#7c838d"></i>Unresolved</span><span>● Human &nbsp; ◇ Seed &nbsp; △ Teacher &nbsp; · Unresolved</span>
 </div>
 <div class="recording-wrap"><canvas id="recording"></canvas></div>
-<div class="overview-tip">Whole recording · peak-preserving ACC / EMG overview. Click a candidate to inspect its full-resolution neighborhood, including previously reviewed events.</div>
+<div class="overview-tip">Whole recording · click a marker or any empty location to inspect the full-resolution waveform.</div>
 <div class="context-wrap"><canvas id="context"></canvas></div>
 <div class="canvas-wrap"><canvas id="plot"></canvas></div>
 <div id="selectedLabel" class="selected-label"></div><div id="details" class="small hidden"></div><div class="bar"><span class="small">Amber = proposed peak / measured seed region. Colored markers = effective event labels, not final regression targets. Click within ±100 ms of the current peak to adjust it.</span><button id="resetPeak">Reset peak</button><span id="shift" class="small"></span></div>
 <div class="card" style="margin:10px 0;padding:12px" id="teacherConfidence"><div class="bar"><strong>Teacher TAP score</strong><strong id="tapProbability" class="right" style="font-size:23px;font-variant-numeric:tabular-nums">—</strong></div><div class="progress" style="height:8px;margin:8px 0"><div id="tapProbabilityBar"></div></div><div class="small" id="teacherConfidenceDetail"></div></div>
 <div class="actions"><button id="tap" class="tap"><span class="key">1</span>TAP</button><button id="notTap" class="no"><span class="key">2</span>NOT TAP</button><button id="unsure" class="unsure"><span class="key">3</span>UNSURE</button><button id="undo"><span class="key">Z</span>Undo</button></div>
-<p class="small">Smart queue: four pattern representatives, two committee challenges, two rare-event questions, one calibration check and one random monitoring audit per ten answers when available. Both TAP and NOT TAP feedback are valuable. Score is a model estimate, not a verified probability. Review only TAP and SWIPE candidates. All trusted negative recordings are locked to zero and are never sent for review. NOT TAP marks a non-event candidate (e.g. release or artifact), not a different intentional gesture. UNSURE stays excluded.</p>
+<div id="goldSequence" class="hidden">
+ <div class="bar" style="margin:12px 0"><button id="addMissing">Add missing TAP</button><span id="addHelp" class="small">Click an empty timeline location to inspect a possible missed contact.</span></div>
+ <details id="sequenceDetails"><summary>Review complete sequence / batch answers</summary>
+ <p class="small">Inspect the waveform and proposed contacts first. Select explicit answers for visible events. No unselected candidate will be labeled. Reserved blind-audit markers are omitted.</p>
+ <div class="bar"><label style="margin:0"><input type="checkbox" id="showAllSequence"> Show all ordinary candidates</label><button id="selectProposed">Select proposed TAPs</button><button id="clearDraft">Clear selections</button><button id="applyBatch" class="primary">Confirm selected answers</button></div>
+ <div class="gold-table"><table><thead><tr><th>Time</th><th>Current label</th><th>TAP score</th><th>Inspect</th><th>Explicit answer</th></tr></thead><tbody id="sequenceRows"></tbody></table></div>
+ </details>
+</div>
+<p class="small">Gold review prioritizes useful questions inside one recording. Finishing a recording does not label skipped peaks. TAP / SWIPE only; trusted negatives remain locked to zero. UNSURE stays excluded. Use Blind random audit for independent verification.</p>
 </section>
 <section id="trainPage" class="hidden">
 <div class="card"><h2>Recursive teacher</h2><p>Review difficult events, then refit the development-only teacher. Human answers never become overwritten. Audit decisions remain excluded from teacher fitting.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><span class="small" id="teacherSchedule">Automatic refresh every 10 review changes</span></div><pre id="gate"></pre></div>
@@ -53,6 +69,11 @@ const $=id=>document.getElementById(id);
 let token='',event=null,revealed=false,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false,loading=false,resumePending=null;
 let checkpointWrites=Promise.resolve(),checkpointSeq=0;
 let learningKey='',learningData=null,sessionId='',sessionInfo=null,sessionOpening=false;
+let goldPlan=null,goldBlock=null,goldReason='',goldPrefetch='',goldPrefetchToken=0,addMode=false;
+let waveCache=new Map(),batchDraft=new Map();
+const goldMode=()=>$('mode').value==='smart';
+const goldPath=()=> 'gold/'+encodeURIComponent(sessionId);
+const planPath=()=>goldPath()+'/plan/'+encodeURIComponent(goldPlan.id);
 const nonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
 async function api(path,body){const opt={headers:{Authorization:'Bearer '+token}};if((path==='session'||path.endsWith('/checkpoint'))&&body!==undefined)opt.keepalive=true;if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const res=await fetch('/api/'+path,opt);if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());return res.json()}
 function error(e){$('error').textContent=e?String(e.message||e):''}
@@ -125,6 +146,7 @@ async function openSession(id,name){
   const r=id?await api('sessions/'+encodeURIComponent(id)):await api('sessions',{name});
   sessionId=r.session.id;sessionInfo=r.session;
   event=null;resumePending=null;revealed=false;showLabels=false;seen=false;shift=null;inspection=false;request='';
+  resetGold();
   stats={};jobBusy=false;frozen=false;latest=null;learningKey='';learningData=null;
   $('confirm').checked=false;restoreSession(r.checkpoint);updateSessionInfo(r.session);
   $('newSessionName').value='';$('sessionPicker').classList.add('hidden');$('app').classList.remove('hidden');
@@ -134,15 +156,17 @@ async function openSession(id,name){
 }
 async function switchSession(){
  if(!sessionId||busy||loading||polling)return;
+ if(batchDraft.size&&!confirm('Discard unsubmitted batch selections? Saved answers are kept.'))return;
  busy=true;control();
  try{
   if(!await saveCheckpoint()){error(new Error('Session checkpoint was not saved. Please retry.'));return}
-  sessionId='';sessionInfo=null;event=null;resumePending=null;checkpointSeq++;error(null);
+  sessionId='';sessionInfo=null;event=null;resumePending=null;checkpointSeq++;resetGold();error(null);
   await showSessions()
  }finally{busy=false;control()}
 }
 async function restoreOrNext(){
  if(loading||busy||jobBusy)return;
+ if(goldMode()){const saved=resumePending;resumePending=null;await nextGold(saved);return}
  if(resumePending?.event_id){
   const saved=resumePending;loading=true;control();
   try{
@@ -161,7 +185,7 @@ async function restoreOrNext(){
 function control(){
  const lock=!sessionId||busy||jobBusy||frozen||loading;
  $('switchSession').disabled=!sessionId||busy||loading||polling;
- for(const id of ['tap','notTap','unsure','resetPeak'])$(id).disabled=lock||!event||!!event.annotation?.reviewed;
+ for(const id of ['tap','notTap','unsure','resetPeak'])$(id).disabled=lock||!event||!!event.virtual||!!event.annotation?.reviewed;
  for(const id of ['evidence','labels'])$(id).disabled=!event;
  $('backQueue').disabled=busy||jobBusy||frozen||loading;
  $('saveProgress').disabled=!sessionId||loading||busy;
@@ -170,6 +194,13 @@ function control(){
  $('train').disabled=lock||!stats.round||!(stats.reviewed>0)||!$('confirm').checked;
  $('final').disabled=lock||!latest;$('download').disabled=!latest;
  $('retry').disabled=lock||(stats.scan_complete&&stats.round);
+ $('finishFile').disabled=lock||!goldPlan;
+ $('resumeTask').disabled=lock||!goldPlan||!goldPlan.remaining.length;
+ $('newBlock').disabled=lock;
+ $('addMissing').disabled=lock||!goldPlan||!event||event.audit;
+ $('applyBatch').disabled=lock||!goldPlan||!batchDraft.size;
+ $('selectProposed').disabled=lock||!goldPlan;
+ $('clearDraft').disabled=lock||!goldPlan;
 }
 function updateTeacherSchedule(){
  const interval=Number($('teacherInterval').value);
@@ -267,7 +298,7 @@ async function status(){
    return
   }
   if(old&&!jobBusy){await restoreOrNext();await results()}
-  else if(!event&&!jobBusy&&stats.round&&!busy)await restoreOrNext();
+  else if(!event&&!jobBusy&&stats.round&&!busy&&(!goldMode()||!['block_complete','no_high_value_tasks'].includes(goldReason)))await restoreOrNext();
  }catch(e){error(e)}finally{polling=false;control()}
 }
 function loadEvent(e,inspect=false,saved=null){
@@ -278,16 +309,169 @@ function loadEvent(e,inspect=false,saved=null){
 }
 async function next(){
  if(!sessionId||busy||jobBusy||frozen||loading)return;
+ if(goldMode()){await nextGold();return}
  resumePending=null;loading=true;control();
  try{const r=await api('next?mode='+$('mode').value);loadEvent(r.event)}catch(e){error(e)}
  finally{loading=false;control()}
 }
 async function inspect(id){
  if(busy||jobBusy||frozen||loading||!id||id===event?.id)return;
+ if(goldMode()&&goldPlan){chooseGold(id,true);return}
  busy=true;control();error(null);
  try{const r=await api('event/'+encodeURIComponent(id));loadEvent(r.event,true)}
  catch(e){error(e)}finally{busy=false;control()}
 }
+function resetGold(){
+ goldPlan=null;goldBlock=null;goldReason='';goldPrefetch='';goldPrefetchToken++;
+ waveCache.clear();batchDraft.clear();addMode=false;renderGold()
+}
+function cacheWave(w){
+ waveCache.delete(w.sha);waveCache.set(w.sha,w);
+ while(waveCache.size>3){const k=[...waveCache.keys()].find(k=>k!==goldPlan?.sha);if(!k)break;waveCache.delete(k)}
+}
+async function loadWave(sha){
+ if(waveCache.has(sha))return waveCache.get(sha);
+ const w=await api(goldPath()+'/waveform/'+encodeURIComponent(sha));cacheWave(w);return w
+}
+function lowerBound(arr,x){
+ let a=0,b=arr.length;while(a<b){const m=(a+b)>>1;if(arr[m]<x)a=m+1;else b=m}return a
+}
+function localEvent(m,at){
+ const p=goldPlan.metadata,w=waveCache.get(goldPlan.sha);
+ if(!w)return null;
+ const center=at??m.at,lo=lowerBound(w.t,center-3000),hi=lowerBound(w.t,center+3000.001);
+ const rel=a=>({...a,t:a.t-center,original_t:a.original_t-center,bounds:a.bounds?a.bounds.map(x=>x-center):null});
+ const a=m?rel(m):{id:null,t:0,original_t:0,label:-1,source:'unresolved',role:'cursor',proposal:'manual inspection',reviewed:false,teacher:null,bounds:null,audit:false};
+ return {id:m?.id||null,virtual:!m,filename:p.filename,folder:p.folder,file_sha:p.sha,event_at_ms:center,duration_ms:p.duration_ms,
+   annotation:a,annotations:p.events.map(rel),recording_counts:p.counts,overview:{t:w.overview.t.map(x=>x-center),acc:w.overview.acc,emg:w.overview.emg},
+   t:w.t.slice(lo,hi).map(x=>x-center),acc:w.acc.map(x=>x.slice(lo,hi)),emg:w.emg.map(x=>x.slice(lo,hi)),
+   pointer:w.pointer.slice(lo,hi),beat:w.beat.slice(lo,hi),source:m?.proposal||'cursor',role:m?.role||'cursor',rhythm:m?.rhythm||'',
+   kind:m?.kind||p.folder,teacher:m?.teacher??null,seed:m?.seed??-1,auto:m?.auto??-1,audit:false,anchor:!!m?.anchor,
+   bounds:a.bounds,committee:m?.committee||null,pattern:null,queue_reason:goldPlan.tasks.some(t=>t.id===m?.id)?'challenge':'inspection'}
+}
+function chooseGold(id,inspect=false,saved=null){
+ if(!goldPlan)return;
+ const m=goldPlan.metadata.events.find(x=>x.id===id);
+ if(!m)return;
+ addMode=false;loadEvent(localEvent(m),inspect,saved);renderGold()
+}
+function chooseGoldTime(at){
+ if(!goldPlan||!Number.isFinite(at))return;
+ addMode=false;loadEvent(localEvent(null,at),true);renderGold()
+}
+function chooseGoldTask(saved=null){
+ if(!goldPlan)return;
+ const candidates=goldPlan.metadata.events;
+ const old=saved?.event_id&&candidates.find(x=>x.id===saved.event_id);
+ const selected=old&&(!old.reviewed||saved.inspection)?old.id:goldPlan.remaining[0]?.id||goldPlan.tasks.at(-1)?.id||candidates[0]?.id;
+ if(selected)chooseGold(selected,!!(old&&selected===old.id&&saved?.inspection),old&&selected===old.id?saved:null);
+ else chooseGoldTime(Math.min(goldPlan.metadata.duration_ms,1000))
+}
+function renderGold(){
+ const on=goldMode();
+ $('goldHeader').classList.toggle('hidden',!on);$('goldSequence').classList.toggle('hidden',!on||!goldPlan);
+ if(!on)return;
+ const b=goldBlock,p=goldPlan,done=b?.done||0,target=b?.target||10;
+ $('goldTitle').textContent=p?'Recording '+(done+1)+' of '+target:goldReason==='block_complete'?'Review block complete':goldReason==='no_high_value_tasks'?'No high-priority assisted questions':'Preparing your review block';
+ $('goldBlockText').textContent=b?'Block '+b.number:'';
+ $('goldBlockProgress').style.width=(100*done/target)+'%';$('goldBlockHint').textContent=done+' / '+target+' recordings closed';
+ const n=p?.tasks.length||0,k=p?.completed||0;
+ $('goldTaskText').textContent=p?k+' / '+n+' planned questions':'';
+ $('goldTaskProgress').style.width=(n?100*k/n:0)+'%';
+ $('goldTaskHint').textContent=p?(p.remaining.length?p.remaining.length+' left in this file':'Ready to finish'):'';
+ const task=p?.tasks.find(t=>t.id===event?.id);
+ $('goldReason').textContent=p?(task?'Why this question: '+task.reason:event?.virtual?'Inspecting a location without an existing marker':'Inspecting sequence evidence'):goldReason==='block_complete'?'Your planned block is finished. Start another only if useful.':goldReason==='no_high_value_tasks'?'Routine candidates are deferred, not labeled. Check validation and blind audits before concluding.':'';
+ $('goldNotice').textContent=p?'Review useful exceptions. Finish when ready; remaining planned tasks can be explicitly deferred.':goldReason==='teacher_not_ready'?'Initial teacher must complete first.':'';
+ $('finishFile').textContent=p?.remaining.length?'Finish / defer remaining':'Finish recording';
+ $('newBlock').classList.toggle('hidden',goldReason!=='block_complete');
+ $('prefetchState').textContent=goldPrefetch?'Next waveform cached':'';
+ $('addMissing').textContent=addMode?'Cancel contact selection':'Add missing TAP';
+ $('addHelp').textContent=addMode?'Click the detailed plot exactly at the contact; confirm before saving.':'Click empty timeline space to inspect a possible missed contact.';
+ if(p&&$('sequenceDetails').open)renderSequence()
+}
+function renderSequence(){
+ const rows=$('sequenceRows');rows.replaceChildren();if(!goldPlan)return;
+ const tasks=new Set(goldPlan.tasks.map(t=>t.id)),all=$('showAllSequence').checked;
+ for(const m of goldPlan.metadata.events.filter(m=>all||tasks.has(m.id)||m.label===1||batchDraft.has(m.id))){
+  const tr=document.createElement('tr');
+  const cell=v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);return td};
+  cell(sec(m.t));cell(labelText(m.label)+' · '+m.source);cell(m.teacher==null?'—':(100*m.teacher).toFixed(1)+'%');
+  const td=cell(''),b=document.createElement('button');b.textContent='View';b.onclick=()=>{if(!busy&&!loading&&!jobBusy)chooseGold(m.id,true)};td.append(b);
+  const last=cell('');
+  if(m.reviewed)last.textContent='Saved';
+  else{
+   const select=document.createElement('select');
+   for(const [value,label] of [['','No answer'],['1','TAP'],['0','NOT TAP'],['-1','UNSURE']]){
+    const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o)
+   }
+   select.value=batchDraft.has(m.id)?String(batchDraft.get(m.id)):'';
+   select.onchange=()=>{if(select.value==='')batchDraft.delete(m.id);else batchDraft.set(m.id,Number(select.value));$('applyBatch').textContent='Confirm '+batchDraft.size+' selected answers';control()};
+   last.append(select)
+  }
+  rows.append(tr)
+ }
+ $('applyBatch').textContent='Confirm '+batchDraft.size+' selected answers'
+}
+async function prefetchGold(){
+ const token=++goldPrefetchToken,id=sessionId,plan=goldPlan?.id;
+ goldPrefetch='';if(!plan||goldBlock?.done+1>=goldBlock?.target)return;
+ try{
+  const r=await api(goldPath()+'/prefetch');
+  if(token!==goldPrefetchToken||id!==sessionId||plan!==goldPlan?.id||!r.sha)return;
+  const w=await api(goldPath()+'/waveform/'+encodeURIComponent(r.sha));
+  if(token!==goldPrefetchToken||id!==sessionId||plan!==goldPlan?.id)return;
+  cacheWave(w);goldPrefetch=r.sha;renderGold()
+ }catch(e){/* Prefetch is optional and may become stale. */}
+}
+async function adoptPlan(p,saved=null){
+ const changed=p.id!==goldPlan?.id;
+ if(changed){batchDraft.clear();addMode=false}
+ goldPlan=p;goldBlock=p.block;goldReason='';await loadWave(p.sha);
+ for(const m of p.metadata.events)if(m.reviewed)batchDraft.delete(m.id);
+ chooseGoldTask(saved);renderGold();control();if(changed)prefetchGold()
+}
+async function nextGold(saved=null){
+ if(!sessionId||busy||loading||jobBusy||frozen||!goldMode())return;
+ loading=true;control();
+ try{
+  let preferred=goldPrefetch||undefined;
+  if(saved?.event_id&&!goldPlan&&!preferred){
+   try{const r=await api('event/'+encodeURIComponent(saved.event_id));if(!r.event.audit)preferred=r.event.file_sha}catch(e){}
+  }
+  const result=await api(goldPath()+'/current',preferred?{preferred}:{});
+  goldBlock=result.block;goldReason=result.reason||'';
+  if(result.plan)await adoptPlan(result.plan,saved);
+  else{goldPlan=null;event=null;render();renderGold()}
+ }catch(e){error(e)}
+ finally{loading=false;control()}
+}
+async function saveGoldAnswers(answers){
+ if(!goldPlan||!answers.length||busy||loading||jobBusy||frozen)return;
+ busy=true;control();error(null);
+ try{const p=await api(planPath()+'/review',{answers});for(const a of answers)batchDraft.delete(a.event_id);await adoptPlan(p);await saveCheckpoint()}
+ catch(e){error(e)}
+ finally{busy=false;control();status()}
+}
+async function finishGold(){
+ if(!goldPlan||busy||loading||jobBusy||frozen)return;
+ if(batchDraft.size){error(new Error('Submit or clear your batch selections first.'));return}
+ const remaining=goldPlan.remaining.length;
+ if(remaining&&!confirm('Defer '+remaining+' remaining planned questions? No unreviewed event will be labeled.'))return;
+ busy=true;control();error(null);let completed=false;
+ try{const r=await api(planPath()+'/finish',{defer:remaining>0});goldBlock=r.block;goldPlan=null;batchDraft.clear();event=null;resumePending=null;addMode=false;render();await saveCheckpoint();completed=true}
+ catch(e){error(e)}
+ finally{busy=false;control()}
+ if(completed){await nextGold();status()}
+}
+async function addGoldTap(at){
+ if(!goldPlan||busy||loading||jobBusy||frozen||!Number.isFinite(at))return;
+ if(!confirm('Add a human-confirmed TAP at '+sec(at)+'?')){addMode=false;renderGold();return}
+ busy=true;control();error(null);
+ try{const p=await api(planPath()+'/add',{at,request:nonce()});addMode=false;await adoptPlan(p);await saveCheckpoint()}
+ catch(e){error(e)}
+ finally{busy=false;control();status()}
+}
+
 const labelText=v=>v===1?'TAP':v===0?'NOT TAP':'UNRESOLVED';
 const labelColor=v=>v===1?'#69cdb8':v===0?'#f08d89':'#7c838d';
 const sec=ms=>(ms/1000).toFixed(2)+' s';
@@ -324,16 +508,17 @@ function drawRecording(){
  c.fillStyle='#9a9fa7';c.font='10px system-ui';for(let i=0;i<=5;i++){const X=l+(R-l)*i/5;c.fillText((span*i/5000).toFixed(1)+'s',Math.min(X-6,R-26),h-7)}
 }
 function pickOverview(e){
- if(!event||!showLabels||busy||jobBusy||frozen)return;
+ if(!event||!showLabels||busy||jobBusy||frozen||loading)return;
  const r=e.currentTarget.getBoundingClientRect(),f=(e.clientX-r.left-62)/(r.width-74);
  if(f<0||f>1)return;
  const t=f*event.duration_ms-event.event_at_ms;
  const a=event.annotations.reduce((best,a)=>!best||Math.abs(a.t-t)<Math.abs(best.t-t)?a:best,null);
+ if(goldMode()&&goldPlan&&(!a||Math.abs(a.t-t)>85)){chooseGoldTime(t+event.event_at_ms);return}
  if(a)inspect(a.id)
 }
 function render(){
- $('eventName').textContent=event?({discovery:'Tap discovery',challenge:'Committee challenge',audit:'Blind monitoring audit',inspection:'Inspect',representative:'Pattern representative',rare:'Rare event',verification:'Blind verification',other:'Event'}[event.queue_reason]||'Event')+' · '+event.id.slice(0,12):'No candidate in this queue';
- $('anchor').textContent=event?(event.annotation.reviewed?'Already reviewed · read-only':event.anchor?'Peak localized':'Needs a reliable peak'):'';
+ $('eventName').textContent=event?({discovery:'Tap discovery',challenge:'Committee challenge',audit:'Blind monitoring audit',inspection:'Inspect',representative:'Pattern representative',rare:'Rare event',verification:'Blind verification',other:'Event'}[event.queue_reason]||'Event')+' · '+(event.virtual?'location':event.id.slice(0,12)):'No candidate in this queue';
+ $('anchor').textContent=event?(event.virtual?'Manual inspection':event.annotation.reviewed?'Already reviewed · read-only':event.anchor?'Peak localized':'Needs a reliable peak'):'';
  $('filename').textContent=event?event.folder+' / '+event.filename:'';
  $('recordTime').textContent=event?'At '+sec(event.event_at_ms)+' of '+sec(event.duration_ms):'';
  $('labels').textContent=showLabels?'Hide labels [L]':'Show labels [L]';
@@ -356,7 +541,7 @@ function render(){
  $('evidence').textContent=revealed?'Hide evidence [E]':'Reveal evidence [E]';
  if(event&&revealed)$('details').textContent='Folder: '+event.kind+' | Role: '+event.role+' | Source: '+event.source+' | Rhythm: '+event.rhythm+' | Teacher: '+(event.teacher==null?'not scored':event.teacher.toFixed(4))+' | Seed: '+event.seed+' | Auto: '+event.auto+' | Audit: '+event.audit;
  $('shift').textContent=shift==null?'Original peak':(shift>=0?'+':'')+shift.toFixed(1)+' ms';
- drawRecording();draw($('plot'),Number($('zoom').value),false);draw($('context'),3000,true)
+ drawRecording();draw($('plot'),Number($('zoom').value),false);draw($('context'),3000,true);renderGold()
 }
 function draw(canvas,zoom,context){
  const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;
@@ -396,7 +581,9 @@ function draw(canvas,zoom,context){
  c.strokeStyle='#e2c081';c.lineWidth=1.6;c.beginPath();c.moveTo(x(shift??0),top);c.lineTo(x(shift??0),top+H);c.stroke()
 }
 async function save(decision){
- if(!sessionId||busy||jobBusy||frozen||loading||!event||event.annotation.reviewed)return;busy=true;control();error(null);
+ if(!sessionId||busy||jobBusy||frozen||loading||!event||event.virtual||event.annotation.reviewed)return;
+ if(goldMode()&&goldPlan){await saveGoldAnswers([{event_id:event.id,decision,shift,request}]);return}
+ busy=true;control();error(null);
  try{await api('review',{event_id:event.id,decision,evidence:seen,shift,request,queue_reason:event.queue_reason||'other',session_id:sessionId});event=null;resumePending=null;render();saveCheckpoint()}
  catch(e){error(e)}
  finally{busy=false;control();await status();if(!event)await next()}
@@ -426,7 +613,15 @@ $('newSessionForm').onsubmit=e=>{e.preventDefault();const name=$('newSessionName
 $('switchSession').onclick=switchSession;
 $('connect').onclick=login;$('token').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
 $('tap').onclick=()=>save(1);$('notTap').onclick=()=>save(0);$('unsure').onclick=()=>save(-1);
-$('undo').onclick=async()=>{if(!sessionId||busy||jobBusy||loading||frozen)return;busy=true;control();try{await api('undo?session_id='+encodeURIComponent(sessionId),{});event=null;resumePending=null;saveCheckpoint()}catch(e){error(e)}finally{busy=false;control();await status();if(!event)await next()}};
+$('undo').onclick=async()=>{if(!sessionId||busy||jobBusy||loading||frozen)return;busy=true;control();
+ try{
+  const suffix=goldMode()&&goldPlan?'&file_sha='+encodeURIComponent(goldPlan.sha):'';
+  const r=await api('undo?session_id='+encodeURIComponent(sessionId)+suffix,{});
+  if(goldMode()&&goldPlan){const p=await api(planPath());await adoptPlan(p,r.undone?{event_id:r.undone}:null)}
+  else{event=null;resumePending=null}
+  await saveCheckpoint()
+ }catch(e){error(e)}finally{busy=false;control();await status();if(!event)await next()}
+};
 $('evidence').onclick=()=>{revealed=!revealed;seen=seen||revealed;render();saveCheckpoint()};
 $('labels').onclick=()=>{showLabels=!showLabels;seen=seen||showLabels;render();saveCheckpoint()};
 $('saveProgress').onclick=()=>saveCheckpoint();
@@ -437,10 +632,33 @@ $('context').onclick=e=>{
  const a=event.annotations.filter(a=>Math.abs(a.t)<=3000).reduce((best,a)=>!best||Math.abs(a.t-t)<Math.abs(best.t-t)?a:best,null);
  if(a)inspect(a.id)
 };
-$('backQueue').onclick=()=>{event=null;next()};
+$('backQueue').onclick=()=>{if(goldMode()&&goldPlan){chooseGoldTask();return}event=null;next()};
 $('resetPeak').onclick=()=>{shift=null;render();saveCheckpoint()};
-$('plot').addEventListener('click',e=>{if(!event||event.annotation.reviewed||busy||jobBusy||frozen)return;const r=e.currentTarget.getBoundingClientRect(),z=Number($('zoom').value);const at=(e.clientX-r.left-62)/(r.width-74)*2*z-z;if(Math.abs(at)<=100){shift=at;render();saveCheckpoint()}});
-$('zoom').onchange=()=>{render();saveCheckpoint()};$('mode').onchange=()=>{saveCheckpoint();next()};$('confirm').onchange=control;
+$('plot').addEventListener('click',e=>{if(!event||busy||jobBusy||frozen||loading)return;const r=e.currentTarget.getBoundingClientRect(),z=Number($('zoom').value);const at=(e.clientX-r.left-62)/(r.width-74)*2*z-z;
+ if(addMode&&goldMode()&&goldPlan){addGoldTap(event.event_at_ms+at);return}
+ if(!event.virtual&&!event.annotation.reviewed&&Math.abs(at)<=100){shift=at;render();saveCheckpoint()}
+});
+$('zoom').onchange=()=>{render();saveCheckpoint()};
+$('mode').onchange=()=>{event=null;resumePending=null;batchDraft.clear();addMode=false;goldPrefetchToken++;render();saveCheckpoint();next()};
+$('confirm').onchange=control;
+$('finishFile').onclick=finishGold;
+$('resumeTask').onclick=()=>{if(!busy&&!loading&&!jobBusy)chooseGoldTask()};
+$('newBlock').onclick=async()=>{if(!sessionId||busy||loading||jobBusy||frozen)return;busy=true;control();try{await api(goldPath()+'/block',{});goldReason=''}catch(e){error(e)}finally{busy=false;control()}await nextGold()};
+$('addMissing').onclick=()=>{addMode=!addMode;renderGold()};
+$('showAllSequence').onchange=renderSequence;
+$('sequenceDetails').ontoggle=()=>{if($('sequenceDetails').open)renderSequence()};
+$('selectProposed').onclick=()=>{
+ if(!goldPlan)return;const proposed=goldPlan.metadata.events.filter(m=>m.label===1&&!m.reviewed);
+ if(!proposed.length)return;
+ if(!confirm('Select '+proposed.length+' displayed, unreviewed proposed TAP markers? Inspect them before confirming the batch.'))return;
+ for(const m of proposed)batchDraft.set(m.id,1);renderSequence();control()
+};
+$('clearDraft').onclick=()=>{batchDraft.clear();renderSequence();control()};
+$('applyBatch').onclick=()=>{
+ if(!batchDraft.size)return;if(batchDraft.size>128){error(new Error('Select at most 128 events per batch.'));return}
+ const answers=[...batchDraft].map(([event_id,decision])=>({event_id,decision,request:nonce()}));
+ if(confirm('Save '+answers.length+' explicit answers? Unselected peaks remain unchanged.'))saveGoldAnswers(answers)
+};
 $('teacher').onclick=()=>startJob('teacher');$('retry').onclick=()=>startJob('initialize');
 try{const saved=localStorage.getItem('eventTeacherInterval');if(['0','10','25','50','100'].includes(saved))$('teacherInterval').value=saved}catch(e){}
 $('teacherInterval').onchange=()=>{try{localStorage.setItem('eventTeacherInterval',$('teacherInterval').value)}catch(e){}updateTeacherSchedule();saveCheckpoint();status()};

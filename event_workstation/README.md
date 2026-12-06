@@ -238,3 +238,13 @@ No blind audit may be batch approved, and assisted-file exposure disqualifies
 future blind checks on that recording. A deterministic subset of untouched file
 hashes is reserved from assisted review. This is not a fully independent new
 physical-ground-truth audit dataset. Existing gate thresholds remain unchanged.
+
+The Gold mode is the default in the browser. It shows progress for a bounded
+10-recording block and the scheduled tasks in the current file, not a global
+unresolved-candidate completion percentage. The browser caches three complete
+waveforms, uses local navigation and prefetches the next eligible waveform.
+Teacher scores and event decisions are refreshed as metadata. Batch selection
+is explicit and must be submitted; unsubmitted selections are temporary.
+Click empty timeline space to inspect a missed contact, use Add missing TAP,
+and confirm the location. Undo in Gold mode is scoped to the active file and
+named session. Advanced queues and the blind audit mode remain available.

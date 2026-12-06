@@ -818,7 +818,7 @@ def answer(st,ident,label,evidence,shift,request,queue_reason='other',session_id
                       (cur.lastrowid,int(json.loads(rnd[0])),float(r["score"]),decision(r)))
         bump(c)
 
-def undo(st,session_id=None):
+def undo(st,session_id=None,file_sha=None):
     with st.connect() as c:
         c.execute("BEGIN IMMEDIATE")
         if session_id is not None:
@@ -829,6 +829,8 @@ def undo(st,session_id=None):
         else:
             if c.execute("SELECT 1 FROM named_session LIMIT 1").fetchone():raise ValueError("Select a named session first")
             owned="";args=()
+        if file_sha is not None:
+            owned+=" AND e.sha=?";args=(*args,file_sha)
         r=c.execute("SELECT h.seq,h.event_id,e.sha FROM review h JOIN event e ON e.id=h.event_id JOIN rec r ON r.sha=e.sha WHERE h.undone IS NULL AND r.kind IN ('TAP','SWIPE')"+owned+" ORDER BY h.seq DESC LIMIT 1",args).fetchone()
         if r:
             c.execute("UPDATE review SET undone=? WHERE seq=?",(time.time(),r["seq"]))

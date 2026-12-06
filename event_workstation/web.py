@@ -279,10 +279,11 @@ def create_app(st,token,autostart=True,*,no_auth=False):
         return {"saved":True}
 
     @app.post("/api/undo",dependencies=protected)
-    def review_undo(session_id:str|None=Query(default=None,pattern="^[0-9a-f]{32}$")):
+    def review_undo(session_id:str|None=Query(default=None,pattern="^[0-9a-f]{32}$"),
+                    file_sha:str|None=Query(default=None,pattern="^[0-9a-f]{64}$")):
         with mutex:
             writable()
-            try:return {"undone":undo(st,session_id)}
+            try:return {"undone":undo(st,session_id,file_sha)}
             except ValueError as e:raise HTTPException(409,str(e)) from e
 
     @app.post("/api/initialize",dependencies=protected)
