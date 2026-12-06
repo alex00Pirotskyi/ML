@@ -566,6 +566,7 @@ def test_student_training_smoke_writes_progress_and_final_report(tmp_path,monkey
     st=State(tmp_path)
     st.set("scan_complete",True);st.set("round",1)
     monkeypatch.setattr(S,"threads",lambda:1)
+    monkeypatch.setattr(S,"OPTUNA_TRIALS",10)
     # A small separable feature matrix makes real XGBoost training cheap.
     X=np.zeros((400,len(S.NAMES)),np.float32)
     X[200:,0]=100
@@ -587,7 +588,16 @@ def test_student_training_smoke_writes_progress_and_final_report(tmp_path,monkey
     out=st.path/"students"/st.get("latest_student")
     progress=json.loads((out/"progress.json").read_text())
     report=json.loads((out/"report.json").read_text())
-    assert len(progress)==7
+    assert len(progress)==10
+    assert report["search"]["requested_trials"]==10
+    assert len(report["selected_models"])==10
+    assert len({v["trial"] for v in report["selected_models"]})==10
+    assert all(v["size_bytes"]<=S.BUDGET for v in report["selected_models"])
+    assert (out/"optuna_study.sqlite3").exists()
+    assert (out/"optuna_trials.json").exists()
+    assert (out/"rank_10"/"TAP_EVENT.h").exists()
+    assert (out/"models.zip").exists()
+    assert json.loads((out/"training_status.json").read_text())["stage"]=="complete"
     assert type(report["winner"]["passes_caps"]) is bool
     assert report["size_bytes"]<=S.BUDGET
     assert (out/"TAP_EVENT.h").exists()

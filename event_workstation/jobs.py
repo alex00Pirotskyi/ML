@@ -67,6 +67,7 @@ def worker(st,action,settings):
                 if st.get("final_used"):raise RuntimeError("Final fold already opened")
                 refresh_acceptance(st)
             elif action=="train":
+                st.set("active_student",None)
                 from .student import train
                 if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
                     teacher(st)

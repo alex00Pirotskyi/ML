@@ -6,8 +6,11 @@ import os
 import sys
 from pathlib import Path
 import time
+import shutil
+import zipfile
 
 import numpy as np
+import optuna
 from scipy.optimize import linear_sum_assignment
 from joblib import dump,load
 from xgboost import XGBRegressor,XGBClassifier
@@ -25,6 +28,9 @@ FIRE=.85
 BUDGET=14*1024
 RUN_MS=1000/225
 MAX_GAP=1.5*RUN_MS
+OPTUNA_TRIALS=40
+TOP_MODELS=10
+SEARCH_SEED=20261203
 RAW_ACC=[f"p_core->{slot}[{axis}][{z}]" for slot in
          ("acc_psd[0]","acc_psd[ACC_PSD_HISTORY_SIZE - 1]","acc_psd_mean","acc_rate")
          for axis in "XYZ" for z in range(6)]
@@ -379,86 +385,218 @@ def mine_student(st,model,stamp):
     return dict(questions=len(hints),known_negative_activations=len(negatives),
                 reviewed_taps_weak_or_missed=missed_reviewed,scope="development training recordings only; not validation metrics")
 
+def train_progress(out,stage,completed=0,total=OPTUNA_TRIALS,**extra):
+    atomic_json(out/"training_status.json",dict(stage=stage,completed=completed,total=total,
+                updated=time.time(),**extra))
+
+def _save_candidate(model,out,number):
+    path=out/"_work"/f"trial_{number:04d}.joblib"
+    dump({"model":model,"indices":list(range(len(NAMES))),"preprocessing":"none"},path)
+    return path
+
+def _export_candidate(model,row,path,schema,caps):
+    path.mkdir(parents=True,exist_ok=True)
+    container={"model":model,"indices":list(range(len(NAMES))),"preprocessing":"none"}
+    dump(container,path/"model.joblib")
+    trial={"group_name":"tap_event","preprocessing":"none","decision_threshold":FIRE,
+           "selected_indices":list(range(len(NAMES))),"optuna_trial":row["trial"],
+           "training_params":row["params"],"target_shape":row["target_shape"],
+           "core_weight":row["core_weight"]}
+    atomic_json(path/"model_info.json",trial)
+    shutil.copyfile(schema,path/"feature_schema.json")
+    export=export_to_c_header(container,trial,path/"TAP_EVENT.h",path/"feature_schema.json",validate=True)
+    size=int(export["total_static_data_bytes"])
+    if size>BUDGET:raise ValueError("Export exceeds budget")
+    result=dict(row,size_bytes=size,export=export,readiness=readiness(row),
+                caps=caps,decision_threshold=FIRE,validation_fold=VALID,
+                status="experimental_pass" if row["passes_caps"] else "experimental_caps_failed")
+    atomic_json(path/"report.json",result)
+    return result
+
+def _bundle(out):
+    """Archive only exported artifacts and reports, never temporary matrices."""
+    tmp=out/"models.zip.tmp"
+    roots=("report.json","progress.json","optuna_trials.json","feature_schema.json",
+           "model_info.json","model.joblib","TAP_EVENT.h")
+    with zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+        for name in roots:
+            p=out/name
+            if p.is_file():z.write(p,name)
+        for path in sorted(out.glob("rank_*")):
+            if not path.is_dir():continue
+            for name in ("TAP_EVENT.h","model.joblib","report.json","model_info.json","feature_schema.json"):
+                p=path/name
+                if p.is_file():z.write(p,str(p.relative_to(out)))
+    tmp.replace(out/"models.zip")
+
 def train(st,settings):
     if not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Run scan and teacher first")
     if st.get("final_used"):raise RuntimeError("Final fold already opened; use a new independent evaluation set for tuning")
     validate_feature_schema_accessors(NAMES)
     stamp=time.strftime("%Y%m%d-%H%M%S")+"-"+str(time.time_ns()%1000000)
     out=st.path/"students"/stamp;out.mkdir(parents=True)
-    # Immutable event identity manifest. User decisions cannot be edited
-    # during this job. Freeze hashes and source roadmap alongside targets.
+    work=out/"_work";work.mkdir()
+    st.set("active_student",stamp)
+    train_progress(out,"snapshot")
+    # Only development folds provide training labels. Fold 4 is reused
+    # for model selection, not represented as an independent test set.
     with st.connect() as c:
         rows=list(c.execute(LIGHT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
     snapshot=[{"id":r["id"],"sha":r["sha"],"at":r["at"],"human_at":r["human_at"],
                "label":decision(r),"seed":r["seed"],"auto":r["auto"],"human":r["human"],
                "fold":r["fold"],"source":r["source"],"anchor":r["anchor"]} for r in rows]
     atomic_json(out/"events.json",snapshot)
+    del rows,snapshot
     review_at_fit=st.get("review_revision",0)
     fit_at_fit=st.get("fit_revision",0)
     caps={k:float(settings.get(k,1.0)) for k in ("finger","fist","hand","other")}
     if any(not math.isfinite(v) or v<=0 or v>60 for v in caps.values()):raise ValueError("invalid false/min cap")
-    val=validation_records(st,VALID)
-    schema=out/"feature_schema.json";atomic_json(schema,{"feature_map":{str(i):n for i,n in enumerate(NAMES)}})
-    reports=[];best=None;bestkey=None
-    # Small, deliberately bounded search. Same features, budget and event
-    # replay for every arm, including binary control. No final fold used.
-    for wide in (False,True):
-        X,y,w,info=assemble(st,wide)
-        for family,depth,trees in ([("regression",3,100),("regression",3,140),("regression",4,64),
-                                      ("regression",4,88),("binary",3,100)] if not wide else
-                                     [("regression",3,100),("regression",4,64)]):
-            params=dict(n_estimators=trees,max_depth=depth,learning_rate=.07,
-                min_child_weight=12,subsample=.9,colsample_bytree=.85,reg_lambda=3,
-                random_state=20261203,n_jobs=threads(),tree_method="hist",max_bin=128)
-            model=(XGBRegressor(objective="reg:squarederror",**params) if family=="regression" else
-                   XGBClassifier(objective="binary:logistic",eval_metric="logloss",**params))
-            # Extra core weight is modest: not a claim of calibration.
-            model.fit(X,y if family=="regression" else (y>=FIRE).astype(int),
-                      sample_weight=w*np.where(y>=FIRE,1.5,1.))
-            size=int(estimate_compact_tree_payload(model)["total_static_data_bytes"])
-            tag=f"{family}-{'wide' if wide else 'tight'}-d{depth}-n{trees}"
-            if size>BUDGET:
-                reports.append({"model":tag,"bytes":size,"skipped":"over budget"})
-                print("OVER BUDGET",tag,size,flush=True);continue
-            m=metrics(model,val,"nominal");s=metrics(model,val,"stress")
-            key=rank(m,s,caps,size)
-            row=dict(model=tag,bytes=size,nominal=m,placement=s,passes_caps=bool(key[0]),data=info)
-            reports.append(row)
-            atomic_json(out/"progress.json",reports)
-            print("TRIAL",tag,size,"recall",m["recall"],"four",m["four_fraction"],
-                  "caps",key[0],flush=True)
-            if family=="regression" and (bestkey is None or key>bestkey):
-                bestkey=key;best=(model,row)
-        del X,y,w
-    if best is None:raise RuntimeError("No regression model fit in 14 KiB")
-    model,row=best
-    container={"model":model,"indices":list(range(len(NAMES))),"preprocessing":"none"}
-    dump(container,out/"model.joblib")
-    trial={"group_name":"tap_event","preprocessing":"none","decision_threshold":FIRE,
-           "selected_indices":list(range(len(NAMES)))}
-    atomic_json(out/"model_info.json",trial)
-    export=export_to_c_header(container,trial,out/"TAP_EVENT.h",schema,validate=True)
-    if int(export["total_static_data_bytes"])>BUDGET:raise RuntimeError("Export exceeds budget")
-    report={"id":stamp,"winner":row,"trials":reports,"caps":caps,
-            "size_bytes":int(export["total_static_data_bytes"]),"export":export,
-            "round":st.get("round"),"snapshot_sha256":digest((out/"events.json").read_bytes()),
-            "status":"experimental_pass" if bestkey[0] else "experimental_caps_failed",
-            "review_revision":review_at_fit,"fit_revision":fit_at_fit,
-            "readiness":readiness(row),
-            "validation_fold":VALID,"final_fold":FINAL,"reference":"fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing",
-            "four_sample_metric":"conservative observed BLE samples; device run logs required",
-            "firmware":"experimental regression header; clamp and quantize output before gesture rule; not deployed"}
-    atomic_json(out/"report.json",report)
-    st.set("latest_student",stamp)
+    schema=out/"feature_schema.json"
+    atomic_json(schema,{"feature_map":{str(i):n for i,n in enumerate(NAMES)}})
+    reports=[];candidates=[];matrices={}
+    atomic_json(out/"progress.json",reports)
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
     try:
-        report["mining"]=mine_student(st,model,stamp)
-    except Exception as exc:
-        # The trained artifact remains usable for evaluation; do not claim
-        # that mining completed when a source or feature check failed.
-        report["mining"]={"error":str(exc)}
-        print("MINING FAILED",str(exc),flush=True)
-    atomic_json(out/"report.json",report)
-    print("TRAIN COMPLETE",stamp,report["status"],flush=True)
+        train_progress(out,"validation")
+        val=validation_records(st,VALID)
+        # Generate each target variant once per immutable snapshot. Store
+        # sampled matrices on disk; no duplicate giant arrays across trials.
+        for shape in ("tight","wide"):
+            train_progress(out,"prepare_"+shape)
+            X,y,w,info=assemble(st,shape=="wide")
+            for name,arr in (("X",X),("y",y),("w",w)):
+                np.save(work/f"{shape}_{name}.npy",arr,allow_pickle=False)
+            matrices[shape]=info
+            del X,y,w
+        study=optuna.create_study(
+            study_name="tap_event_regression",
+            directions=["minimize","maximize","minimize"],
+            sampler=optuna.samplers.TPESampler(seed=SEARCH_SEED),
+            storage="sqlite:///"+str((out/"optuna_study.sqlite3").resolve()))
+        # Explicit conservative starting points, then adaptive exploration.
+        # Shallow trees help keep enough distinct candidates under 14 KiB.
+        seeds=[
+            ("tight",3,100,1.5),("wide",3,100,1.5),
+            ("tight",2,60,4.),("wide",2,80,4.),
+            ("tight",3,64,6.),("wide",3,64,6.),
+            ("tight",2,100,8.),("wide",2,100,8.),
+            ("tight",3,80,3.),("wide",3,80,3.),
+        ]
+        for shape,depth,trees,core in seeds[:OPTUNA_TRIALS]:
+            study.enqueue_trial(dict(target_shape=shape,max_depth=depth,n_estimators=trees,
+                core_weight=core,learning_rate=.07,min_child_weight=12.,
+                subsample=.9,colsample_bytree=.85,reg_lambda=3.,reg_alpha=.001))
+
+        def objective(trial):
+            shape=trial.suggest_categorical("target_shape",["tight","wide"])
+            depth=trial.suggest_int("max_depth",2,4)
+            trees=trial.suggest_int("n_estimators",24,144,step=4)
+            core=trial.suggest_float("core_weight",1.5,12.,log=True)
+            params=dict(n_estimators=trees,max_depth=depth,
+                learning_rate=trial.suggest_float("learning_rate",.035,.16,log=True),
+                min_child_weight=trial.suggest_float("min_child_weight",4.,64.,log=True),
+                subsample=trial.suggest_float("subsample",.75,1.),
+                colsample_bytree=trial.suggest_float("colsample_bytree",.65,1.),
+                reg_lambda=trial.suggest_float("reg_lambda",.1,24.,log=True),
+                reg_alpha=trial.suggest_float("reg_alpha",.001,1.,log=True),
+                random_state=SEARCH_SEED,n_jobs=threads(),tree_method="hist",max_bin=128)
+            train_progress(out,"optuna",len(reports),trial=trial.number+1)
+            X,y,w=[np.load(work/f"{shape}_{name}.npy",mmap_mode="r",allow_pickle=False) for name in ("X","y","w")]
+            model=XGBRegressor(objective="reg:squarederror",**params)
+            model.fit(X,y,sample_weight=w*np.where(y>=FIRE,core,1.))
+            size=int(estimate_compact_tree_payload(model)["total_static_data_bytes"])
+            row=dict(trial=trial.number,model=f"regression-{shape}-d{depth}-n{trees}",
+                     bytes=size,target_shape=shape,core_weight=core,params=params,
+                     data=matrices[shape])
+            if size>BUDGET:
+                row["skipped"]="over budget"
+                reports.append(row);atomic_json(out/"progress.json",reports)
+                trial.set_user_attr("size_bytes",size)
+                print("OVER BUDGET",trial.number,size,flush=True)
+                raise optuna.TrialPruned("14 KiB budget")
+            m=metrics(model,val,"nominal");stress=metrics(model,val,"stress")
+            key=rank(m,stress,caps,size)
+            row.update(nominal=m,placement=stress,passes_caps=bool(key[0]),rank_key=list(key))
+            trial.set_user_attr("size_bytes",size)
+            trial.set_user_attr("passes_caps",bool(key[0]))
+            trial.set_user_attr("nominal_recall",float(m["recall"]))
+            trial.set_user_attr("placement_recall",float(stress["recall"]))
+            trial.set_user_attr("four_fraction",float(m["four_fraction"]))
+            # Keep the original fitted model for each viable trial; do not
+            # refit after selecting against fold 4 and change its measured behavior.
+            model_path=_save_candidate(model,out,trial.number)
+            candidates.append((key,row,model_path))
+            reports.append(row);atomic_json(out/"progress.json",reports)
+            print("OPTUNA",trial.number+1,"/",OPTUNA_TRIALS,row["model"],size,
+                  "recall",m["recall"],"four",m["four_fraction"],"caps",key[0],flush=True)
+            # Multi-objective search: violation, worst recall / robust peak
+            # coverage, model size. Final ranking keeps caps first.
+            return float(-key[1]),float(key[2]),float(size)
+
+        def after_trial(study,trial):
+            atomic_json(out/"optuna_trials.json",[
+                dict(number=z.number,state=z.state.name,params=z.params,
+                     values=list(z.values) if z.values is not None else None,
+                     metrics=z.user_attrs) for z in study.trials
+                if z.state.is_finished()])
+            train_progress(out,"optuna",len(reports),trial=trial.number+1)
+        study.optimize(objective,n_trials=OPTUNA_TRIALS,n_jobs=1,callbacks=[after_trial],
+                       show_progress_bar=False)
+        if not candidates:raise RuntimeError("No regression model fit in 14 KiB")
+        candidates.sort(key=lambda x:(x[0],-x[1]["trial"]),reverse=True)
+        selected=[];export_errors=[]
+        # Continue down the ranking if any C export is rejected. Every
+        # selected candidate must pass actual exporter validation and size.
+        for key,row,model_path in candidates:
+            if len(selected)>=TOP_MODELS:break
+            number=len(selected)+1
+            train_progress(out,"export",len(reports),exported=len(selected),export_total=TOP_MODELS)
+            model=load(model_path)["model"]
+            folder=out/f"rank_{number:02d}"
+            try:
+                detail=_export_candidate(model,row,folder,schema,caps)
+            except Exception as exc:
+                export_errors.append(dict(trial=row["trial"],error=str(exc)))
+                shutil.rmtree(folder,ignore_errors=True)
+                print("EXPORT REJECTED",row["trial"],str(exc),flush=True)
+                continue
+            selected.append(dict(rank=number,folder=folder.name,**detail))
+            del model
+        if not selected:raise RuntimeError("No model passed validated C export: "+str(export_errors[:3]))
+        winner=selected[0]
+        for name in ("TAP_EVENT.h","model.joblib","model_info.json"):
+            shutil.copyfile(out/winner["folder"]/name,out/name)
+        report={"id":stamp,"winner":winner,"trials":reports,"caps":caps,
+                "size_bytes":winner["size_bytes"],"export":winner["export"],
+                "round":st.get("round"),"snapshot_sha256":digest((out/"events.json").read_bytes()),
+                "status":winner["status"],"review_revision":review_at_fit,"fit_revision":fit_at_fit,
+                "readiness":winner["readiness"],"selected_models":selected,
+                "search":{"method":"Optuna TPE multi-objective","requested_trials":OPTUNA_TRIALS,
+                    "completed_trials":len(reports),"within_budget":len(candidates),
+                    "requested_models":TOP_MODELS,"exported_models":len(selected),
+                    "export_errors":export_errors,"threshold_optimized":False},
+                "validation_fold":VALID,"final_fold":FINAL,
+                "reference":"fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing; fold 4 used for selection",
+                "four_sample_metric":"conservative observed BLE samples; device run logs required",
+                "firmware":"experimental regression header; clamp and quantize output before gesture rule; not deployed"}
+        atomic_json(out/"report.json",report)
+        st.set("latest_student",stamp)
+        train_progress(out,"mining",len(reports),exported=len(selected),export_total=TOP_MODELS)
+        try:
+            report["mining"]=mine_student(st,load(out/"model.joblib")["model"],stamp)
+        except Exception as exc:
+            report["mining"]={"error":str(exc)}
+            print("MINING FAILED",str(exc),flush=True)
+        atomic_json(out/"report.json",report)
+        train_progress(out,"packaging",len(reports),exported=len(selected),export_total=TOP_MODELS)
+        _bundle(out)
+        train_progress(out,"complete",len(reports),exported=len(selected),export_total=TOP_MODELS)
+        print("TRAIN COMPLETE",stamp,report["status"],"exported",len(selected),flush=True)
+    except BaseException as exc:
+        train_progress(out,"failed",len(reports),error=str(exc))
+        raise
+    finally:
+        shutil.rmtree(work,ignore_errors=True)
 
 def final_eval(st):
     stamp=st.get("latest_student")

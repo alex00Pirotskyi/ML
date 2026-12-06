@@ -331,3 +331,20 @@ objects. The model-ranking cap flag is explicitly a Python bool. A synthetic
 end-to-end training smoke test exercises the actual seven-trial training loop,
 validation metrics, progress JSON, C export and final report. This is a
 software regression test, not evidence of real-data model quality.
+
+### Optuna embedded regression training
+Start training now runs 40 sequential Optuna TPE multi-objective trials using
+both existing tight and wide regression target variants, with the fixed
+0.85 firmware threshold, 14 KiB static-data limit and original false-activation
+caps. Each trial uses the same frozen labels and fold 4 development proxy;
+core weighting and tree parameters vary. Two target matrices are prepared
+once and temporary NumPy files are removed when the run ends. Rank by the
+existing caps-first event-performance key; export up to ten distinct feasible
+trials with validated C headers, original fitted joblib models, JSON reports
+and schemas. If fewer than ten can be exported, report the actual count rather
+than relaxing the budget or fabricating models. Root-level artifacts still
+represent rank 1 for the existing export/mining/final-evaluation workflow.
+Each run includes an Optuna SQLite study, trial JSON, live status JSON and
+models.zip. Fold 0 remains unopened. These are candidate models, not final
+production acceptance. The synthetic smoke test exercises ten trials and
+all ten exports, without reading real or final evaluation data.
