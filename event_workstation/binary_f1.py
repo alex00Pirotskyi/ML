@@ -186,6 +186,7 @@ def configure_trainer():
     T.XGBOOST_OPTUNA_JOBS=min(4,T.TRAINING_CPU_BUDGET)
     T.LIGHTGBM_OPTUNA_JOBS=min(4,T.TRAINING_CPU_BUDGET)
     T.XGBOOST_MODEL_THREADS=0;T.LIGHTGBM_MODEL_THREADS=0
+    os.environ["TAP_F1_RFE_WORKERS"]=str(min(16,S.threads()))
     B.TEST_FOLD=S.VALID
     os.environ["TAP_F1_COMPUTE_FRAMES"]="1"
 
@@ -234,7 +235,7 @@ def train(st,settings):
         stage("features")
         names=B.select_inputs(recs,label_dir,meta,B.DEFAULT_TAP_ROW_SHARE,False,True,
             B.DEFAULT_RFE_ROWS,workers,raw_cols,{"signature":signature},client.data_fingerprint,print,
-            emg=B.F.DEFAULT_EMG,aug=True)
+            emg=B.F.DEFAULT_EMG,aug=True,threads=S.threads())
         shutil.copyfile(meta/"selected_features.json",out/"selected_features.json")
         schema=out/"feature_schema.json"
         atomic_json(schema,{"feature_names":names,"feature_count":len(names),
@@ -256,7 +257,7 @@ def train(st,settings):
             nonlocal finished
             with lock:
                 finished+=1
-                values=list(trial.values) if trial.values is not None else None
+                values=list(trial.values) if trial.state==optuna.trial.TrialState.COMPLETE and trial.values is not None else None
                 row={"family":family,"trial":trial.number,"state":trial.state.name,"params":trial.params,
                      "cv_f1":float(values[0]) if values else None,
                      "bytes":trial.user_attrs.get("mean_size_bytes")}
@@ -271,12 +272,22 @@ def train(st,settings):
             output_dir=legacy,data_folder=data,model_types=T.MODEL_FAMILY_ORDER,
             trials_by_model={name:TRIALS_PER_FAMILY for name in T.MODEL_FAMILY_ORDER},
             resume=False,csv_workers=workers,trial_callback=callback)
+        # Make the original study databases available in the run browser.
+        # SQLite backup includes committed WAL pages and does not copy live
+        # journal files. Native reports remain under legacy_f1 as well.
+        import sqlite3
+        for key in ("lgbm","xgb"):
+            studies=sorted(legacy.glob(f"TAP_{key}_*.db"))
+            if studies:
+                with sqlite3.connect(studies[0]) as src, sqlite3.connect(out/f"optuna_{key}.db") as dst:
+                    src.backup(dst)
         schema_doc=json.loads(Path(original_schema).read_text())
         atomic_json(schema,schema_doc)
         names=schema_doc["feature_names"]
         # Preserve the original F1 ordering. Event replay is a diagnostic,
         # not a caps-first objective that prefers a non-responsive model.
         candidates=sorted(zip(models,infos),key=lambda x:(-float(x[1]["cv_f1_score"]),int(x[1]["model_size_bytes"])))
+        if not candidates:raise RuntimeError("Original F1 trainer returned no candidate models")
         stage("validation")
         val=validation_records(st,names)
         selected=[];errors=[]

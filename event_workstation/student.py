@@ -439,7 +439,8 @@ def _bundle(out):
     """Archive only exported artifacts and reports, never temporary matrices."""
     tmp=out/"models.zip.tmp"
     roots=("report.json","progress.json","optuna_trials.json","feature_schema.json",
-           "model_info.json","model.joblib","TAP_EVENT.h","label_summary.json","selected_features.json")
+           "model_info.json","model.joblib","TAP_EVENT.h","label_summary.json","selected_features.json",
+           "optuna_lgbm.db","optuna_xgb.db")
     with zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED,compresslevel=3) as z:
         for name in roots:
             p=out/name

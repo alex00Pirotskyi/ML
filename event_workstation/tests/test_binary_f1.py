@@ -1,0 +1,122 @@
+"""Binary F1 adapter tests: actual original trainer and contact block rules."""
+import json
+from pathlib import Path
+import numpy as np
+import pandas as pd
+import pytest
+
+from event_workstation import binary_f1 as BF
+from event_workstation import student as S
+from event_workstation.engine import State,TS
+
+def test_binary_labels_preserve_weak_contacts_and_human_override(monkeypatch):
+    t=np.arange(0,1000,8.)
+    ex=np.zeros((len(t),3))
+    # Two very short contact blocks. Old regression excluded these by
+    # its minimum duration; original binary top_block keeps 3 rows.
+    ex[25,0]=.12
+    ex[50,0]=.15
+    s={"t":t,"ptr":np.zeros(len(t))}
+    J=pd.DataFrame([dict(t=t[k],k=k,axis=0,h=ex[k,0],role="weak",y=1) for k in (25,50)])
+    base=np.zeros(len(t),np.int8)
+    for k in (25,50):
+        a,b=TS.top_block(t,ex[:,0],k,ex[k,0],*BF.LABEL_OPTIONS["top"])
+        base[a:b+1]=1
+    monkeypatch.setattr(TS,"signals",lambda df:s)
+    monkeypatch.setattr(TS,"prepare",lambda *a,**kw:{"ex":ex})
+    def label(sig,folder,name,opts):
+        assert opts["weak"]=="tap" and not opts.get("confirm")
+        return base.copy(),J,{"taps":2}
+    monkeypatch.setattr(TS,"label",label)
+    # Teacher score by itself is not a veto of weak / short contacts.
+    unanswered=dict(at=t[25],human=None,human_at=None,auto=-1,seed=-1,score=.001)
+    df=pd.DataFrame({"Timestamp":t})
+    y,_=BF.binary_labels(df,"TAP","soft.csv",[unanswered])
+    assert np.array_equal(y,base) and set(np.unique(y))=={0,1}
+    neg=dict(unanswered,human=0)
+    y,_=BF.binary_labels(df,"TAP","soft.csv",[neg])
+    assert not np.any(y[20:35]==1) and np.any(y[45:60]==1)
+    unsure=dict(unanswered,human=-1)
+    y,_=BF.binary_labels(df,"TAP","soft.csv",[unsure])
+    assert np.any(y[20:35]==-1) and np.any(y[45:60]==1)
+    human=dict(unanswered,human=1,auto=0)
+    y,_=BF.binary_labels(df,"TAP","soft.csv",[human])
+    assert np.any(y[20:35]==1)
+    # The fixed negative recording protocol wins even over bogus review.
+    y,_=BF.binary_labels(df,"FINGER","fist.csv",[human])
+    assert np.all(y==0)
+
+def test_f1_adapter_uses_original_builder_and_trainer(tmp_path,monkeypatch):
+    T=BF.T
+    root=tmp_path/"DATA";root.mkdir()
+    transformed=tmp_path/"processed";transformed.mkdir()
+    records=[]
+    feature_names=["p_core->acc_psd[0][X][1]","p_core->acc_psd[0][Y][1]"]
+    # A real canonical file roadmap: reserve fold 0, train 1–3, holdout 4.
+    # Raw files need not exist for transformed-file metadata lookup.
+    for fold in range(5):
+        for category,cls in (("TAP",1),("FINGER",3)):
+            name=f"test_{fold}_{category}.csv"
+            rel=f"DATA_TAP/{category}/{name}"
+            fid=f"{fold}-{category}"
+            records.append(dict(file_id=fid,filename=name,fold_id=fold,gesture=category,
+                sample_rows=400,recording_id=fid,organized_content_sha256=fid,content_sha256=fid,
+                exclude_from_training=False,canonical_file_id=fid,
+                destinations=[dict(dataset="DATA_TAP",category=category,class_id=cls,relative_csv_path=rel)]))
+            if fold==0:continue
+            path=transformed/category/name;path.parent.mkdir(exist_ok=True)
+            y=np.tile([0,1],200) if cls==1 else np.zeros(400,dtype=int)
+            pd.DataFrame({feature_names[0]:y*100+fold,feature_names[1]:y*100+3,
+                          "state":y,"class_id":cls,"weight":1.}).to_csv(path,index=False)
+    roadmap=root/"fold_roadmap_files.json"
+    roadmap.write_text(json.dumps(dict(n_folds=5,default_fold_plan="file_level_gesture_aware",
+                    identity_review_required={},files=records,summary={},warnings=[])))
+    settings={"FOLD_ROADMAP_PATH":roadmap,"FOLD_ROADMAP_DATA_ROOT":root,"TEST_FOLD_ID":4,
+              "EXCLUDED_ROADMAP_FOLDS":(0,),"CV_FOLDS":3,"MAX_MODEL_SIZE_BYTES":S.BUDGET,
+              "TRAINING_CPU_BUDGET":1,"XGBOOST_OPTUNA_JOBS":1,"XGBOOST_MODEL_THREADS":1,
+              "LIGHTGBM_OPTUNA_JOBS":1,"LIGHTGBM_MODEL_THREADS":1,
+              "MEMORY_RESERVE_BYTES":1,"OBJECTIVE":"f1","OBJECTIVE_LABEL":"F1"}
+    for k,v in settings.items():monkeypatch.setattr(T,k,v)
+    # The unmodified search, F1 objective, model fitting and exporter run
+    # end-to-end; deterministic starting trial avoids CI random pruning.
+    import optuna
+    fixed={"preprocessing":"none","n_features":2,"xgb_n_estimators":40,
+           "xgb_max_depth":3,"xgb_leaf_budget_fraction":.5,"xgb_learning_rate":.15,
+           "xgb_min_child_weight":1.,"xgb_gamma":0.,"xgb_reg_alpha":0.,"xgb_reg_lambda":1.,
+           "xgb_subsample":1.,"xgb_colsample_bytree":1.,"xgb_scale_pos_weight":2.,"xgb_max_bin":128}
+    monkeypatch.setattr(T,"make_optuna_sampler",lambda *a:optuna.samplers.PartialFixedSampler(fixed,optuna.samplers.RandomSampler(seed=4)))
+    selected=T._roadmap_file_selection(transformed)
+    assert {x[1] for x in selected}=={1,2,3,4}
+    forbidden=transformed/"TAP"/"test_0_TAP.csv";forbidden.write_text("forbidden")
+    with pytest.raises(ValueError,match="reserved"):
+        T._roadmap_file_selection(transformed)
+    forbidden.unlink()
+    out=tmp_path/"models";out.mkdir()
+    seen=[]
+    models,infos,schema=T.optimize_tree_simple("TAP",1,out,data_folder=transformed,
+        model_types=("XGBoost",),trials_by_model={"XGBoost":1},csv_workers=1,
+        permutation_top_ranks=0,trial_callback=lambda family,trial:seen.append((family,trial.state.name)))
+    assert len(models)==len(infos)==1 and seen==[("XGBoost","COMPLETE")]
+    assert infos[0]["roadmap_cv_validation_folds"]==[1,2,3]
+    assert infos[0]["roadmap_test_fold"]==4 and infos[0]["cv_objective"]=="f1"
+    assert infos[0]["cv_f1_score"]>.95 and infos[0]["decision_threshold"]==.85
+    report=T.export_to_c_header(models[0],infos[0],out/"TAP_EVENT.h",schema,validate=True)
+    assert report["total_static_data_bytes"]<=S.BUDGET
+    p=BF.Predictor(models[0]).predict(np.array([[0,3],[100,103]],np.float32))
+    assert p[0]<.85<p[1]
+
+def test_frame_counter_same_as_existing_generator(monkeypatch):
+    from event_workstation.binary_f1 import B
+    import generate_lean8_features as G
+    import tap_f1_features as F
+    cols=S.RAW
+    n=20
+    raw=pd.DataFrame(np.ones((n,len(cols)),np.float32)*100,columns=cols)
+    raw[G.PSD_NOW[0]]=np.repeat(np.arange(5),4)*20+100
+    # Both routes use the same generator frame count and Lean-lite helper.
+    frames=G.compute(raw)["lean8_frames"].to_numpy()
+    expected=F.lite_rows(raw[cols].to_numpy(np.float32),cols,frames)
+    monkeypatch.setenv("TAP_F1_COMPUTE_FRAMES","1")
+    actual,names=B.base_fields(raw,"DATA_TAP/TAP/test.csv",True)
+    assert names==cols+F.LITE_COLUMNS
+    assert np.array_equal(actual[:,-len(F.LITE_COLUMNS):],expected)

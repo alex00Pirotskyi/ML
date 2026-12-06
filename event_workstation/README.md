@@ -389,3 +389,10 @@ metrics. F1 ranks candidates; FP caps are diagnostic and readiness checks,
 not a filter that ranks non-responsive models first. Old regression runs
 remain available; old regression-driven review hints are cleared after a
 successful binary run. Full actual-corpus quality must be tested on device.
+
+Binary adapter regression tests run the original F1 trainer on a synthetic
+canonical four-fold development subset (reserved fold 0 rejected), check
+its actual F1 objective and C export, preserve weak positive blocks and
+human overrides, and compare in-memory Lean-lite frame counts with the
+existing generator. The original LightGBM/XGBoost studies are copied to
+readable SQLite files in each completed browser run.

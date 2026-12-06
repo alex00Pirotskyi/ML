@@ -6,7 +6,8 @@ import re
 RUN_ID=re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{1,6}\Z")
 ROOT_FILES={"TAP_EVENT.h","model.joblib","model_info.json","feature_schema.json",
             "report.json","progress.json","events.json","optuna_trials.json",
-            "optuna_study.sqlite3","training_status.json","final_report.json","models.zip","label_summary.json","selected_features.json"}
+            "optuna_study.sqlite3","training_status.json","final_report.json","models.zip","label_summary.json","selected_features.json",
+            "optuna_lgbm.db","optuna_xgb.db"}
 RANK_FILES={"TAP_EVENT.h","model.joblib","model_info.json","feature_schema.json","report.json"}
 
 def run_path(st,run_id):
@@ -44,7 +45,7 @@ def files(st,run_id):
         try:
             f=artifact_path(st,run_id,name)
             # Do not distribute an actively written SQLite study.
-            if name=="optuna_study.sqlite3" and read_json(p/"training_status.json",{}).get("stage")!="complete":
+            if name in ("optuna_study.sqlite3","optuna_lgbm.db","optuna_xgb.db") and read_json(p/"training_status.json",{}).get("stage")!="complete":
                 continue
             out.append({"name":name,"bytes":f.stat().st_size})
         except (ValueError,OSError):continue

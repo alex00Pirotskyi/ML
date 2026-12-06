@@ -245,7 +245,7 @@ def sample_one(job):
 
 
 def select_inputs(recs, label_dir, meta, share, wl, lite, rfe_rows, workers, raw_cols, lsig, roadmap_fp, log,
-                  emg=F.DEFAULT_EMG, aug=DEFAULT_AUG):
+                  emg=F.DEFAULT_EMG, aug=DEFAULT_AUG, threads=None):
     import select_tap_f1_features as SEL
     cands = F.candidates(raw_cols, wl=wl, lite=lite, emg=emg)
     train = [r for r in recs if r.fold_id != TEST_FOLD]
@@ -275,7 +275,7 @@ def select_inputs(recs, label_dir, meta, share, wl, lite, rfe_rows, workers, raw
     np.save(sdir / "y.npy", np.concatenate([p[1] for p in parts]))
     np.save(sdir / "fold.npy", np.concatenate([p[2] for p in parts]))
     (sdir / "meta.json").write_text(json.dumps(dict(base_cols=parts[0][3], raw_cols=list(raw_cols), lite=lite)))
-    selected, report = SEL.select(sdir, cands, log=log)
+    selected, report = SEL.select(sdir, cands, threads=threads, log=log)
     report["signature"] = sig_h
     report["signature_parts"] = {k: v for k, v in sig.items() if k != "rfe"}
     sel_path.write_text(json.dumps(report, indent=1))

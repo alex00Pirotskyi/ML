@@ -232,6 +232,8 @@ MEMORY_ALLOC_LOCK = threading.Lock()
 # =================================================================================================
 class NumpyEncoder(json.JSONEncoder):
     def default(self, obj: Any) -> Any:
+        if isinstance(obj, np.bool_):
+            return bool(obj)
         if isinstance(obj, np.integer):
             return int(obj)
         if isinstance(obj, np.floating):
@@ -2647,8 +2649,11 @@ def _validate_global_configuration() -> None:
         raise ValueError(f"TEST_FOLD_ID must be in 0..{client.n_folds - 1}.")
     if int(N_FOLDS) != client.n_folds:
         raise ValueError(f"N_FOLDS={N_FOLDS} != roadmap n_folds={client.n_folds}.")
-    if not 2 <= int(CV_FOLDS) <= client.n_folds - 1:
-        raise ValueError(f"CV_FOLDS must be between 2 and {client.n_folds - 1}.")
+    active_folds = set(range(client.n_folds)) - set(EXCLUDED_ROADMAP_FOLDS)
+    if TEST_FOLD_ID not in active_folds or not set(EXCLUDED_ROADMAP_FOLDS) <= set(range(client.n_folds)):
+        raise ValueError("Invalid reserved roadmap folds")
+    if not 2 <= int(CV_FOLDS) <= len(active_folds) - 1:
+        raise ValueError(f"CV_FOLDS must be between 2 and {len(active_folds) - 1}.")
     if not (0 < MIN_REALISTIC_SIZE <= MAX_MODEL_SIZE_BYTES):
         raise ValueError("Require 0 < MIN_REALISTIC_SIZE <= MAX_MODEL_SIZE_BYTES")
     if TRAINING_CPU_BUDGET <= 0:

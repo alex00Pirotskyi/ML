@@ -417,7 +417,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     def student_file(run_id:str,name:str):
         try:
             f=student_artifacts.artifact_path(st,run_id,name)
-            if name=="optuna_study.sqlite3" and student_artifacts.read_json(f.parent/"training_status.json",{}).get("stage")!="complete":
+            if name in ("optuna_study.sqlite3","optuna_lgbm.db","optuna_xgb.db") and student_artifacts.read_json(f.parent/"training_status.json",{}).get("stage")!="complete":
                 raise ValueError("Study is not complete")
         except ValueError as exc:raise HTTPException(404,str(exc)) from exc
         return FileResponse(f,filename=f.name)
