@@ -416,3 +416,22 @@ def test_acceptance_only_preserves_fit_revision(tmp_path):
     refresh_acceptance(st)
     assert st.get("round")==1 and st.get("teacher_fit_revision")==0
     assert st.get("acceptance_revision")==st.get("review_revision")==1
+
+
+def test_student_mining_priority_keeps_known_labels(tmp_path):
+    from event_workstation import gold
+    r=dict(human=None,audit=0,score=.001,waveform=.001,compact=.001,
+           role="release",beat="",seed=-1,auto=-1,cluster=1,anchor=1,
+           mining_priority=13.,mining_reason="Embedded student activates")
+    assert gold.priority(r,10)==(13.,"Embedded student activates")
+    r["human"]=0
+    assert gold.priority(r,10) is None
+    r["human"]=None;r["audit"]=1
+    assert gold.priority(r,10) is None
+
+
+def test_development_readiness_cannot_pass_zero_recall():
+    from event_workstation.student import readiness
+    m={"by_kind":{"normal":{"recall":0.},"soft":{"recall":0.}},
+       "double_both":0.,"four_fraction":0.,"ref":100,"pair":10}
+    assert not readiness(dict(nominal=m,placement=m,passes_caps=True,bytes=9000))["passed"]

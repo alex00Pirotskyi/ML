@@ -70,6 +70,8 @@ def priority(r,n_seen):
     """Acquisition heuristic only; never changes a label."""
     if r["human"] is not None or r["audit"]:return None
     score=r["score"];a=r["waveform"];b=r["compact"]
+    if "mining_priority" in r.keys() and r["mining_priority"] is not None:
+        return (float(r["mining_priority"]),str(r["mining_reason"]))
     contact=r["role"] in PROTECTED or r["beat"]=="on_empty"
     negative_hint=r["role"] in ("release","inpress") or r["beat"]=="off"
     rare=r["role"] in RARE
@@ -103,8 +105,8 @@ def _candidates(c,rnd,exclude=()):
     # Only select unreviewed normal events. Blind audits have their own queue.
     # Keep a deterministic 15% of never-reviewed file hashes away from the
     # assisted queue to preserve a source of blind verification recordings.
-    q=E.LIGHT.replace("LEFT JOIN review","LEFT JOIN pattern p ON p.event_id=e.id LEFT JOIN review")
-    q=q.replace("SELECT e.id,","SELECT p.cluster,p.waveform,p.compact,e.id,",1)
+    q=E.LIGHT.replace("LEFT JOIN review","LEFT JOIN pattern p ON p.event_id=e.id LEFT JOIN gold_mining gm ON gm.event_id=e.id LEFT JOIN review")
+    q=q.replace("SELECT e.id,","SELECT p.cluster,p.waveform,p.compact,gm.priority AS mining_priority,gm.reason AS mining_reason,e.id,",1)
     all_rows=c.execute(q+""" AND r.fold IN (1,2,3) AND r.kind IN ('TAP','SWIPE')
         AND e.audit=0 ORDER BY e.sha,e.at,e.id""").fetchall()
     covered=defaultdict(set);by=defaultdict(list)
@@ -178,7 +180,9 @@ def current(st,sid,preferred=None):
         if rnd<=0:return dict(plan=None,block=b,reason="teacher_not_ready")
         ranked=_candidates(c,rnd)
         if not ranked:return dict(plan=None,block=b,reason="no_high_value_tasks")
-        pick=next((x for x in ranked if x[1]==preferred),ranked[0])
+        # Prefer the cached next recording only when it is still close to
+        # the best current acquisition value, rather than hiding new errors.
+        pick=next((x for x in ranked if x[1]==preferred and x[0]>=.9*ranked[0][0]),ranked[0])
         _,sha,tasks=pick
         ident=secrets.token_hex(16)
         c.execute("INSERT INTO gold_file(id,session_id,block,sha,round,tasks,opened) VALUES(?,?,?,?,?,?,?)",

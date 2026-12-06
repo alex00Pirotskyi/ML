@@ -55,6 +55,7 @@ def worker(st,action,settings):
     with (st.path/"job.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         try:
+            atomic_json(st.path/"job.json",{"status":"running","action":action,"started":time.time(),"pid":os.getpid()})
             apply_truth_policy(st)
             if action=="initialize":
                 scan(st)

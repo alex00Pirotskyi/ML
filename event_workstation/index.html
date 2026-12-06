@@ -58,7 +58,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <section id="trainPage" class="hidden">
 <div class="card"><h2>Recursive teacher</h2><p>Review difficult events while the teacher fits a versioned snapshot. Independent audits update verification without fitting. Human decisions always take priority.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><button id="verifyGate">Refresh verification only</button><span class="small" id="teacherSchedule">Automatic refresh every 10 review changes</span></div><pre id="gate"></pre></div>
 <div class="card"><h2>Train embedded regression student</h2><p>Freeze current event decisions, refresh the teacher if needed, and train causal XGBoost regressors within 14 KiB. Compare with a binary control. Validate at FIRE 0.85, including four-sample peak coverage, double-tap recovery and placement stress.</p><div class="bar" id="caps"><label>Finger FP/min <input id="finger" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Fist FP/min <input id="fist" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Tap on hand FP/min <input id="hand" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Other FP/min <input id="other" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label></div><label><input id="confirm" type="checkbox"> Freeze current decisions for training. Leave unresolved events out.</label><button id="train" class="primary">Train baseline / checkpoint student</button></div>
-<div class="card"><h2>Latest results</h2><div id="summary" class="muted">No trained model yet.</div><div class="bar" style="margin-top:12px"><button id="download">Download experimental C header</button><button id="final">Freeze and evaluate final fold once</button></div><pre id="result"></pre></div>
+<div class="card"><h2>Latest results</h2><div id="summary" class="muted">No trained model yet.</div><div class="bar" style="margin-top:12px"><button id="download">Download experimental C header</button><button id="final">Freeze and evaluate final fold once</button></div><div id="readiness" class="small" style="margin:12px 0"></div><details><summary>Student checkpoint comparison</summary><div style="overflow:auto"><table><thead><tr><th>Checkpoint</th><th>Review revision</th><th>Recall</th><th>Placement recall</th><th>Four samples</th><th>Caps</th><th>Targets</th></tr></thead><tbody id="checkpointRows"></tbody></table></div></details><pre id="result"></pre></div>
 </section>
 <section class="card"><div class="bar"><strong>Server activity</strong><button id="retry" class="right">Retry initialization</button><button id="toggleLog">Show log</button></div><pre class="hidden" id="log"></pre></section>
 </section></main>
@@ -385,7 +385,7 @@ function renderGold(){
  $('goldTaskHint').textContent=p?(p.remaining.length?p.remaining.length+' left in this file':'Ready to finish'):'';
  const task=p?.tasks.find(t=>t.id===event?.id);
  $('goldReason').textContent=p?(task?'Why this question: '+task.reason:event?.virtual?'Inspecting a location without an existing marker':'Inspecting sequence evidence'):goldReason==='block_complete'?'Your planned block is finished. Start another only if useful.':goldReason==='no_high_value_tasks'?'Routine candidates are deferred, not labeled. Check validation and blind audits before concluding.':'';
- $('goldNotice').textContent=p?'Review useful exceptions. Finish when ready; remaining planned tasks can be explicitly deferred.':goldReason==='teacher_not_ready'?'Initial teacher must complete first.':'';
+ $('goldNotice').textContent=p?'Teacher round '+p.metadata.round+' · Review useful exceptions. Finish when ready; remaining tasks can be explicitly deferred.':goldReason==='teacher_not_ready'?'Initial teacher must complete first.':'';
  $('finishFile').textContent=p?.remaining.length?'Finish / defer remaining':'Finish recording';
  $('newBlock').classList.toggle('hidden',goldReason!=='block_complete');
  $('prefetchState').textContent=goldPrefetch?'Next waveform cached':'';
@@ -606,7 +606,16 @@ async function startJob(action,body={}){
 async function results(){
  try{const r=await api('results');$('result').textContent=Object.keys(r).length?JSON.stringify(r,null,2):'';
  const m=r.winner?.nominal;const s=r.winner?.placement;
- $('summary').textContent=m? r.status+' | '+r.size_bytes+' bytes | nominal recall '+(100*m.recall).toFixed(1)+'% | four observed samples '+(100*m.four_fraction).toFixed(1)+'% | shifted recall '+(100*s.recall).toFixed(1)+'%':'No trained model yet.'}
+ $('summary').textContent=m? r.status+' | '+r.size_bytes+' bytes | nominal recall '+(100*m.recall).toFixed(1)+'% | four observed samples '+(100*m.four_fraction).toFixed(1)+'% | shifted recall '+(100*s.recall).toFixed(1)+'%':'No trained model yet.';
+ const ready=r.readiness;
+ $('readiness').textContent=ready?(ready.passed?'Proposed development targets met. Independent device / final evaluation still required.':'Development targets not met: '+Object.entries(ready.checks).filter(([_,x])=>!x.passed).map(([key])=>key.replaceAll('_',' ')).join(', ')):'Train a baseline or checkpoint to measure readiness.';
+ if(r.mining)$('readiness').textContent+=' · '+(r.mining.error?'Mining failed: '+r.mining.error:(r.mining.questions+' targeted review hypotheses; '+r.mining.known_negative_activations+' known-negative activations'));
+ const hist=await api('checkpoints'),table=$('checkpointRows');table.replaceChildren();
+ for(const v of hist.checkpoints){const tr=document.createElement('tr');
+  for(const value of [v.id,v.review_revision??'—',fmtPct(v.recall),fmtPct(v.stress),fmtPct(v.four),v.caps?'Pass':'Fail',v.ready==null?'—':v.ready?'Met':'Not met']){
+   const td=document.createElement('td');td.textContent=value;tr.append(td)
+  }table.append(tr)
+ }}
  catch(e){error(e)}
 }
 async function login(){

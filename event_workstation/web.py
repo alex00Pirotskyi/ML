@@ -332,6 +332,19 @@ def create_app(st,token,autostart=True,*,no_auth=False):
         if (out/"final_report.json").exists():result["final"]=json.loads((out/"final_report.json").read_text())
         return result
 
+    @app.get("/api/checkpoints",dependencies=protected)
+    def checkpoints():
+        reports=[]
+        for f in sorted((st.path/"students").glob("*/report.json")):
+            try:
+                v=json.loads(f.read_text());m=v["winner"]["nominal"];p=v["winner"]["placement"]
+                reports.append(dict(id=v["id"],review_revision=v.get("review_revision"),size=v["size_bytes"],
+                    recall=m["recall"],stress=p["recall"],four=m["four_fraction"],
+                    caps=v["winner"]["passes_caps"],ready=v.get("readiness",{}).get("passed"),
+                    mining=v.get("mining"),scope=v.get("reference")))
+            except (OSError,ValueError,KeyError):continue
+        return {"checkpoints":reports}
+
     @app.get("/api/header",dependencies=protected)
     def header():
         id=st.get("latest_student")

@@ -86,6 +86,10 @@ CREATE TABLE IF NOT EXISTS gold_file(
 CREATE UNIQUE INDEX IF NOT EXISTS gold_active_file ON gold_file(session_id) WHERE finished IS NULL;
 CREATE INDEX IF NOT EXISTS gold_file_round ON gold_file(sha,round);
 CREATE TABLE IF NOT EXISTS gold_exposure(sha TEXT PRIMARY KEY REFERENCES rec(sha),created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS gold_mining(
+ event_id TEXT PRIMARY KEY REFERENCES event(id),student_id TEXT NOT NULL,priority REAL NOT NULL,reason TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS gold_hard_negative(
+ sha TEXT NOT NULL REFERENCES rec(sha),at REAL NOT NULL,student_id TEXT NOT NULL,PRIMARY KEY(sha,at));
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 

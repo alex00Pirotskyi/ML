@@ -261,3 +261,19 @@ A separate verification job recomputes gates without fitting models. Student
 training and final evaluation still lock editing to preserve their snapshot.
 The browser does not auto-fit in blind audit mode. Initial baseline student
 training no longer requires a prior human review if usable seeds exist.
+
+### Student-driven supervision and readiness
+Train a baseline/checkpoint using the existing Training & results tab. After
+training, replay the selected causal student on checked DEVELOPMENT recordings
+only. In trusted negative folders, false activation locations become weighted
+hard-negative training examples, never review questions. In positive files,
+unmatched student activations and poorly detected proposed contacts become
+high-priority questions if the event was not already human-reviewed or reserved.
+This is hard-example mining on training data, not an accuracy estimate.
+The readiness panel reports proposed per-gesture recall/four-sample targets,
+false-activation caps, and memory budget. Missing validation groups fail the
+relevant criterion; a low-FP model with poor recall is not ready. Compare actual
+checkpoint metrics and independently verify the device before deployment.
+The gold contact core can survive an unresolved neighboring hypothesis only
+when the contact itself was explicitly human-confirmed; conflicting known
+negatives and overlapping positive regions stay masked. No artificial widening.

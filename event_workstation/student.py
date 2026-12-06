@@ -83,6 +83,7 @@ def make_targets(t,events,kind,s,p,wide=False):
     occupied=np.zeros(len(t),bool)
     conflict=np.zeros(len(t),bool)
     unknown=np.zeros(len(t),bool)
+    gold_core=np.zeros(len(t),bool)
     # Preserve explicitly supervised negative cores; overlapping unresolved
     # hypotheses are not permission to overwrite them with a tap target.
     supervised_negative=y==0
@@ -109,14 +110,25 @@ def make_targets(t,events,kind,s,p,wide=False):
         core=(t>=a)&(t<=b)
         conflict|=occupied&ix
         conflict|=knownneg&core
-        # Unknowns may be duplicate hypotheses, but until adjudicated they
-        # cannot supervise overlapping shoulders or contact cores.
-        put=ix&~knownneg&~unknown
+        # A directly confirmed, measured contact core is known at those
+        # samples. An unresolved neighbor cannot erase that core, but cannot
+        # create its own positive shoulders. True conflicting supervision
+        # (including overlapping distinct positive windows) remains masked.
+        confirmed=core&(r["human"]==1)
+        gold_core|=confirmed
+        put=ix&~knownneg&(~unknown|confirmed)
         y[put]=target[put]
         weight[put]=(2. if r["human"]==1 else .6 if r["auto"]==1 and r["seed"]<0 else 1.)
         occupied|=ix
-    y[conflict|unknown]=-1
-    usable=sum(bool(np.any((t>=a)&(t<=b)&(y==1))) for _,_,a,b in positive)
+    y[conflict|(unknown&~gold_core)]=-1
+    # Report events with a measured continuous four-run-duration core;
+    # do not count an isolated surviving positive sample as trainable.
+    def usable_core(a,b):
+        ii=np.flatnonzero((t>=a)&(t<=b)&(y==1))
+        if not len(ii):return False
+        groups=np.split(ii,np.flatnonzero(np.diff(ii)>1)+1)
+        return any(len(z)>1 and t[z[-1]]-t[z[0]]>=3*RUN_MS for z in groups)
+    usable=sum(usable_core(a,b) for _,_,a,b in positive)
     return y,weight,usable,omitted+len(positive)-usable
 
 def one_to_one(ref,clicks,lo=-100,hi=250):
@@ -235,6 +247,7 @@ def assemble(st,wide=False):
         s=TS.signals(df);p=TS.prepare(s)
         with st.connect() as c:
             ev=list(c.execute(LIGHT+" AND e.sha=? ORDER BY e.at",(r["sha"],)))
+            mined=[z[0] for z in c.execute("SELECT at FROM gold_hard_negative WHERE sha=?",(r["sha"],))]
         t=s["t"]
         y,w,k,skip=make_targets(t,ev,r["kind"],s,p,wide)
         n+=k;omitted+=skip
@@ -245,6 +258,13 @@ def assemble(st,wide=False):
         near=np.zeros(len(t),bool)
         for e in ev:
             if decision(e)==0:near|=abs(t-e["at"])<=90
+        # Mine false activations exclusively in immutable negative files.
+        # Do not let student predictions relabel an ambiguous TAP/SWIPE.
+        if r["kind"] in NEG and mined:
+            hard=np.zeros(len(t),bool)
+            for at in mined:hard|=abs(t-at)<=100
+            near|=hard
+            w[hard&neg]*=2
         for mask,period in ((neg&near,10.),(neg&~near,35.)):
             last=-1e12
             for j in np.flatnonzero(mask):
@@ -288,6 +308,77 @@ def rank(m,stress,caps,size):
     return (a+b<=1e-12,-(a+b),min(m["recall"],stress["recall"],m["four_fraction"],stress["four_fraction"]),
             min(m["recall"],stress["recall"]),min(m["four_fraction"],stress["four_fraction"]),m["double_both"],-size)
 
+def readiness(row):
+    """Proposed development targets, not a physical-ground-truth claim."""
+    checks={}
+    for key,target in (("normal",.98),("soft",.95)):
+        for mode in ("nominal","placement"):
+            group=row[mode]["by_kind"].get(key,{})
+            value=group.get("recall")
+            checks[f"{mode}_{key}_recall"]=dict(value=value,target=target,passed=value is not None and value>=target)
+    for mode in ("nominal","placement"):
+        m=row[mode]
+        for key,target in (("double_both",.95),("four_fraction",.95)):
+            val=m.get(key)
+            present=m.get("pair",0)>0 if key=="double_both" else m.get("ref",0)>0
+            checks[f"{mode}_{key}"]=dict(value=val if present else None,target=target,passed=bool(present and val is not None and val>=target))
+    checks["false_activation_caps"]=dict(value=bool(row["passes_caps"]),target=True,passed=bool(row["passes_caps"]))
+    checks["model_budget"]=dict(value=row["bytes"],target=BUDGET,passed=row["bytes"]<=BUDGET)
+    return {"passed":all(x["passed"] for x in checks.values()),"checks":checks,
+            "scope":"fold 4 development proxy; actual device and independent final evaluation still required"}
+
+def mine_student(st,model,stamp):
+    """Development hard-example mining, deliberately not evaluation.
+
+    Known negatives remain zero. Unmatched activations in positive files
+    become review hypotheses, never automatically negative labels.
+    """
+    with st.connect() as c:
+        recs=list(c.execute("SELECT * FROM rec WHERE quality='checked' AND fold IN (1,2,3) ORDER BY sha"))
+    hints={};negatives=[]
+    missed_reviewed=0
+    def offer(r,priority,why):
+        if r["audit"] or r["human"] is not None:return
+        old=hints.get(r["id"])
+        if old is None or priority>old[2]:hints[r["id"]]=(r["id"],stamp,priority,why)
+    for index,r in enumerate(recs):
+        df,_=read_df(data_path(r["path"]),r["sha"])
+        t=TS.signals(df)["t"]
+        p=np.clip(model.predict(features(df)),0,1)
+        clicks=replay(t,p)
+        if r["kind"] in NEG:
+            negatives.extend((r["sha"],float(at),stamp) for at in np.unique(clicks))
+        else:
+            with st.connect() as c:
+                events=list(c.execute(LIGHT+" AND e.sha=? ORDER BY e.at,e.id",(r["sha"],)))
+            accepted=[e for e in events if decision(e)==1]
+            ref=[float(e["human_at"] if e["human_at"] is not None else e["at"]) for e in accepted]
+            matches=one_to_one(ref,clicks)
+            matched_ref={i for i,_ in matches};matched_click={j for _,j in matches}
+            for i,ev in enumerate(accepted):
+                if i not in matched_ref or not robust_peak(t,p,ref[i]):
+                    if ev["human"]==1:missed_reviewed+=1
+                    else:offer(ev,12.,"Embedded student misses or has a weak peak on a proposed tap")
+            for ev in events:
+                if ev["role"] in ("weak","second","recovered","missing_contact") or ev["beat"]=="on_empty":
+                    if decision(ev)==-1 and not robust_peak(t,p,ev["at"]):
+                        offer(ev,10.5,"Possible missed soft / second contact in embedded student")
+            for k,at in enumerate(clicks):
+                if k in matched_click:continue
+                candidates=[e for e in events if e["human"] is None and not e["audit"] and decision(e)!=1
+                            and abs(e["at"]-at)<=130]
+                if candidates:
+                    chosen=min(candidates,key=lambda e:abs(e["at"]-at))
+                    offer(chosen,13.,"Embedded student activates on an unverified event")
+        if index%100==0:print("HARD MINING",index,len(recs),flush=True)
+    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("DELETE FROM gold_mining");c.execute("DELETE FROM gold_hard_negative")
+        c.executemany("INSERT INTO gold_mining VALUES(?,?,?,?)",list(hints.values()))
+        c.executemany("INSERT INTO gold_hard_negative VALUES(?,?,?)",negatives)
+    return dict(questions=len(hints),known_negative_activations=len(negatives),
+                reviewed_taps_weak_or_missed=missed_reviewed,scope="development training recordings only; not validation metrics")
+
 def train(st,settings):
     if not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Run scan and teacher first")
     if st.get("final_used"):raise RuntimeError("Final fold already opened; use a new independent evaluation set for tuning")
@@ -302,6 +393,8 @@ def train(st,settings):
                "label":decision(r),"seed":r["seed"],"auto":r["auto"],"human":r["human"],
                "fold":r["fold"],"source":r["source"],"anchor":r["anchor"]} for r in rows]
     atomic_json(out/"events.json",snapshot)
+    review_at_fit=st.get("review_revision",0)
+    fit_at_fit=st.get("fit_revision",0)
     caps={k:float(settings.get(k,1.0)) for k in ("finger","fist","hand","other")}
     if any(not math.isfinite(v) or v<=0 or v>60 for v in caps.values()):raise ValueError("invalid false/min cap")
     val=validation_records(st,VALID)
@@ -350,11 +443,21 @@ def train(st,settings):
             "size_bytes":int(export["total_static_data_bytes"]),"export":export,
             "round":st.get("round"),"snapshot_sha256":digest((out/"events.json").read_bytes()),
             "status":"experimental_pass" if bestkey[0] else "experimental_caps_failed",
+            "review_revision":review_at_fit,"fit_revision":fit_at_fit,
+            "readiness":readiness(row),
             "validation_fold":VALID,"final_fold":FINAL,"reference":"fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing",
             "four_sample_metric":"conservative observed BLE samples; device run logs required",
             "firmware":"experimental regression header; clamp and quantize output before gesture rule; not deployed"}
     atomic_json(out/"report.json",report)
     st.set("latest_student",stamp)
+    try:
+        report["mining"]=mine_student(st,model,stamp)
+    except Exception as exc:
+        # The trained artifact remains usable for evaluation; do not claim
+        # that mining completed when a source or feature check failed.
+        report["mining"]={"error":str(exc)}
+        print("MINING FAILED",str(exc),flush=True)
+    atomic_json(out/"report.json",report)
     print("TRAIN COMPLETE",stamp,report["status"],flush=True)
 
 def final_eval(st):
