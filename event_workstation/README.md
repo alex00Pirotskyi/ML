@@ -598,3 +598,22 @@ of the current recording, both in browser storage and in the named session.
 Selecting a dot, changing a recording, opening the next round, or restarting
 the server does not reset the preference. A short recording displays all its
 available samples without changing the requested window for the next file.
+
+
+### Fullscreen and parallel review
+Full screen expands only the review panel; zoom, signals, score and answer
+controls remain available. Escape exits fullscreen (or the CSS fallback).
+Multiple browsers can resume the same named session. A browser-tab client
+ID keeps its cursor, view settings and undo history separate. Recording
+reservations are atomic in SQLite and global across sessions for the current
+round; a client can reserve one file. Claims automatically choose an
+available unresolved recording; explicit file selection cannot steal a
+reservation. Heartbeats renew reservations for 120 seconds. A disconnected
+client's reservation expires, while already saved corrections remain.
+The server checks reservations before checkpointing or saving an answer.
+Undo applies only to the current client's decisions, rejects overlapping
+later edits and cannot steal another client's active recording. Legacy
+pre-device corrections are retained. The uncertainty count and training
+gate are shared by every reviewer; model jobs still run one at a time.
+Use the same server URL and named session on both devices; do not expose
+an unauthenticated server to the public internet.

@@ -25,11 +25,13 @@ RUN_ID=re.compile(r"\d{8}-\d{6}-\d+")
 SHA=re.compile(r"[a-f0-9]{64}")
 
 class Start(BaseModel):
+    client_id:str|None=Field(default=None,pattern="^[0-9a-f]{32}$")
     session_id:str|None=Field(default=None,pattern="^[0-9a-f]{32}$")
     name:str|None=Field(default=None,max_length=80)
     retrain:bool=False
 
 class Cursor(BaseModel):
+    client_id:str|None=Field(default=None,pattern="^[0-9a-f]{32}$")
     session_id:str=Field(pattern="^[0-9a-f]{32}$")
     run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
     sha:str=Field(pattern="^[a-f0-9]{64}$")
@@ -43,7 +45,19 @@ class Review(Cursor):
     request:str=Field(min_length=1,max_length=100)
 
 class Undo(BaseModel):
+    client_id:str|None=Field(default=None,pattern="^[0-9a-f]{32}$")
     session_id:str=Field(pattern="^[0-9a-f]{32}$")
+
+class Claim(BaseModel):
+    session_id:str=Field(pattern="^[0-9a-f]{32}$")
+    client_id:str=Field(pattern="^[0-9a-f]{32}$")
+    run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
+    sha:str|None=Field(default=None,pattern="^[a-f0-9]{64}$")
+    row_index:int|None=Field(default=None,ge=0)
+    automatic:bool=True
+
+class Lease(Claim):
+    sha:str=Field(pattern="^[a-f0-9]{64}$")
 
 class Train(Undo):
     run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
@@ -173,7 +187,8 @@ def create_app(st,token,*,no_auth=False):
             except (ValueError,OSError,RuntimeError,KeyError) as e:g=dict(run=run,ready=False,error=str(e),pending=[])
         return dict(job=job,progress=result["progress"],latest=result["latest"],plot_run=run,
                     available=available,frozen=bool(st.get("final_used")),sessions=H.list_sessions(st),
-                    human_revision=st.get("selflearn_review_revision",0),gate=g,final=final_result())
+                    human_revision=st.get("selflearn_review_revision",0),gate=g,final=final_result(),
+                    leases=H.leases(st,run) if run else [])
 
     @app.post("/api/start",dependencies=protected)
     def start(body:Start):
@@ -181,7 +196,7 @@ def create_app(st,token,*,no_auth=False):
             if st.get("final_used"):raise HTTPException(409,"Final fold is frozen")
             if verification.is_active(st):raise HTTPException(409,"An old frozen audit is active; finish or abort it before training")
             try:
-                session=H.open_session(st,body.session_id,body.name)
+                session=H.open_session(st,body.session_id,body.name,body.client_id)
                 current=M.status(st)
                 launched=False
                 if body.retrain:
@@ -198,8 +213,43 @@ def create_app(st,token,*,no_auth=False):
 
     @app.post("/api/view",dependencies=protected)
     def save_view(body:View):
-        try:return H.save_view(st,body.session_id,body.visible_samples,body.show_channels)
+        try:return H.save_view(st,body.session_id,body.visible_samples,body.show_channels,body.client_id)
         except ValueError as e:raise HTTPException(409,str(e)) from e
+
+    @app.post("/api/claim",dependencies=protected)
+    def claim(body:Claim):
+        with mutex:
+            latest=M.status(st)["latest"] or {}
+            if latest.get("run")!=body.run:raise HTTPException(409,"Open the latest completed learning round")
+            try:
+                rows={r["sha"]:r for r in manifest(st,body.run)}
+                g=gate()
+                pending={p["sha"]:p["first"] for p in g["pending"]}
+                candidates=[]
+                if body.sha:
+                    if body.sha not in rows:raise ValueError("Unknown recording")
+                    index=body.row_index if body.row_index is not None else pending.get(body.sha,0)
+                    if index>=rows[body.sha]["rows"]:raise ValueError("Unknown recording row")
+                    candidates.append((body.sha,index))
+                if body.automatic:
+                    candidates.extend((sha,index) for sha,index in pending.items() if sha!=body.sha)
+                assigned=H.claim(st,body.session_id,body.client_id,body.run,candidates,release_empty=body.automatic and not body.sha)
+                if assigned is None and not body.automatic:raise ValueError("This file is being reviewed on another device")
+                return dict(assignment=assigned,gate=g,leases=H.leases(st,body.run))
+            except (ValueError,RuntimeError,OSError) as e:raise HTTPException(409,str(e)) from e
+
+    @app.post("/api/heartbeat",dependencies=protected)
+    def heartbeat(body:Lease):
+        try:
+            if (M.status(st)["latest"] or {}).get("run")!=body.run:raise ValueError("Learning round has changed")
+            H.heartbeat(st,body.session_id,body.client_id,body.run,body.sha)
+            return {"active":True}
+        except ValueError as e:raise HTTPException(409,str(e)) from e
+
+    @app.post("/api/release",dependencies=protected)
+    def release(body:Lease):
+        H.release(st,body.session_id,body.client_id,body.run,body.sha)
+        return {"released":True}
 
     def checked_record(body):
         latest=M.status(st)["latest"] or {}
@@ -211,7 +261,7 @@ def create_app(st,token,*,no_auth=False):
     @app.post("/api/checkpoint",dependencies=protected)
     def checkpoint(body:Cursor):
         try:
-            checked_record(body);H.checkpoint(st,body.session_id,body.run,body.sha,body.row_index)
+            checked_record(body);H.checkpoint(st,body.session_id,body.run,body.sha,body.row_index,body.client_id)
             return {"saved":True}
         except ValueError as e:raise HTTPException(409,str(e)) from e
 
@@ -221,7 +271,7 @@ def create_app(st,token,*,no_auth=False):
             editable()
             try:
                 row=checked_record(body)
-                H.save(st,body.session_id,body.run,row,row["rows"],body.lo,body.hi,body.decision,body.positive,body.request)
+                H.save(st,body.session_id,body.run,row,row["rows"],body.lo,body.hi,body.decision,body.positive,body.request,body.client_id)
                 return {"saved":True,"revision":st.get("selflearn_review_revision",0),"gate":gate()}
             except ValueError as e:raise HTTPException(409,str(e)) from e
 
@@ -229,11 +279,11 @@ def create_app(st,token,*,no_auth=False):
     def undo(body:Undo):
         with mutex:
             editable()
-            cursor=H.undo(st,body.session_id)
-            if cursor:
+            try:
                 latest=M.status(st)["latest"] or {}
-                cursor["run"]=latest.get("run") or cursor["run"]
-            return {"cursor":cursor,"gate":gate()}
+                cursor=H.undo(st,body.session_id,body.client_id,latest.get("run"))
+                return {"cursor":cursor,"gate":gate()}
+            except ValueError as e:raise HTTPException(409,str(e)) from e
 
     @app.post("/api/train",dependencies=protected)
     def train(body:Train):

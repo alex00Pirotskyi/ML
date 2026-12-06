@@ -174,3 +174,47 @@ def test_view_preferences_survive_session_resume_and_do_not_change_labels(tmp_pa
         assert st.get("selflearn_review_revision",0)==old_revision
         second=H.open_session(st,name="Other session")
         assert second["view"] is None
+
+
+def test_parallel_claims_and_device_specific_resume_undo(tmp_path,monkeypatch):
+    from event_workstation import selflearn_review as H
+    st=E.State(tmp_path);run="20261206-170000-1";folder=st.path/"selflearn"/run
+    (folder/"labels").mkdir(parents=True)
+    rows=[]
+    for sha in ("a"*64,"b"*64):
+        rows.append(dict(sha=sha,path=sha+".csv",fold=1,kind="TAP",rows=10,uncertain=3,
+                         original_tap=0,tap=0,recovered_tap_rows=0,removed_tap_rows=0))
+        y=np.zeros(10,np.int8);y[3:6]=-1
+        np.savez(folder/"labels"/(sha+".npz"),original=np.zeros(10,np.int8),state=y)
+    E.atomic_json(folder/"manifest.json",rows);E.atomic_json(st.path/"selflearn"/"latest.json",{"run":run,"policy":W.M.POLICY})
+    a,b,cid="1"*32,"2"*32,"3"*32
+    with TestClient(W.create_app(st,"",no_auth=True)) as c:
+        sid=c.post("/api/start",json={"name":"Shared","client_id":a}).json()["session"]["id"]
+        assert c.post("/api/start",json={"session_id":sid,"client_id":b}).json()["session"]["id"]==sid
+        def body(client,**extra):return dict(session_id=sid,client_id=client,run=run,**extra)
+        def claim(client,**extra):return c.post("/api/claim",json=body(client,**extra))
+        first=claim(a).json()["assignment"];second=claim(b).json()["assignment"]
+        assert first["sha"]!=second["sha"]
+        assert claim(cid).json()["assignment"] is None
+        assert claim(b,sha=first["sha"],automatic=False).status_code==409
+        def answer(client,sha,key,decision):
+            return c.post("/api/review",json=body(client,sha=sha,row_index=3,lo=3,hi=5,decision=decision,request=key))
+        assert answer(b,first["sha"],"blocked",0).status_code==409
+        assert answer(a,first["sha"],"a",1).json()["gate"]["uncertain_rows"]==3
+        assert answer(b,second["sha"],"b",0).json()["gate"]["ready"]
+        assert c.post("/api/start",json={"session_id":sid,"client_id":a}).json()["session"]["cursor"]["sha"]==first["sha"]
+        assert c.post("/api/start",json={"session_id":sid,"client_id":b}).json()["session"]["cursor"]["sha"]==second["sha"]
+        undo=c.post("/api/undo",json={"session_id":sid,"client_id":a}).json()
+        assert undo["cursor"]["sha"]==first["sha"] and undo["gate"]["uncertain_rows"]==3
+        assert c.post("/api/heartbeat",json=body(b,sha=second["sha"])).status_code==200
+        assert c.post("/api/release",json=body(a,sha=first["sha"])).status_code==200
+        assert claim(cid).json()["assignment"]["sha"]==first["sha"]
+        assert answer(a,first["sha"],"old",1).status_code==409
+        # A crashed client loses its reservation; saved answers are retained.
+        with st.connect() as db:db.execute("UPDATE selflearn_lease SET expires=0 WHERE client_id=?",(cid,))
+        assert claim(a).json()["assignment"]["sha"]==first["sha"]
+        assert answer(a,first["sha"],"a2",1).json()["gate"]["ready"]
+        assert c.post("/api/view",json={"session_id":sid,"client_id":a,"visible_samples":512,"show_channels":False}).status_code==200
+        assert c.post("/api/view",json={"session_id":sid,"client_id":b,"visible_samples":64,"show_channels":True}).status_code==200
+        assert H.open_session(st,sid,client=a)["view"]["visible_samples"]==512
+        assert H.open_session(st,sid,client=b)["view"]["visible_samples"]==64

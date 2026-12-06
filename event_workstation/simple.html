@@ -3,7 +3,7 @@
 <title>V10 Self-learning</title>
 <style>
 :root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--red:#f28d92;--blue:#82b8f9;--amber:#e3c076}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}main{max-width:1450px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:7px 0;color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1}.small{font-size:12px;color:var(--muted)}button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}#start{background:#237c65;border-color:#459b81;min-width:150px;font-weight:700;padding:13px 20px}progress{width:100%;height:12px;accent-color:var(--green)}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0}.metric{padding:12px;background:#252b31;border-radius:8px;min-width:0}.metric strong{display:block;font-size:21px;margin:3px 0}.metric span{font-size:12px;color:var(--muted)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:7px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}.matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.matrix table td:nth-child(2),.matrix table td:nth-child(3){text-align:center}.good{color:var(--green)}.bad{color:var(--red)}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin:8px 0}.legend b{font-size:15px}.plot-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#171b20}canvas{width:100%;display:block;touch-action:none}#overview{height:100px;cursor:pointer}#detail{height:300px;cursor:pointer}#detail.channels{height:470px}.score-row{display:flex;gap:22px;flex-wrap:wrap;margin:6px 0}.score-row>div{min-width:108px}.score-row strong{font-size:21px;font-variant-numeric:tabular-nums;display:block}.view-controls{margin:8px 0}.view-controls label{display:flex;gap:7px;align-items:center;font-size:12px;color:var(--muted)}.view-controls input[type=checkbox]{accent-color:var(--green);padding:0}#tap,#notTap{min-height:48px;min-width:124px;font-size:17px;font-weight:700}#reviewTarget{font-size:15px}.dot-info{font-variant-numeric:tabular-nums}#file{max-width:100%;width:100%;min-width:0}#filter{max-width:260px}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:190px;overflow:auto;font-size:11px}code{overflow-wrap:anywhere}#auth[hidden],section[hidden],div[hidden],details[hidden]{display:none}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}main{max-width:1450px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:7px 0;color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1}.small{font-size:12px;color:var(--muted)}button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}#start{background:#237c65;border-color:#459b81;min-width:150px;font-weight:700;padding:13px 20px}progress{width:100%;height:12px;accent-color:var(--green)}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0}.metric{padding:12px;background:#252b31;border-radius:8px;min-width:0}.metric strong{display:block;font-size:21px;margin:3px 0}.metric span{font-size:12px;color:var(--muted)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:7px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}.matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.matrix table td:nth-child(2),.matrix table td:nth-child(3){text-align:center}.good{color:var(--green)}.bad{color:var(--red)}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin:8px 0}.legend b{font-size:15px}.plot-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#171b20}canvas{width:100%;display:block;touch-action:none}#overview{height:100px;cursor:pointer}#detail{height:300px;cursor:pointer}#detail.channels{height:470px}#inspection:fullscreen,#inspection.expanded{background:var(--panel);margin:0;border:0;border-radius:0;padding:12px;display:flex;flex-direction:column;overflow:auto;width:100%;height:100%;max-height:100dvh}#inspection.expanded{position:fixed;inset:0;z-index:1000}#inspection:fullscreen .plot-wrap,#inspection.expanded .plot-wrap{flex:1;min-height:250px;display:flex;flex-direction:column}#inspection:fullscreen #overview,#inspection.expanded #overview{height:80px;flex:none}#inspection:fullscreen #detail,#inspection.expanded #detail{flex:1;height:auto;min-height:180px}#inspection:fullscreen .bar,#inspection.expanded .bar{flex:none}#parallelStatus{color:var(--muted)}#reviewError{color:var(--red);white-space:pre-wrap}.score-row{display:flex;gap:22px;flex-wrap:wrap;margin:6px 0}.score-row>div{min-width:108px}.score-row strong{font-size:21px;font-variant-numeric:tabular-nums;display:block}.view-controls{margin:8px 0}.view-controls label{display:flex;gap:7px;align-items:center;font-size:12px;color:var(--muted)}.view-controls input[type=checkbox]{accent-color:var(--green);padding:0}#tap,#notTap{min-height:48px;min-width:124px;font-size:17px;font-weight:700}#reviewTarget{font-size:15px}.dot-info{font-variant-numeric:tabular-nums}#file{max-width:100%;width:100%;min-width:0}#filter{max-width:260px}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:190px;overflow:auto;font-size:11px}code{overflow-wrap:anywhere}#auth[hidden],section[hidden],div[hidden],details[hidden]{display:none}
 @media(max-width:650px){main{padding:10px}.card{padding:12px}#detail{height:290px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body><main>
 <header><h1>V10 self-learning</h1><p>Automatic label cleaning · human corrections · 64 KiB</p></header>
@@ -23,7 +23,8 @@
 </details>
 <section id="finalResult" class="card" hidden><div class="bar"><h2 class="grow">Final trained models</h2><button id="download">Download models (.zip)</button></div><p id="finalInfo"></p></section>
 <section id="inspection" class="card">
- <div class="bar"><h2 class="grow">Verify the labels</h2><span id="available" class="small">No completed recordings yet</span></div>
+ <div class="bar"><h2 class="grow">Verify the labels</h2><span id="parallelStatus" class="small"></span><span id="available" class="small">No completed recordings yet</span><button id="fullscreen">Full screen</button></div>
+ <div id="reviewError" role="alert"></div>
  <div class="bar"><input id="filter" class="grow" type="search" placeholder="Filter filename / gesture"><button id="prev" disabled>Previous</button><button id="next" disabled>Next</button></div>
  <select id="file" aria-label="Recording" disabled><option>Waiting for self-learning results</option></select>
  <p id="fileStats" class="small">Start a session to review the results.</p>
@@ -40,6 +41,19 @@ const $=id=>document.getElementById(id);
 let token='',connected=OPEN_ACCESS,loading=false,starting=false,run=null,listKey='',all=[],visible=[],wave=null,lo=0,hi=0,plotSeq=0,selected='',lastJob=null;
 let session=null,savedCursor=null,sessionKey='',target=null,reviewBusy=false,humanRevision=0,modelRevision=0,sessionChoice='',sessionInit=false,pendingUpdate=false,gateState={ready:false,pending:[]},latestRun=null,finalResult=null,serverFrozen=false;
 let viewCenter=0,visibleSamples=160,individualChannels=false,viewSave=Promise.resolve();
+let clientId;
+try{clientId=sessionStorage.getItem('v10-review-client')}catch(e){}
+if(!/^[a-f0-9]{32}$/.test(clientId||'')){
+ clientId=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+ try{sessionStorage.setItem('v10-review-client',clientId)}catch(e){}
+}
+let reserved=null,claimBusy=false,leaseRows=[],waitingForFile=false;
+function leaseBody(value=reserved){return value?{session_id:value.session_id,client_id:clientId,run:value.run,sha:value.sha}:null}
+function ownLease(){return !!reserved&&reserved.run===run&&reserved.sha===selected&&reserved.session_id===session?.id}
+async function releaseFile(){
+ const body=leaseBody();reserved=null;
+ if(body)try{await api('release',body)}catch(e){err(e)}
+}
 const VALID_SAMPLE_COUNTS=[0,32,64,128,160,256,512,1024,2048];
 function readStored(key){
  for(const kind of ['localStorage','sessionStorage']){
@@ -70,13 +84,13 @@ setViewPreference(readStored('v10-visible-samples'),readStored('v10-individual-c
 connected=connected||!!token;$('auth').hidden=connected;
 const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
 const num=v=>v==null?'—':Number(v).toLocaleString();
-function err(e){$('error').textContent=e?e.message||String(e):''}
+function err(e){const message=e?e.message||String(e):'';$('error').textContent=message;$('reviewError').textContent=message}
 async function api(path,body){
  const opt={headers:{Authorization:'Bearer '+token}};
  if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
  const r=await fetch('/api/'+path,opt);
  if(r.status===401){connected=false;$('auth').hidden=false;$('start').disabled=true;throw Error('Enter the server access token')}
- if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.detail||r.statusText)}
+ if(!r.ok){const e=await r.json().catch(()=>({}));const error=Error(e.detail||r.statusText);error.status=r.status;throw error}
  return r.json()
 }
 $('login').onsubmit=e=>{e.preventDefault();token=$('token').value;connected=true;try{sessionStorage.setItem('v10-token',token)}catch(e){}$('auth').hidden=true;poll()};
@@ -137,7 +151,8 @@ async function poll(){
   const busy=q.job.status==='running',p=q.progress;
   updateSessions(q.sessions||[]);humanRevision=q.human_revision||0;modelRevision=q.latest?.selflearn_review_revision||0;
   latestRun=q.plot_run;serverFrozen=!!q.frozen;
-  $('start').disabled=starting||q.frozen;$('start').textContent=starting?'Connecting…':'Start / Resume';
+  leaseRows=q.leases||[];renderParallel();
+  $('start').disabled=starting||q.frozen||claimBusy;$('start').textContent=starting?'Connecting…':'Start / Resume';
   renderGate(q.gate);renderFinal(q.final);
   $('stage').textContent=q.frozen?'Final fold frozen':busy&&q.job.action!=='selflearn'?'Final F1 training running':q.job.status==='failed'||q.job.status==='interrupted'?'Failed / interrupted':busy&&!p?'Worker starting':stageText(p);
   if(busy||q.job.error)$('logDetails').open=true;
@@ -150,13 +165,15 @@ async function poll(){
   if(session&&q.plot_run&&q.available){
    // A completed generation is the only editable round. Automatically
    // switch all clients after the next generation is published.
-   if(run&&run!==q.plot_run&&!reviewBusy){savedCursor=null;run=null;listKey='';selected='';wave=null;target=null;plotSeq++;pendingUpdate=false}
+   if(run&&run!==q.plot_run&&!reviewBusy&&!claimBusy){await releaseFile();savedCursor=null;run=null;listKey='';selected='';wave=null;target=null;plotSeq++;pendingUpdate=false;waitingForFile=false}
    const wanted=q.plot_run;
    const key=wanted+':'+q.available;
    if(key!==listKey){
     const data=await api('recordings?run='+encodeURIComponent(wanted));
     if(run!==wanted){run=wanted;selected='';wave=null;target=null;plotSeq++;draw()}
     all=data.recordings;listKey=key;filterFiles()
+   }else if(waitingForFile&&!busy&&!reviewBusy&&!claimBusy&&gateState.pending?.some(p=>!takenByOther(p.sha))){
+    loadPlot(null,null,true)
    }
   }
   nav()
@@ -188,15 +205,16 @@ $('train').onclick=async()=>{
  catch(e){err(e)}finally{starting=false;await poll()}
 };
 async function openSession(retrain=false){
- if(starting||reviewBusy||(retrain&&!gateState.ready))return;
+ if(starting||reviewBusy||claimBusy||(retrain&&!gateState.ready))return;
  const sid=retrain?session?.id:$('session').value,name=$('sessionName').value.trim();
  if(!sid&&!name){err(new Error('Enter a session name first'));$('sessionName').focus();return}
  starting=true;$('start').disabled=true;$('start').textContent='Connecting…';err(null);
  $('sessionStatus').textContent=retrain?'Requesting model update…':'Opening session…';
  try{
   await viewSave;
-  const response=await api('start',{session_id:sid||null,name:name||null,retrain});
-  session=response.session;savedCursor=session.cursor;sessionChoice=session.id;
+  const response=await api('start',{session_id:sid||null,name:name||null,retrain,client_id:clientId});
+  if(session&&session.id!==response.session.id)await releaseFile();
+  session=response.session;savedCursor=session.cursor;sessionChoice=session.id;waitingForFile=false;
   // Resume the server-side display preference exactly once, never during
   // periodic status refreshes or when a new recording is loaded.
   if(session.view)setViewPreference(session.view.visible_samples,session.view.show_channels);
@@ -215,39 +233,68 @@ async function openSession(retrain=false){
 }
 $('start').onclick=()=>openSession(false);
 $('update').onclick=()=>openSession(true);
+function takenByOther(sha){
+ return leaseRows.some(l=>l.sha===sha&&(l.client_id!==clientId||l.session_id!==session?.id))
+}
+function renderParallel(){
+ const other=leaseRows.filter(l=>l.session_id===session?.id&&l.client_id!==clientId).length;
+ $('parallelStatus').textContent=session?(other?other+' other reviewer'+(other===1?'':'s')+' working':'Shared session · '+(ownLease()?'file reserved':'ready')):'';
+ for(const o of $('file').options){
+  const busy=takenByOther(o.value);
+  o.disabled=busy;
+  if(o.dataset.base)o.textContent=o.dataset.base+(busy?' · in use':'')
+ }
+}
 function filterFiles(){
  const text=$('filter').value.trim().toLowerCase();
  visible=all.filter(r=>r.path.toLowerCase().includes(text)||r.kind.toLowerCase().includes(text));
  $('available').textContent=num(visible.length)+' / '+num(all.length)+' available recordings';
  const select=$('file');select.replaceChildren();
- for(const r of visible){const o=document.createElement('option');o.value=r.sha;o.textContent=r.path+' · '+num(gateState.pending?.find(p=>p.sha===r.sha)?.rows??0)+' uncertain samples';select.append(o)}
+ for(const r of visible){const o=document.createElement('option');o.value=r.sha;o.dataset.base=r.path+' · '+num(gateState.pending?.find(p=>p.sha===r.sha)?.rows??0)+' uncertain samples';o.textContent=o.dataset.base;o.disabled=takenByOther(r.sha);select.append(o)}
  select.disabled=!visible.length;
  if(!visible.length){selected='';wave=null;draw();$('fileStats').textContent='No matching recording';nav();return}
  const found=visible.find(r=>r.sha===selected);
  if(found)select.value=selected;
- else if(savedCursor&&visible.some(r=>r.sha===savedCursor.sha)){const cursor=savedCursor;savedCursor=null;loadPlot(cursor.sha,cursor.row_index)}
- else {const pending=gateState.pending?.find(p=>visible.some(r=>r.sha===p.sha));loadPlot(pending?.sha||visible[0].sha,pending?.first||0)}
+ else if(savedCursor&&visible.some(r=>r.sha===savedCursor.sha)){const cursor=savedCursor;savedCursor=null;loadPlot(cursor.sha,cursor.row_index,true)}
+ else if(gateState.pending?.length)loadPlot(null,null,true);
+ else {const row=visible.find(r=>!takenByOther(r.sha));if(row)loadPlot(row.sha,null,true)}
+ renderParallel()
  nav()
 }
 function nav(){
  const i=visible.findIndex(r=>r.sha===selected);
- $('prev').disabled=reviewBusy||i<=0;$('next').disabled=reviewBusy||i<0||i>=visible.length-1;
- $('file').disabled=reviewBusy||!visible.length;$('filter').disabled=reviewBusy;
+ $('prev').disabled=reviewBusy||claimBusy||i<=0;$('next').disabled=reviewBusy||claimBusy||i<0||i>=visible.length-1;
+ $('file').disabled=reviewBusy||claimBusy||!visible.length;$('filter').disabled=reviewBusy||claimBusy;
  const locked=lastJob?.status==='running'||starting||serverFrozen;
- const editable=!!session&&!!wave&&['TAP','SWIPE'].includes(wave.record.kind)&&!!target&&!reviewBusy&&!locked;
+ const editable=!!session&&!!wave&&ownLease()&&['TAP','SWIPE'].includes(wave.record.kind)&&!!target&&!reviewBusy&&!claimBusy&&!locked;
  for(const k of ['tap','notTap'])$(k).disabled=!editable;
  $('sampleCount').disabled=!wave;$('showChannels').disabled=!wave;
- $('nextDot').disabled=!wave||!session||reviewBusy||locked||!gateState.pending?.length;
- $('undo').disabled=!session||reviewBusy||locked;
+ $('nextDot').disabled=!session||reviewBusy||claimBusy||locked||!gateState.pending?.length;
+ $('undo').disabled=!session||reviewBusy||claimBusy||locked;
  renderGate(gateState);
 }
 $('filter').oninput=filterFiles;$('file').onchange=()=>loadPlot($('file').value);
-$('prev').onclick=()=>{const i=visible.findIndex(r=>r.sha===selected);if(i>0)loadPlot(visible[i-1].sha)};
-$('next').onclick=()=>{const i=visible.findIndex(r=>r.sha===selected);if(i>=0&&i<visible.length-1)loadPlot(visible[i+1].sha)};
-async function loadPlot(sha,resume=null){
- const seq=++plotSeq,requested=run;selected=sha;$('file').value=sha;target=null;
- $('fileStats').textContent='Loading recording…';wave=null;draw();nav();
+$('prev').onclick=()=>{const i=visible.findIndex(r=>r.sha===selected);for(let j=i-1;j>=0;j--)if(!takenByOther(visible[j].sha)){loadPlot(visible[j].sha);return}};
+$('next').onclick=()=>{const i=visible.findIndex(r=>r.sha===selected);for(let j=i+1;j<visible.length;j++)if(!takenByOther(visible[j].sha)){loadPlot(visible[j].sha);return}};
+async function loadPlot(sha,resume=null,automatic=false){
+ if(!session||!run||claimBusy)return;
+ claimBusy=true;waitingForFile=false;nav();
+ const seq=++plotSeq,requested=run,sid=session.id;
  try{
+  const claim=await api('claim',{session_id:sid,client_id:clientId,run:requested,sha,row_index:resume,automatic});
+  leaseRows=claim.leases||[];renderGate(claim.gate);renderParallel();
+  if(seq!==plotSeq||run!==requested||session.id!==sid)return;
+  if(!claim.assignment){
+   if(!sha)reserved=null;
+   waitingForFile=!!gateState.pending?.length;
+   if(!ownLease()){selected='';wave=null;target=null;clearScore();draw()}
+   $('reviewTarget').textContent=waitingForFile?'Remaining recordings are being reviewed on other devices.':'All uncertainty resolved.';
+   return
+  }
+  sha=claim.assignment.sha;resume=claim.assignment.row_index;
+  reserved={...claim.assignment,session_id:sid};
+  selected=sha;$('file').value=sha;target=null;
+  $('fileStats').textContent='Loading recording…';wave=null;draw();renderParallel();
   const v=await api('plot/'+sha+'?run='+encodeURIComponent(requested));
   if(seq!==plotSeq||run!==requested)return;
   wave=v;lo=0;hi=v.t.length-1;
@@ -259,11 +306,12 @@ async function loadPlot(sha,resume=null){
   const first=restored||pending||dots[0];
   if(first)setTarget(first);else{target=null;clearScore();$('reviewTarget').textContent='No labeled events in this recording';setView(resume??0);draw()}
   nav()
- }catch(e){if(seq===plotSeq){$('fileStats').textContent=e.message;err(e)}}
+ }catch(e){if(seq===plotSeq){$('file').value=selected;err(e)}}
+ finally{claimBusy=false;nav()}
 }
 function cursor(row){
- if(!session||!wave)return Promise.resolve();
- return api('checkpoint',{session_id:session.id,run,sha:selected,row_index:Math.max(0,Math.min(wave.t.length-1,row))}).catch(err)
+ if(!session||!wave||!ownLease())return Promise.resolve();
+ return api('checkpoint',{session_id:session.id,client_id:clientId,run,sha:selected,row_index:Math.max(0,Math.min(wave.t.length-1,row))}).catch(err)
 }
 function refreshFileStats(){
  if(!wave)return;
@@ -304,7 +352,7 @@ function persistView(){
  writeStored('v10-visible-samples',visibleSamples);
  writeStored('v10-individual-channels',individualChannels?'1':'0');
  if(!session)return;
- const body={session_id:session.id,visible_samples:visibleSamples,show_channels:individualChannels};
+ const body={session_id:session.id,client_id:clientId,visible_samples:visibleSamples,show_channels:individualChannels};
  // Serialize writes so rapidly changing the dropdown cannot cause an
  // older request to overwrite the latest selection on the server.
  viewSave=viewSave.then(()=>api('view',body)).catch(e=>err(e))
@@ -321,7 +369,7 @@ $('showChannels').onchange=()=>{
  setViewPreference(visibleSamples,$('showChannels').checked);persistView();draw()
 };
 function chooseRegion(from=0,advance=false){
- if(!wave)return;
+ if(!wave){if(advance)loadPlot(null,null,true);return}
  const tasks=(wave.dots||[]).filter(d=>d.label===-1),task=tasks.find(d=>d.hi>=from)||tasks[0];
  if(task){setTarget(task);return}
  target=null;
@@ -329,16 +377,16 @@ function chooseRegion(from=0,advance=false){
  clearScore();draw();nav();
  if(advance){
   const pending=gateState.pending||[],other=pending.find(p=>p.sha!==selected);
-  if(other){if(!visible.some(r=>r.sha===other.sha)){$('filter').value='';filterFiles()}loadPlot(other.sha,other.first)}
-  else $('reviewTarget').textContent=gateState.ready?'All uncertainty resolved. Choose Next learning round or Train final.':'No remaining dots in this file.';
+  if(other){$('filter').value='';loadPlot(null,null,true)}
+  else{releaseFile().then(()=>nav());$('reviewTarget').textContent=gateState.ready?'All uncertainty resolved. Choose Next learning round or Train final.':'No remaining dots in this file.'}
  }
 }
 async function saveReview(decision){
- if(reviewBusy||!session||!wave||!target||lastJob?.status==='running'||serverFrozen||!['TAP','SWIPE'].includes(wave.record.kind))return;
+ if(reviewBusy||claimBusy||!session||!wave||!ownLease()||!target||lastJob?.status==='running'||serverFrozen||!['TAP','SWIPE'].includes(wave.record.kind))return;
  reviewBusy=true;nav();err(null);
  const a=target.lo,b=target.hi,sha=selected,currentRun=run;
  try{
-  const response=await api('review',{session_id:session.id,run,sha,row_index:a,lo:a,hi:b,decision,request:(crypto.randomUUID?.()||Date.now()+'-'+Math.random())});
+  const response=await api('review',{session_id:session.id,client_id:clientId,run,sha,row_index:a,lo:a,hi:b,decision,request:(crypto.randomUUID?.()||Date.now()+'-'+Math.random())});
   $('sessionStatus').textContent=session.name+' · correction saved';humanRevision=response.revision;renderGate(response.gate);
   const refreshed=await api('plot/'+sha+'?run='+encodeURIComponent(currentRun));
   if(run===currentRun&&selected===sha){wave=refreshed;refreshFileStats();chooseRegion(b+1,true)}
@@ -347,7 +395,7 @@ async function saveReview(decision){
 $('tap').onclick=()=>saveReview(1);$('notTap').onclick=()=>saveReview(0);
 $('nextDot').onclick=()=>chooseRegion(target?target.hi+1:0,true);
 $('undo').onclick=async()=>{if(!session||reviewBusy)return;reviewBusy=true;nav();try{
- const r=await api('undo',{session_id:session.id});renderGate(r.gate);if(r.cursor){if(run!==r.cursor.run){run=r.cursor.run;listKey='';savedCursor=r.cursor;selected='';await poll()}else await loadPlot(r.cursor.sha,r.cursor.row_index)}
+ const r=await api('undo',{session_id:session.id,client_id:clientId});renderGate(r.gate);if(r.cursor){if(run!==r.cursor.run){run=r.cursor.run;listKey='';savedCursor=r.cursor;selected='';await poll()}else await loadPlot(r.cursor.sha,r.cursor.row_index)}
  }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}};
 document.addEventListener('keydown',e=>{
  if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
@@ -432,7 +480,7 @@ function draw(){
  drawDots(q,15,25,h-28,false);axis(q)
 }
 function pickDot(canvas,event,a,b){
- if(!wave||!session||reviewBusy||lastJob?.status==='running'||serverFrozen)return;
+ if(!wave||!session||reviewBusy||claimBusy||lastJob?.status==='running'||serverFrozen)return;
  const rect=canvas.getBoundingClientRect(),px=event.clientX-rect.left;
  const x0=80,x1=Math.max(84,rect.width-12),span=Math.max(1,wave.t[b]-wave.t[a]);
  let chosen=null,best=Infinity;
@@ -441,7 +489,10 @@ function pickDot(canvas,event,a,b){
   const x=x0+(wave.t[d.row]-wave.t[a])/span*(x1-x0),distance=Math.abs(px-x);
   if(distance<best){chosen=d;best=distance}
  }
- if(chosen&&best<=16){setTarget(chosen);return}
+ if(chosen&&best<=16){
+  if(!ownLease()){loadPlot(selected,chosen.lo,false);return}
+  setTarget(chosen);return
+ }
  // An empty location is inspection only: never create a hidden label.
  const fraction=Math.max(0,Math.min(1,(px-x0)/(x1-x0))),time=wave.t[a]+fraction*(wave.t[b]-wave.t[a]);
  let l=a,r=b;while(l<r){const mid=(l+r)>>1;if(wave.t[mid]<time)l=mid+1;else r=mid}
@@ -449,6 +500,33 @@ function pickDot(canvas,event,a,b){
 }
 $('overview').onclick=e=>pickDot($('overview'),e,0,wave?wave.t.length-1:0);
 $('detail').onclick=e=>pickDot($('detail'),e,lo,hi);
+async function renewLease(){
+ const current=reserved,body=leaseBody(current);
+ if(!body||claimBusy)return;
+ try{await api('heartbeat',body)}
+ catch(e){
+  if(reserved!==current)return;
+  if(e.status===409){reserved=null;waitingForFile=true;target=null;clearScore();$('reviewTarget').textContent='Recording reservation expired. Finding available work…';draw();nav();poll()}
+  else err(e)
+ }
+}
+function syncFullscreen(){
+ const active=document.fullscreenElement===$('inspection')||$('inspection').classList.contains('expanded');
+ $('fullscreen').textContent=active?'Exit full screen':'Full screen';draw()
+}
+async function toggleFullscreen(){
+ const panel=$('inspection');
+ if(document.fullscreenElement===panel){await document.exitFullscreen();return}
+ if(panel.classList.contains('expanded')){panel.classList.remove('expanded');syncFullscreen();return}
+ try{
+  if(panel.requestFullscreen){await panel.requestFullscreen();syncFullscreen();return}
+ }catch(e){}
+ panel.classList.add('expanded');syncFullscreen()
+}
+$('fullscreen').onclick=()=>toggleFullscreen().catch(err);
+document.addEventListener('fullscreenchange',syncFullscreen);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('inspection').classList.contains('expanded')){$('inspection').classList.remove('expanded');syncFullscreen()}});
 new ResizeObserver(draw).observe($('detail'));
+setInterval(renewLease,10000);
 setInterval(poll,3000);poll();draw()
 </script></body></html>

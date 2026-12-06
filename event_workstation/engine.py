@@ -131,6 +131,16 @@ CREATE TABLE IF NOT EXISTS selflearn_review(
  decision INTEGER NOT NULL CHECK(decision IN(-1,0,1)),positive TEXT NOT NULL,
  request TEXT NOT NULL UNIQUE,created REAL NOT NULL,undone REAL);
 CREATE INDEX IF NOT EXISTS selflearn_review_sha ON selflearn_review(sha,undone,seq);
+CREATE TABLE IF NOT EXISTS selflearn_device_cursor(
+ session_id TEXT NOT NULL REFERENCES named_session(id),client_id TEXT NOT NULL,
+ run TEXT,sha TEXT,row_index INTEGER NOT NULL,updated REAL NOT NULL,
+ PRIMARY KEY(session_id,client_id));
+CREATE TABLE IF NOT EXISTS selflearn_lease(
+ run TEXT NOT NULL,sha TEXT NOT NULL,session_id TEXT NOT NULL REFERENCES named_session(id),
+ client_id TEXT NOT NULL,expires REAL NOT NULL,
+ PRIMARY KEY(run,sha),UNIQUE(session_id,client_id));
+CREATE TABLE IF NOT EXISTS selflearn_review_client(
+ seq INTEGER PRIMARY KEY REFERENCES selflearn_review(seq),client_id TEXT NOT NULL);
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 

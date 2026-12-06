@@ -7,15 +7,19 @@ import numpy as np
 from . import engine as E, sessions
 
 VISIBLE_SAMPLES=(0,32,64,128,160,256,512,1024,2048)
+LEASE_SECONDS=120
 
-def save_view(st,sid,visible_samples,show_channels):
+def _view_key(sid,client=None):
+    return "selflearn_view:"+sid+(":"+client if client else "")
+
+def save_view(st,sid,visible_samples,show_channels,client=None):
     """Store display preferences separately from review cursors and labels."""
     if visible_samples not in VISIBLE_SAMPLES:raise ValueError("Invalid visible sample count")
     view=dict(visible_samples=int(visible_samples),show_channels=bool(show_channels))
     with st.connect() as c:
         if not c.execute("SELECT 1 FROM named_session WHERE id=?",(sid,)).fetchone():
             raise ValueError("Unknown session")
-        c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)",("selflearn_view:"+sid,json.dumps(view)))
+        c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)",(_view_key(sid,client),json.dumps(view)))
     return view
 
 def list_sessions(st):
@@ -24,7 +28,7 @@ def list_sessions(st):
             (SELECT COUNT(*) FROM selflearn_review h WHERE h.session_id=s.id AND h.undone IS NULL) AS reviewed
             FROM named_session s ORDER BY s.updated DESC,s.name_key""")]
 
-def open_session(st,ident=None,name=None):
+def open_session(st,ident=None,name=None,client=None):
     if ident is None:
         if not name:raise ValueError("Enter a session name")
         name,key=sessions.normalize_name(name)
@@ -35,19 +39,76 @@ def open_session(st,ident=None,name=None):
         row=c.execute("SELECT id,name FROM named_session WHERE id=?",(ident,)).fetchone()
         if not row:raise ValueError("Unknown session")
         c.execute("UPDATE named_session SET updated=? WHERE id=?",(time.time(),ident))
-        cursor=c.execute("SELECT run,sha,row_index FROM selflearn_cursor WHERE session_id=?",(ident,)).fetchone()
+        if client:
+            cursor=c.execute("SELECT run,sha,row_index FROM selflearn_device_cursor WHERE session_id=? AND client_id=?",(ident,client)).fetchone()
+            if cursor is None:
+                cursor=c.execute("SELECT run,sha,row_index FROM selflearn_cursor WHERE session_id=?",(ident,)).fetchone()
+        else:cursor=c.execute("SELECT run,sha,row_index FROM selflearn_cursor WHERE session_id=?",(ident,)).fetchone()
         count=c.execute("SELECT COUNT(*) FROM selflearn_review WHERE session_id=? AND undone IS NULL",(ident,)).fetchone()[0]
-        pref=c.execute("SELECT v FROM meta WHERE k=?",("selflearn_view:"+ident,)).fetchone()
+        pref=c.execute("SELECT v FROM meta WHERE k=?",(_view_key(ident,client),)).fetchone()
+        if pref is None and client:pref=c.execute("SELECT v FROM meta WHERE k=?",(_view_key(ident),)).fetchone()
         view=json.loads(pref["v"]) if pref else None
         return dict(row,cursor=dict(cursor) if cursor else None,reviewed=count,view=view)
 
-def _cursor(c,sid,run,sha,index):
+def _cursor(c,sid,run,sha,index,client=None):
     if not c.execute("SELECT 1 FROM named_session WHERE id=?",(sid,)).fetchone():raise ValueError("Unknown session")
-    c.execute("INSERT OR REPLACE INTO selflearn_cursor VALUES(?,?,?,?,?)",(sid,run,sha,index,time.time()))
+    if client:
+        c.execute("INSERT OR REPLACE INTO selflearn_device_cursor VALUES(?,?,?,?,?,?)",(sid,client,run,sha,index,time.time()))
+    else:c.execute("INSERT OR REPLACE INTO selflearn_cursor VALUES(?,?,?,?,?)",(sid,run,sha,index,time.time()))
     c.execute("UPDATE named_session SET updated=? WHERE id=?",(time.time(),sid))
 
-def checkpoint(st,sid,run,sha,index):
-    with st.connect() as c:_cursor(c,sid,run,sha,index)
+def _prune(c,now):
+    c.execute("DELETE FROM selflearn_lease WHERE expires<=?",(now,))
+
+def _claim(c,sid,client,run,candidates):
+    now=time.time();_prune(c,now)
+    if not c.execute("SELECT 1 FROM named_session WHERE id=?",(sid,)).fetchone():raise ValueError("Unknown session")
+    occupied={r["sha"] for r in c.execute("SELECT * FROM selflearn_lease WHERE run=?",(run,))
+              if (r["session_id"],r["client_id"])!=(sid,client)}
+    for sha,index in candidates:
+        if sha in occupied:continue
+        c.execute("DELETE FROM selflearn_lease WHERE session_id=? AND client_id=?",(sid,client))
+        c.execute("INSERT INTO selflearn_lease VALUES(?,?,?,?,?)",(run,sha,sid,client,now+LEASE_SECONDS))
+        _cursor(c,sid,run,sha,index,client)
+        return dict(run=run,sha=sha,row_index=index)
+    return None
+
+def claim(st,sid,client,run,candidates,release_empty=False):
+    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        out=_claim(c,sid,client,run,candidates)
+        if out is None and release_empty:
+            c.execute("DELETE FROM selflearn_lease WHERE session_id=? AND client_id=?",(sid,client))
+        return out
+
+def leases(st,run):
+    with st.connect() as c:
+        return [dict(r) for r in c.execute("SELECT sha,session_id,client_id FROM selflearn_lease WHERE run=? AND expires>?",(run,time.time()))]
+
+def release(st,sid,client,run,sha):
+    with st.connect() as c:
+        c.execute("DELETE FROM selflearn_lease WHERE session_id=? AND client_id=? AND run=? AND sha=?",(sid,client,run,sha))
+
+def _require_lease(c,sid,client,run,sha):
+    now=time.time()
+    lease=c.execute("SELECT * FROM selflearn_lease WHERE run=? AND sha=? AND expires>?",(run,sha,now)).fetchone()
+    if client:
+        if not lease or (lease["session_id"],lease["client_id"])!=(sid,client):
+            raise ValueError("Recording reservation expired or belongs to another reviewer. Open another file.")
+        c.execute("UPDATE selflearn_lease SET expires=? WHERE run=? AND sha=?",(now+LEASE_SECONDS,run,sha))
+    elif lease:
+        raise ValueError("Recording reserved by another reviewer. Refresh the browser.")
+
+def heartbeat(st,sid,client,run,sha):
+    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _require_lease(c,sid,client,run,sha)
+
+def checkpoint(st,sid,run,sha,index,client=None):
+    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _require_lease(c,sid,client,run,sha)
+        _cursor(c,sid,run,sha,index,client)
 
 def snapshot(st):
     out=defaultdict(list)
@@ -74,7 +135,7 @@ def _bump(c):
     c.execute("INSERT OR REPLACE INTO meta VALUES('selflearn_review_revision',?)",(json.dumps(E.counter(c,"selflearn_review_revision")+1),))
     E.bump(c,fit=False)
 
-def save(st,sid,run,row,n,lo,hi,decision,positive,request):
+def save(st,sid,run,row,n,lo,hi,decision,positive,request,client=None):
     if row["fold"] not in E.DEV or row["kind"] not in E.POS:raise ValueError("Only development TAP/SWIPE recordings are editable")
     if not 0<=lo<=hi<n or decision not in (-1,0,1):raise ValueError("Invalid review region")
     spans=[]
@@ -93,19 +154,36 @@ def save(st,sid,run,row,n,lo,hi,decision,positive,request):
         if existing:
             expected=(sid,run,row["sha"],lo,hi,decision,json.dumps(spans))
             actual=tuple(existing[k] for k in ("session_id","run","sha","lo","hi","decision","positive"))
-            if actual!=expected or existing["undone"] is not None:raise ValueError("Review request already used")
+            owner=c.execute("SELECT client_id FROM selflearn_review_client WHERE seq=?",(existing["seq"],)).fetchone()
+            if actual!=expected or existing["undone"] is not None or (owner["client_id"] if owner else None)!=client:
+                raise ValueError("Review request already used")
             return
-        _cursor(c,sid,run,row["sha"],min(n-1,hi+1))
-        c.execute("""INSERT INTO selflearn_review(session_id,run,sha,lo,hi,decision,positive,request,created)
+        _require_lease(c,sid,client,run,row["sha"])
+        _cursor(c,sid,run,row["sha"],min(n-1,hi+1),client)
+        result=c.execute("""INSERT INTO selflearn_review(session_id,run,sha,lo,hi,decision,positive,request,created)
             VALUES(?,?,?,?,?,?,?,?,?)""",(sid,run,row["sha"],lo,hi,decision,json.dumps(spans),request,time.time()))
+        if client:c.execute("INSERT INTO selflearn_review_client VALUES(?,?)",(result.lastrowid,client))
         _bump(c)
 
-def undo(st,sid):
+def undo(st,sid,client=None,latest_run=None):
     with st.connect() as c:
         c.execute("BEGIN IMMEDIATE")
-        row=c.execute("SELECT * FROM selflearn_review WHERE session_id=? AND undone IS NULL ORDER BY seq DESC LIMIT 1",(sid,)).fetchone()
+        if client:
+            row=c.execute("""SELECT r.* FROM selflearn_review r JOIN selflearn_review_client d ON r.seq=d.seq
+                WHERE r.session_id=? AND d.client_id=? AND r.undone IS NULL ORDER BY r.seq DESC LIMIT 1""",(sid,client)).fetchone()
+        else:
+            row=c.execute("""SELECT r.* FROM selflearn_review r LEFT JOIN selflearn_review_client d ON r.seq=d.seq
+                WHERE r.session_id=? AND d.seq IS NULL AND r.undone IS NULL ORDER BY r.seq DESC LIMIT 1""",(sid,)).fetchone()
         if row is None:return None
+        if c.execute("""SELECT 1 FROM selflearn_review WHERE sha=? AND seq>? AND undone IS NULL AND lo<=? AND hi>=? LIMIT 1""",
+                     (row["sha"],row["seq"],row["hi"],row["lo"])).fetchone():
+            raise ValueError("A later correction overlaps this answer. Inspect the current dot instead.")
+        run=latest_run or row["run"]
+        if client:
+            if _claim(c,sid,client,run,[(row["sha"],row["lo"])]) is None:
+                raise ValueError("Another reviewer is using this recording; undo is unavailable until they finish.")
+        else:_require_lease(c,sid,None,run,row["sha"])
         c.execute("UPDATE selflearn_review SET undone=? WHERE seq=?",(time.time(),row["seq"]))
-        _cursor(c,sid,row["run"],row["sha"],row["lo"])
+        _cursor(c,sid,run,row["sha"],row["lo"],client)
         _bump(c)
-        return dict(run=row["run"],sha=row["sha"],row_index=row["lo"])
+        return dict(run=run,sha=row["sha"],row_index=row["lo"])
