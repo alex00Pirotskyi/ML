@@ -117,7 +117,7 @@ def temporal_candidates(rows,a,b):
 def audit_partition(ident):
     return "verification" if int(ident[8],16)<8 else "audit"
 
-def gate_classes(rows,cls,audit,labels,wilson,verification,scores=None):
+def gate_classes(rows,cls,audit,labels,wilson,verification,scores=None,frozen_pass=()):
     """Empirical held-out checks by distinct recording; not formal risk control.
 
     The verification cohort informs promotion. Monitoring audits are separate.
@@ -132,11 +132,12 @@ def gate_classes(rows,cls,audit,labels,wilson,verification,scores=None):
                 # deterministic one representative per recording
                 chosen.setdefault(r["sha"],i)
         n=len(chosen);ok=sum(labels[i]==target for i in chosen.values())
-        lower=wilson(ok,n);enabled=n>=MIN_AUDIT_FILES and lower>=.95
+        lower=wilson(ok,n);empirical=n>=MIN_AUDIT_FILES and lower>=.95
+        enabled=empirical or target in frozen_pass
         if enabled:
             auto[(cls==target)&~audit&(labels==-1)&np.array([r["human"] is None for r in rows])]=target
         gate[str(target)]={"blind_audits":n,"agree":int(ok),"wilson_lower":float(lower),
-            "enabled":bool(enabled),"eligible_unresolved":int(np.sum((cls==target)&~audit&(labels==-1))),
+            "enabled":bool(enabled),"empirical":bool(empirical),"frozen_verified":target in frozen_pass,"eligible_unresolved":int(np.sum((cls==target)&~audit&(labels==-1))),
             "promoted":int(np.sum(auto==target)),"unit":"distinct recordings"}
     # Non-maximum suppression among promoted TAPs in a recording. Do not
     # force suppressed neighboring candidates to be negative.

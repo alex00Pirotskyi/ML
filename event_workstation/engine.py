@@ -90,6 +90,18 @@ CREATE TABLE IF NOT EXISTS gold_mining(
  event_id TEXT PRIMARY KEY REFERENCES event(id),student_id TEXT NOT NULL,priority REAL NOT NULL,reason TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS gold_hard_negative(
  sha TEXT NOT NULL REFERENCES rec(sha),at REAL NOT NULL,student_id TEXT NOT NULL,PRIMARY KEY(sha,at));
+CREATE TABLE IF NOT EXISTS frozen_audit(
+ id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES named_session(id),
+ round INTEGER NOT NULL,revision INTEGER NOT NULL,fit_revision INTEGER NOT NULL,
+ created REAL NOT NULL,finished REAL,status TEXT NOT NULL,seed TEXT NOT NULL,
+ population TEXT NOT NULL,result TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS only_one_frozen_audit ON frozen_audit(status) WHERE status='active';
+CREATE TABLE IF NOT EXISTS frozen_sample(
+ run_id TEXT NOT NULL REFERENCES frozen_audit(id),ordinal INTEGER NOT NULL,
+ event_id TEXT NOT NULL REFERENCES event(id),sha TEXT NOT NULL REFERENCES rec(sha),
+ expected INTEGER NOT NULL,decision INTEGER,request TEXT,answered REAL,
+ PRIMARY KEY(run_id,ordinal),UNIQUE(run_id,event_id),UNIQUE(run_id,sha));
+CREATE INDEX IF NOT EXISTS frozen_sample_sha ON frozen_sample(sha);
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 
@@ -597,7 +609,12 @@ def acceptance_in_transaction(c):
     candidate=active.temporal_candidates(rows,a,b)
     verified={r[0] for r in c.execute("""SELECT h.event_id FROM review h
         JOIN review_selection q ON q.seq=h.seq WHERE h.undone IS NULL AND q.kind='verification' AND h.evidence=0""")}
-    auto,gate=active.gate_classes(rows,candidate,audit,y,wilson_lower,verified,(a+b)/2)
+    certificate=c.execute("SELECT v FROM meta WHERE k='frozen_certificate'").fetchone()
+    cert=json.loads(certificate[0]) if certificate else {}
+    passed=set(cert.get("passed_classes",[])) if (
+        cert.get("round")==counter(c,"round") and cert.get("revision")==revision(c)
+    ) else set()
+    auto,gate=active.gate_classes(rows,candidate,audit,y,wilson_lower,verified,(a+b)/2,frozen_pass=passed)
     c.execute("UPDATE event SET auto=-1 WHERE auto>=0")
     c.executemany("UPDATE event SET auto=? WHERE id=?",[(int(v),r["id"]) for v,r in zip(auto,rows) if v>=0])
     c.executemany("UPDATE pattern SET eligible=? WHERE event_id=?",[(int(v),r["id"]) for v,r in zip(candidate,rows)])
@@ -653,7 +670,7 @@ def next_event(st,mode="smart",with_reason=False):
         # Existing state and old queued sessions remain readable.
         if c.execute("SELECT 1 FROM pattern LIMIT 1").fetchone() and mode in ("smart","audit"):
             joined=base.replace("LEFT JOIN review", "JOIN pattern p ON p.event_id=e.id LEFT JOIN review")
-            blind=" AND NOT EXISTS (SELECT 1 FROM gold_exposure gx WHERE gx.sha=e.sha) AND NOT EXISTS (SELECT 1 FROM review_exposure rx WHERE rx.event_id=e.id)"
+            blind=" AND NOT EXISTS (SELECT 1 FROM gold_exposure gx WHERE gx.sha=e.sha) AND NOT EXISTS (SELECT 1 FROM review_exposure rx WHERE rx.event_id=e.id) AND NOT EXISTS (SELECT 1 FROM frozen_sample fs WHERE fs.sha=e.sha)"
             monitor=base+blind+" AND e.audit=1 AND substr(e.id,9,1) IN ('8','9','a','b','c','d','e','f')"
             if mode=="audit" or slot==8:
                 # Target verification at both eligible classes, alternating
@@ -699,7 +716,7 @@ def next_event(st,mode="smart",with_reason=False):
             # Fall back to legacy seed-conflict review if unresolved pool empty.
 
         if mode=="audit" or (mode=="smart" and slot==9):
-            r=c.execute(base+" AND e.audit=1 AND NOT EXISTS (SELECT 1 FROM gold_exposure gx WHERE gx.sha=e.sha) AND NOT EXISTS (SELECT 1 FROM review_exposure rx WHERE rx.event_id=e.id) ORDER BY e.id LIMIT 1").fetchone()
+            r=c.execute(base+" AND e.audit=1 AND NOT EXISTS (SELECT 1 FROM gold_exposure gx WHERE gx.sha=e.sha) AND NOT EXISTS (SELECT 1 FROM review_exposure rx WHERE rx.event_id=e.id) AND NOT EXISTS (SELECT 1 FROM frozen_sample fs WHERE fs.sha=e.sha) ORDER BY e.id LIMIT 1").fetchone()
             if r is not None or mode=="audit":return result(r,"audit")
         q=base+" AND e.audit=0"
         if mode=="smart" and slot<8:

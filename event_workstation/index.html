@@ -29,7 +29,8 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
  <div class="bar" style="margin:12px 0"><button id="finishFile" class="primary" disabled>Finish recording</button><button id="newBlock" class="hidden">Start next 10-recording block</button><button id="resumeTask" disabled>Next important question</button><span class="small" id="prefetchState"></span></div>
  <p id="goldNotice" class="small"></p>
 </div>
-<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Gold · file-first review</option><option value="unknown">Unresolved events</option><option value="hard">Ambiguous off-beat / release</option><option value="audit">Blind random audit</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Reveal evidence [E]</button></div></div>
+<div id="frozenAuditHeader" class="hidden"><div class="bar"><strong id="frozenAuditProgress">Frozen verification</strong><button id="abortAudit" class="right">Abort verification</button></div><p class="small" id="frozenAuditNote">Teacher score and labels hidden. Verify the contact from the original recording.</p></div>
+<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Gold · file-first review</option><option value="unknown">Unresolved events</option><option value="hard">Ambiguous off-beat / release</option><option value="audit">Blind random audit</option><option value="frozen_audit">Frozen verification</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Reveal evidence [E]</button></div></div>
 <div class="filename" id="filename"></div>
 <div class="bar"><span class="small" id="recordTime"></span><button id="labels" class="right">Hide labels [L]</button><button id="backQueue" class="hidden">Back to smart queue</button></div>
 <div id="fileStatus" class="file-status"></div>
@@ -57,6 +58,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 </section>
 <section id="trainPage" class="hidden">
 <div class="card"><h2>Recursive teacher</h2><p>Review difficult events while the teacher fits a versioned snapshot. Independent audits update verification without fitting. Human decisions always take priority.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><button id="verifyGate">Refresh verification only</button><span class="small" id="teacherSchedule">Automatic refresh every 10 review changes</span></div><pre id="gate"></pre></div>
+<div class="card"><h2>Frozen verification</h2><p>Freeze one teacher snapshot and sample eligible withheld events from distinct, previously unreviewed recordings. Default target: 299 per class with zero mistakes for a nominal 99% lower agreement bound at 95% confidence. These answers never train the teacher or student.</p><div class="bar"><button id="previewAudit">Check available samples</button><button id="startAudit" class="primary">Start frozen verification</button></div><div id="auditAvailability" class="small"></div><pre id="auditResult"></pre></div>
 <div class="card"><h2>Train embedded regression student</h2><p>Freeze current event decisions, refresh the teacher if needed, and train causal XGBoost regressors within 14 KiB. Compare with a binary control. Validate at FIRE 0.85, including four-sample peak coverage, double-tap recovery and placement stress.</p><div class="bar" id="caps"><label>Finger FP/min <input id="finger" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Fist FP/min <input id="fist" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Tap on hand FP/min <input id="hand" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label><label>Other FP/min <input id="other" type="number" min=".01" max="60" step=".1" value="1" style="width:90px"></label></div><label><input id="confirm" type="checkbox"> Freeze current decisions for training. Leave unresolved events out.</label><button id="train" class="primary">Train baseline / checkpoint student</button></div>
 <div class="card"><h2>Latest results</h2><div id="summary" class="muted">No trained model yet.</div><div class="bar" style="margin-top:12px"><button id="download">Download experimental C header</button><button id="final">Freeze and evaluate final fold once</button></div><div id="readiness" class="small" style="margin:12px 0"></div><details><summary>Student checkpoint comparison</summary><div style="overflow:auto"><table><thead><tr><th>Checkpoint</th><th>Review revision</th><th>Recall</th><th>Placement recall</th><th>Four samples</th><th>Caps</th><th>Targets</th></tr></thead><tbody id="checkpointRows"></tbody></table></div></details><pre id="result"></pre></div>
 </section>
@@ -69,7 +71,10 @@ const $=id=>document.getElementById(id);
 let token='',event=null,revealed=false,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false,loading=false,resumePending=null;
 let checkpointWrites=Promise.resolve(),checkpointSeq=0,teacherRunning=false;
 let learningKey='',learningData=null,sessionId='',sessionInfo=null,sessionOpening=false;
-let goldPlan=null,goldBlock=null,goldReason='',goldPrefetch='',goldPrefetchToken=0,addMode=false;
+let goldPlan=null,goldBlock=null,goldReason='',goldPrefetch='',goldPrefetchToken=0,addMode=false,auditRun=null;
+const frozenMode=()=>$('mode').value==='frozen_audit';
+const auditActive=()=>auditRun?.status==='active';
+const auditOwner=()=>auditActive()&&auditRun.session_id===sessionId;
 let waveCache=new Map(),batchDraft=new Map();
 const goldMode=()=>$('mode').value==='smart';
 const goldPath=()=> 'gold/'+encodeURIComponent(sessionId);
@@ -166,6 +171,7 @@ async function switchSession(){
 }
 async function restoreOrNext(){
  if(loading||busy||jobBusy)return;
+ if(frozenMode()){await nextFrozen();return}
  if(goldMode()){const saved=resumePending;resumePending=null;await nextGold(saved);return}
  if(resumePending?.event_id){
   const saved=resumePending;loading=true;control();
@@ -183,7 +189,7 @@ async function restoreOrNext(){
  if(!frozen)await next()
 }
 function control(){
- const lock=!sessionId||busy||jobBusy||frozen||loading;
+ const lock=!sessionId||busy||jobBusy||frozen||loading||(auditActive()&&(!auditOwner()||!frozenMode()));
  $('switchSession').disabled=!sessionId||busy||loading||polling;
  for(const id of ['tap','notTap','unsure','resetPeak'])$(id).disabled=lock||!event||!!event.virtual||!!event.annotation?.reviewed;
  for(const id of ['evidence','labels'])$(id).disabled=!event;
@@ -194,7 +200,17 @@ function control(){
  $('train').disabled=lock||teacherRunning||!stats.round||!$('confirm').checked;
  $('final').disabled=lock||teacherRunning||!latest;$('download').disabled=!latest;
  $('retry').disabled=lock||teacherRunning||(stats.scan_complete&&stats.round);
- $('verifyGate').disabled=lock||teacherRunning||!stats.round;
+ $('verifyGate').disabled=lock||teacherRunning||auditActive()||!stats.round;
+ $('teacher').disabled=$('teacher').disabled||auditActive();
+ $('train').disabled=$('train').disabled||auditActive();
+ $('final').disabled=$('final').disabled||auditActive();
+ $('startAudit').disabled=lock||teacherRunning||auditActive()||!stats.round;
+ $('previewAudit').disabled=lock||auditActive();
+ $('abortAudit').disabled=busy||loading||!auditOwner();
+ $('mode').disabled=auditActive();
+ $('undo').disabled=$('undo').disabled||frozenMode();
+ $('resetPeak').disabled=$('resetPeak').disabled||frozenMode();
+ if(frozenMode())$('labels').disabled=true;
  $('finishFile').disabled=lock||!goldPlan;
  $('resumeTask').disabled=lock||!goldPlan||!goldPlan.remaining.length;
  $('newBlock').disabled=lock;
@@ -289,20 +305,23 @@ async function status(){
  try{
   const old=jobBusy,wasTeacher=teacherRunning,r=await api('status?session_id='+encodeURIComponent(sessionId));stats=r.stats;latest=r.latest;
   teacherRunning=r.job.status==='running'&&r.concurrent_review;jobBusy=r.job.status==='running'&&!teacherRunning;frozen=r.frozen;updateSessionInfo(r.session);
+  auditRun=r.verification||null;
+  if(auditOwner()&&!frozenMode()){$('mode').value='frozen_audit';event=null;resumePending=null;render()}
+  renderFrozen();
   $('job').textContent=frozen?'Final holdout frozen':(r.job.action||'Server')+' · '+r.job.status;
   $('log').textContent=(r.job.error?r.job.error+'\n':'')+(r.job.log||'No log yet.');
   updateMetrics();control();await refreshLearning();
   const interval=Number($('teacherInterval').value);
   // Do not retry a failed teacher job continuously. The user can retry manually.
   const failedTeacher=r.job.action==='teacher'&&['failed','interrupted'].includes(r.job.status);
-  if(interval>0&&!failedTeacher&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&$('mode').value!=='audit'&&stats.fit_revision-stats.teacher_fit_revision>=interval){
+  if(interval>0&&!failedTeacher&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&!auditActive()&&$('mode').value!=='audit'&&!frozenMode()&&stats.fit_revision-stats.teacher_fit_revision>=interval){
    autoStarting=true;try{await startJob('teacher')}finally{autoStarting=false}
-  }else if(!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.fit_revision===stats.teacher_fit_revision&&stats.review_revision>stats.acceptance_revision&&!(r.job.action==='verify'&&['failed','interrupted'].includes(r.job.status))){
+  }else if(!auditActive()&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.fit_revision===stats.teacher_fit_revision&&stats.review_revision>stats.acceptance_revision&&!(r.job.action==='verify'&&['failed','interrupted'].includes(r.job.status))){
    autoStarting=true;try{await startJob('verify')}finally{autoStarting=false}
   }
   if(wasTeacher&&!teacherRunning&&!jobBusy&&!event&&goldReason==='no_high_value_tasks')goldReason='';
   if(old&&!jobBusy){await restoreOrNext();await results()}
-  else if(!event&&!jobBusy&&stats.round&&!busy&&(!goldMode()||!['block_complete','no_high_value_tasks'].includes(goldReason)))await restoreOrNext();
+  else if(!event&&!jobBusy&&stats.round&&!busy&&(!frozenMode()||auditOwner())&&(!auditActive()||auditOwner())&&(!goldMode()||!['block_complete','no_high_value_tasks'].includes(goldReason)))await restoreOrNext();
  }catch(e){error(e)}finally{polling=false;control()}
 }
 function loadEvent(e,inspect=false,saved=null){
@@ -313,13 +332,14 @@ function loadEvent(e,inspect=false,saved=null){
 }
 async function next(){
  if(!sessionId||busy||jobBusy||frozen||loading)return;
+ if(frozenMode()){await nextFrozen();return}
  if(goldMode()){await nextGold();return}
  resumePending=null;loading=true;control();
  try{const r=await api('next?mode='+$('mode').value);loadEvent(r.event)}catch(e){error(e)}
  finally{loading=false;control()}
 }
 async function inspect(id){
- if(busy||jobBusy||frozen||loading||!id||id===event?.id)return;
+ if(frozenMode()||busy||jobBusy||frozen||loading||!id||id===event?.id)return;
  if(goldMode()&&goldPlan){chooseGold(id,true);return}
  busy=true;control();error(null);
  try{const r=await api('event/'+encodeURIComponent(id));loadEvent(r.event,true)}
@@ -476,6 +496,57 @@ async function addGoldTap(at){
  finally{busy=false;control();status()}
 }
 
+function renderFrozen(){
+ const on=frozenMode(),owned=auditOwner();
+ $('frozenAuditHeader').classList.toggle('hidden',!on);
+ $('frozenAuditProgress').textContent=owned?'Blind check '+Math.min(auditRun.done+1,auditRun.planned)+' / '+auditRun.planned:'Frozen verification';
+ $('frozenAuditNote').textContent=owned?'Teacher and neighboring labels are hidden. Optional evidence shows raw pointer / rhythm only. UNSURE is not a successful check.':
+ auditActive()?'Resume the named session that owns the active verification.':auditRun?.status==='complete'?'Verification finished. See Training & results for the report.':'Start a verification from Training & results.';
+ $('abortAudit').classList.toggle('hidden',!owned);
+ $('auditResult').textContent=auditRun?JSON.stringify(auditRun,null,2):'No frozen verification yet.';
+}
+async function nextFrozen(){
+ if(!sessionId||busy||loading||jobBusy||frozen||!auditOwner())return;
+ loading=true;control();
+ try{
+  const r=await api('frozen/next?session_id='+encodeURIComponent(sessionId));
+  loadEvent(r.event);renderFrozen()
+ }catch(e){error(e)}finally{loading=false;control()}
+}
+async function saveFrozen(decision){
+ if(!auditOwner()||!event?.frozen_audit||busy||loading)return;
+ busy=true;control();error(null);
+ try{
+  auditRun=await api('frozen/answer',{session_id:sessionId,event_id:event.id,decision,request});
+  event=null;resumePending=null;render();await saveCheckpoint()
+ }catch(e){error(e)}
+ finally{busy=false;control()}
+ if(auditOwner())await nextFrozen();else{renderFrozen();tab(true)}
+}
+async function startFrozen(){
+ if(!sessionId||busy||loading||jobBusy||teacherRunning||auditActive()||frozen)return;
+ if(batchDraft.size){error(new Error('Submit or clear batch selections first.'));return}
+ busy=true;control();error(null);
+ try{
+  const p=await api('frozen/preview');
+  const short=Object.values(p.available_blind_files).some(n=>n<p.target_per_class);
+  const msg=short?'There may be insufficient untouched recordings for the 99% target. Start a fixed diagnostic audit anyway? Insufficient samples cannot certify a class.':'Freeze the teacher and review state for the preselected blind verification? Normal review and training are paused until completion or abort.';
+  if(!confirm(msg))return;
+  auditRun=await api('frozen/start',{session_id:sessionId,allow_short:short});
+  $('mode').value='frozen_audit';event=null;resumePending=null;render();tab(false);await saveCheckpoint()
+ }catch(e){error(e)}
+ finally{busy=false;control()}
+ if(auditOwner())await nextFrozen()
+}
+$('previewAudit').onclick=async()=>{try{const p=await api('frozen/preview');$('auditAvailability').textContent='Untouched eligible recordings: TAP '+p.available_blind_files['1']+' · NOT TAP '+p.available_blind_files['0']+' · required '+p.target_per_class+' per class. Shared files count only once.'}catch(e){error(e)}};
+$('startAudit').onclick=startFrozen;
+$('abortAudit').onclick=async()=>{
+ if(!auditOwner()||!confirm('Abort this fixed audit? Its samples cannot be reused as fresh independent checks.'))return;
+ busy=true;control();
+ try{auditRun=await api('frozen/abort',{session_id:sessionId});$('mode').value='smart';event=null;resumePending=null;render();await saveCheckpoint()}
+ catch(e){error(e)}finally{busy=false;control();status()}
+};
+
 const labelText=v=>v===1?'TAP':v===0?'NOT TAP':'UNRESOLVED';
 const labelColor=v=>v===1?'#69cdb8':v===0?'#f08d89':'#7c838d';
 const sec=ms=>(ms/1000).toFixed(2)+' s';
@@ -530,7 +601,7 @@ function render(){
  const counts=event?.recording_counts;
  $('fileStatus').textContent=event?(showLabels?counts.tap+' TAP  ·  '+counts.not_tap+' NOT TAP  ·  '+counts.unknown+' unresolved  ·  '+counts.reviewed+' human-reviewed  ·  '+counts.seed+' seeds  ·  '+counts.teacher+' teacher':'Labels hidden for independent review'):'';
  $('selectedLabel').textContent=event&&showLabels?'Current event: '+description(event.annotation):'';
- const visible=event&&(!event.audit||revealed||showLabels),score=visible?event.teacher:null;
+ const visible=event&&!event.frozen_audit&&(!event.audit||revealed||showLabels),score=visible?event.teacher:null;
  $('tapProbability').textContent=score==null?'—':(100*score).toFixed(1)+'%';
  $('tapProbabilityBar').style.width=score==null?'0%':(100*score)+'%';
  $('tapProbabilityBar').style.background=score==null?'#7c838d':score>=.5?'#69cdb8':'#f08d89';
@@ -543,9 +614,10 @@ function render(){
 
  $('details').classList.toggle('hidden',!revealed);
  $('evidence').textContent=revealed?'Hide evidence [E]':'Reveal evidence [E]';
- if(event&&revealed)$('details').textContent='Folder: '+event.kind+' | Role: '+event.role+' | Source: '+event.source+' | Rhythm: '+event.rhythm+' | Teacher: '+(event.teacher==null?'not scored':event.teacher.toFixed(4))+' | Seed: '+event.seed+' | Auto: '+event.auto+' | Audit: '+event.audit;
+ if(event&&revealed&&event.frozen_audit)$('details').textContent='Raw pointer and rhythm shown; all teacher evidence remains hidden.';
+ else if(event&&revealed)$('details').textContent='Folder: '+event.kind+' | Role: '+event.role+' | Source: '+event.source+' | Rhythm: '+event.rhythm+' | Teacher: '+(event.teacher==null?'not scored':event.teacher.toFixed(4))+' | Seed: '+event.seed+' | Auto: '+event.auto+' | Audit: '+event.audit;
  $('shift').textContent=shift==null?'Original peak':(shift>=0?'+':'')+shift.toFixed(1)+' ms';
- drawRecording();draw($('plot'),Number($('zoom').value),false);draw($('context'),3000,true);renderGold()
+ drawRecording();draw($('plot'),Number($('zoom').value),false);draw($('context'),3000,true);renderGold();renderFrozen()
 }
 function draw(canvas,zoom,context){
  const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;
@@ -586,6 +658,7 @@ function draw(canvas,zoom,context){
 }
 async function save(decision){
  if(!sessionId||busy||jobBusy||frozen||loading||!event||event.virtual||event.annotation.reviewed)return;
+ if(event.frozen_audit){await saveFrozen(decision);return}
  if(goldMode()&&goldPlan){await saveGoldAnswers([{event_id:event.id,decision,shift,request}]);return}
  busy=true;control();error(null);
  try{await api('review',{event_id:event.id,decision,evidence:seen,shift,request,queue_reason:event.queue_reason||'other',session_id:sessionId});event=null;resumePending=null;render();saveCheckpoint()}
@@ -649,6 +722,7 @@ $('context').onclick=e=>{
 $('backQueue').onclick=()=>{if(goldMode()&&goldPlan){chooseGoldTask();return}event=null;next()};
 $('resetPeak').onclick=()=>{shift=null;render();saveCheckpoint()};
 $('plot').addEventListener('click',e=>{if(!event||busy||jobBusy||frozen||loading)return;const r=e.currentTarget.getBoundingClientRect(),z=Number($('zoom').value);const at=(e.clientX-r.left-62)/(r.width-74)*2*z-z;
+ if(frozenMode())return;
  if(addMode&&goldMode()&&goldPlan){addGoldTap(event.event_at_ms+at);return}
  if(!event.virtual&&!event.annotation.reviewed&&Math.abs(at)<=100){shift=at;render();saveCheckpoint()}
 });

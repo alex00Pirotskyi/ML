@@ -435,3 +435,33 @@ def test_development_readiness_cannot_pass_zero_recall():
     m={"by_kind":{"normal":{"recall":0.},"soft":{"recall":0.}},
        "double_both":0.,"four_fraction":0.,"ref":100,"pair":10}
     assert not readiness(dict(nominal=m,placement=m,passes_caps=True,bytes=9000))["passed"]
+
+
+def test_frozen_audit_fixed_samples_are_not_training_labels(tmp_path):
+    from event_workstation import verification as V,sessions
+    st=State(tmp_path);sid=sessions.create(st,"Frozen",{})
+    ids=[f"{i:08x}0"+"a"*55 for i in range(1,7)]
+    with st.connect() as c:
+        for i,ident in enumerate(ids):
+            c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(ident,"TAP.csv",1,"TAP","normal","checked",2000,""))
+            target=i%2;score=.999 if target else .001
+            c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (ident,ident,1500,"contact" if target else "release","jolt","",1,-1,1,b"f",1490,1520,score))
+            c.execute("INSERT INTO pattern VALUES(?,?,?,?,?,?,?)",(ident,1,0,0,score,score,target))
+    st.set("round",1);st.set("teacher_fit_revision",0);st.set("acceptance_revision",0)
+    assert V.REQUIRED==299 and V.lower(299,299)>=.99 and V.lower(298,298)<.99
+    with TestClient(create_app(st,"",False,no_auth=True)) as client:
+        assert client.post("/api/frozen/start",json={"session_id":sid}).status_code==409
+        run=client.post("/api/frozen/start",json={"session_id":sid,"allow_short":True}).json()
+        assert run["planned"]==6 and run["status"]=="active"
+        assert client.get("/api/next").status_code==409
+        assert client.post("/api/teacher",json={}).status_code==409
+        for i in range(6):
+            ident=V.next_sample(st,sid)
+            with st.connect() as c:
+                expected=c.execute("SELECT expected FROM frozen_sample WHERE run_id=? AND event_id=?",(run["id"],ident)).fetchone()[0]
+            out=client.post("/api/frozen/answer",json=dict(session_id=sid,event_id=ident,decision=expected,request=f"v{i}")).json()
+        assert out["status"]=="complete" and not out["result"]["passed"]
+        assert all(x["correct"]==3 and not x["passed"] for x in out["result"]["classes"].values())
+    with st.connect() as c:assert c.execute("SELECT COUNT(*) FROM review").fetchone()[0]==0
+    assert st.get("fit_revision")==0

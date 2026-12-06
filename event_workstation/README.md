@@ -277,3 +277,21 @@ checkpoint metrics and independently verify the device before deployment.
 The gold contact core can survive an unresolved neighboring hypothesis only
 when the contact itself was explicitly human-confirmed; conflicting known
 negatives and overlapping positive regions stay masked. No artificial widening.
+
+### Frozen verification checkpoint
+Training & results offers a dedicated fixed audit. Freeze an up-to-date
+teacher and acceptance revision, preselect withheld eligible proposals
+from distinct never-reviewed, never-assisted recordings, and mix classes
+in a randomized order. Default 299 checks per class: a nominal one-sided
+95% exact binomial lower bound of 99% requires all 299 correct. UNSURE is
+not counted as success. Insufficient samples may be reviewed as a diagnostic
+but cannot certify that class. No repeated early acceptance. Verification
+answers are stored separately and never fitted. Ordinary edits/jobs are
+paused for the snapshot; abort retains its sample history. A passing class
+can enable the existing temporally guarded automatic acceptance for that
+exact round and review revision; subsequent model/review changes invalidate
+the certificate. Older empirical gate approvals remain provisional silver,
+not certified gold. The bound describes file-weighted trace judgments under
+nominal sampling assumptions, not absolute physical truth. Independently
+reviewed full sequences and synchronized contact/video still matter for
+missed-event recall and deployment assurance.

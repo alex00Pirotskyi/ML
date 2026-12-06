@@ -112,6 +112,7 @@ def _candidates(c,rnd,exclude=()):
     covered=defaultdict(set);by=defaultdict(list)
     blocked=set(exclude)
     blocked.update(r[0] for r in c.execute("SELECT sha FROM gold_file WHERE finished IS NULL OR round=?",(rnd,)))
+    blocked.update(r[0] for r in c.execute("SELECT DISTINCT sha FROM frozen_sample"))
     # Reserved by deterministic file hash only until already exposed/reviewed.
     prior={r[0] for r in c.execute("SELECT DISTINCT e.sha FROM review h JOIN event e ON e.id=h.event_id")}
     prior.update(r[0] for r in c.execute("SELECT sha FROM gold_exposure"))
@@ -178,7 +179,8 @@ def current(st,sid,preferred=None):
         if b["done"]>=b["target"]:return dict(plan=None,block=b,reason="block_complete")
         rnd=_round(c)
         if rnd<=0:return dict(plan=None,block=b,reason="teacher_not_ready")
-        ranked=_candidates(c,rnd)
+        prior_block=[r[0] for r in c.execute("SELECT sha FROM gold_file WHERE session_id=? AND block=?",(sid,b["number"]))]
+        ranked=_candidates(c,rnd,prior_block)
         if not ranked:return dict(plan=None,block=b,reason="no_high_value_tasks")
         # Prefer the cached next recording only when it is still close to
         # the best current acquisition value, rather than hiding new errors.
@@ -201,7 +203,8 @@ def prefetch(st,sid):
     with st.connect() as c:
         b=_block(c,sid)
         if b is None or b["done"]+1>=b["target"]:return None
-        ranked=_candidates(c,_round(c))
+        prior_block=[r[0] for r in c.execute("SELECT sha FROM gold_file WHERE session_id=? AND block=?",(sid,b["number"]))]
+        ranked=_candidates(c,_round(c),prior_block)
         if not ranked:return None
         return ranked[0][1]
 

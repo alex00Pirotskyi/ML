@@ -20,7 +20,7 @@ import uvicorn
 from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY,learning_baseline,learning_history
 from .jobs import Jobs
 from .active import POLICY as ACTIVE_POLICY
-from . import sessions,gold
+from . import sessions,gold,verification
 
 WEB=Path(__file__).resolve().parent/"index.html"
 
@@ -37,7 +37,7 @@ class Session(BaseModel):
     event_id:str|None=Field(default=None,pattern="^[0-9a-f]{64}$")
     inspection:bool=False
     queue_reason:Literal["discovery","challenge","audit","inspection","other","representative","rare","verification"]="other"
-    mode:Literal["smart","unknown","hard","audit"]="smart"
+    mode:Literal["smart","unknown","hard","audit","frozen_audit"]="smart"
     zoom:Literal[250,500,1000,3000]=500
     interval:Literal[0,10,25,50,100]=10
     show_labels:bool=False
@@ -67,6 +67,19 @@ class GoldAdd(BaseModel):
 class GoldFinish(BaseModel):
     defer:bool=False
 
+class FrozenStart(BaseModel):
+    session_id:str=Field(pattern="^[0-9a-f]{32}$")
+    allow_short:bool=False
+
+class FrozenAnswer(BaseModel):
+    session_id:str=Field(pattern="^[0-9a-f]{32}$")
+    event_id:str=Field(pattern="^[0-9a-f]{64}$")
+    decision:Literal[-1,0,1]
+    request:str=Field(min_length=1,max_length=100)
+
+class FrozenAbort(BaseModel):
+    session_id:str=Field(pattern="^[0-9a-f]{32}$")
+
 class Train(BaseModel):
     confirm:bool=False
     finger:float=Field(default=1.,gt=0,le=60)
@@ -79,7 +92,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     mutex=threading.RLock()
 
     def ensure_policy():
-        if not autostart or jobs.busy() or st.get("final_used"):return
+        if not autostart or jobs.busy() or st.get("final_used") or verification.is_active(st):return
         if st.get("truth_policy")!=TRUTH_POLICY or st.get("active_policy")!=ACTIVE_POLICY:
             # Don't endlessly retry a failing upgrade on browser polling.
             if jobs.status().get("status")=="failed":return
@@ -108,6 +121,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
                 and jobs.status().get("action") in ("teacher","verify"))
 
     def writable(allow_teacher=False):
+        if verification.is_active(st):raise HTTPException(409,"Finish or abort the frozen verification first")
         if jobs.busy() and not (allow_teacher and concurrent_review()):
             raise HTTPException(409,"A scan, student training or final evaluation is running; reviews are temporarily locked")
         if autostart and st.get("truth_policy")!=TRUTH_POLICY and not st.get("final_used"):
@@ -151,7 +165,8 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             if not rows:raise HTTPException(404,"Session not found")
             own=rows[0]
         return dict(job=jobs.status(),stats=stats(st),latest=st.get("latest_student"),
-                    frozen=bool(st.get("final_used")),session=own,concurrent_review=bool(concurrent_review()))
+                    frozen=bool(st.get("final_used")),session=own,concurrent_review=bool(concurrent_review()),
+                    verification=verification.summary(st))
 
     def valid_checkpoint(saved):
         if not saved:return saved
@@ -219,6 +234,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             return {"session":data}
 
     def gold_call(fn,*args):
+        if verification.is_active(st):raise HTTPException(409,"Frozen verification is active")
         try:return fn(st,*args)
         except ValueError as e:raise HTTPException(409,str(e)) from e
 
@@ -264,13 +280,55 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             if st.get("final_used"):raise HTTPException(409,"Final evaluation frozen")
             return {"block":gold_call(gold.finish,sid,ident,body.defer)}
 
+    @app.get("/api/frozen/preview",dependencies=protected)
+    def frozen_preview():
+        return verification.preview(st)
+
+    @app.post("/api/frozen/start",dependencies=protected)
+    def frozen_start(body:FrozenStart):
+        with mutex:
+            if jobs.busy() or st.get("final_used"):raise HTTPException(409,"Finish the active job first")
+            try:return verification.start(st,body.session_id,body.allow_short)
+            except ValueError as e:raise HTTPException(409,str(e)) from e
+
+    @app.get("/api/frozen/next",dependencies=protected)
+    def frozen_next(session_id:str=Query(pattern="^[0-9a-f]{32}$")):
+        ident=verification.next_sample(st,session_id)
+        if ident is None:return {"event":None}
+        row=inspect_event(st,ident)
+        if row is None:raise HTTPException(409,"Verification recording is unavailable")
+        v=clip(st,row)
+        # No predicted class, neighboring labels, role or seed evidence
+        # leaves this endpoint. Pointer/rhythm are raw reference evidence.
+        v.update(teacher=None,committee=None,pattern=None,seed=-1,auto=-1,role="blind",
+                 source="blind",rhythm="",kind="blind",anchor=False,bounds=None,
+                 annotations=[],recording_counts={},audit=True,frozen_audit=True,queue_reason="verification")
+        v["annotation"]=dict(id=ident,label=-1,source="unresolved",reviewed=False,teacher=None,
+                             role="blind",proposal="blind",t=0.,bounds=None)
+        return {"event":v}
+
+    @app.post("/api/frozen/answer",dependencies=protected)
+    def frozen_answer(body:FrozenAnswer):
+        with mutex:
+            if jobs.busy() or st.get("final_used"):raise HTTPException(409,"Server job active")
+            try:return verification.answer(st,body.session_id,body.event_id,body.decision,body.request)
+            except ValueError as e:raise HTTPException(409,str(e)) from e
+
+    @app.post("/api/frozen/abort",dependencies=protected)
+    def frozen_abort(body:FrozenAbort):
+        with mutex:
+            try:return verification.abort(st,body.session_id)
+            except ValueError as e:raise HTTPException(409,str(e)) from e
+
     @app.get("/api/next",dependencies=protected)
     def get_next(mode:str=Query(default="smart",pattern="^(smart|unknown|hard|audit)$")):
+        if verification.is_active(st):raise HTTPException(409,"Frozen verification is active")
         r,reason=next_event(st,mode,with_reason=True)
         return {"event":dict(clip(st,r),queue_reason=reason) if r is not None else None}
 
     @app.get("/api/event/{ident}",dependencies=protected)
     def get_event(ident:str):
+        if verification.is_active(st):raise HTTPException(409,"Frozen verification is active")
         if len(ident)!=64:raise HTTPException(404,"Event not found")
         r=inspect_event(st,ident)
         if r is None:raise HTTPException(404,"Event not found in the development review set")
