@@ -643,3 +643,43 @@ def test_student_artifact_browser_and_path_safety(tmp_path):
         assert c.get(url+"_work/hidden.npy",headers=auth).status_code==404
         assert c.get(url+"rank_01/%2e%2e/%2e%2e/secret.txt",headers=auth).status_code==404
         assert c.get("/api/student-runs?run_id=missing",headers=auth).status_code==404
+
+
+def test_target_diagnostic_is_behavior_preserving():
+    from event_workstation.student import make_targets
+    t=np.arange(0,2200,1000/225)
+    ex=np.zeros((len(t),3));ex[(t>=1490)&(t<=1530),0]=2.
+    s={"ptr":np.ones(len(t))}
+    p={"ex":ex,"exE":np.zeros((len(t),3,5))}
+    event=dict(id="a",role="contact",kind="TAP",at=1500.,human_at=None,human=1,
+               seed=-1,auto=-1,anchor=1)
+    unresolved=dict(event,id="b",role="other",at=1510.,human=None)
+    weak=dict(event,id="c",at=1800.,anchor=0)
+    ev=[event,unresolved,weak]
+    base=make_targets(t,ev,"TAP",s,p)
+    trace=[];with_trace=make_targets(t,ev,"TAP",s,p,diagnostics=trace)
+    assert np.array_equal(base[0],with_trace[0]) and np.array_equal(base[1],with_trace[1])
+    assert base[2:]==with_trace[2:]
+    assert len(trace)==2 and any(x["reason"]=="no_measured_anchor" for x in trace)
+    assert any(x["provenance"]=="human" and x["core_rows"]>0 for x in trace)
+
+def test_diagnosis_is_read_only_and_excludes_validation_and_final(tmp_path,monkeypatch):
+    from event_workstation import diagnose as D
+    st=State(tmp_path)
+    with st.connect() as c:
+        for i,fold in enumerate((1,4,0)):
+            ident=str(i)*64
+            c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(ident,str(i)+".csv",fold,"TAP","soft","checked",2000,""))
+    st.set("review_revision",7)
+    before=st.db.read_bytes()
+    calls=[]
+    monkeypatch.setattr(D,"data_path",lambda path:tmp_path/path)
+    monkeypatch.setattr(D,"read_df",lambda path,sha:(calls.append(sha) or object(),sha))
+    t=np.arange(0,2000,5.)
+    monkeypatch.setattr(D.TS,"signals",lambda df:{"t":t,"ptr":np.zeros(len(t))})
+    monkeypatch.setattr(D.TS,"prepare",lambda s:{"ex":np.zeros((len(t),3)),"exE":np.zeros((len(t),3,5))})
+    monkeypatch.setattr(D.S,"recording_refs",lambda *a:([1500.],[]))
+    result=D.diagnose(tmp_path)
+    assert calls==["0"*64] and result["review_revision"]==7
+    assert result["by_gesture"]["soft"]["repaired_reference_events"]==1
+    assert st.db.read_bytes()==before

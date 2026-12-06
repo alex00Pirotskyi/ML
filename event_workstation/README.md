@@ -356,3 +356,13 @@ server path, copy a C header, open a JSON report, download individual artifacts
 or download models.zip. File access is read-only and limited to known run IDs
 and allowed artifact names; temporary training matrices and symbolic links
 are excluded. The existing authentication/no-auth server mode applies.
+
+### Investigating poor device recall
+Run `python -m event_workstation.diagnose > tap_diagnosis.json` from the
+repository root to measure current target attrition by gesture, event role
+and provenance, and summarize saved ranked/trial metrics. It reuses the
+actual tight target builder, reports geometric exclusions, overlap masks,
+partial/zero cores and observed four-sample coverage after warmup. It uses
+a read-only SQLite snapshot and checked development TAP/SWIPE recordings
+only. The current label revision is reported alongside any existing run
+revision. No training, label changes or final-fold access occur.

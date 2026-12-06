@@ -50,7 +50,7 @@ def features(df,aug=None):
     if aug is not None:B=AUG.apply(B,RAW,aug)
     return MAKER(B)
 
-def make_targets(t,events,kind,s,p,wide=False):
+def make_targets(t,events,kind,s,p,wide=False,diagnostics=None):
     """Frozen event identity -> causal row targets, -1 = not supervised.
 
     Core has target 1, tapered neighboring rows are experimental soft
@@ -62,6 +62,12 @@ def make_targets(t,events,kind,s,p,wide=False):
     if kind in NEG:return y,weight,0,0
     positive=[]
     omitted=0
+    def trace(r,at,reason,usable=False,rows=0,rows_after_warmup=0,four_observed=False):
+        if diagnostics is not None:
+            diagnostics.append(dict(id=r["id"],role=r["role"],
+                provenance="human" if r["human"]==1 else "seed" if r["seed"]==1 else "automatic",
+                at=at,reason=reason,usable=bool(usable),core_rows=int(rows),
+                core_after_warmup=int(rows_after_warmup),four_observed=bool(four_observed)))
     for r in events:
         v=decision(r)
         at=float(r["human_at"] if r["human_at"] is not None else r["at"])
@@ -75,10 +81,12 @@ def make_targets(t,events,kind,s,p,wide=False):
             weight[ix]=.6 if automatic else 1.5 if r["human"]==0 else 1
         if v!=1:continue
         if not r["anchor"] and r["human_at"] is None:
+            trace(r,at,"no_measured_anchor")
             omitted+=1;continue
         k=int(np.argmin(abs(t-at)));axis=int(np.argmax(p["ex"][k]))
         a,b=tight_bounds(t,p,k,axis)
         if a is None or b-a<3*RUN_MS:
+            trace(r,at,"below_acc_gate" if a is None else "short_measured_core")
             omitted+=1;continue
         positive.append((r,at,a,b))
     # Reliable background from quiet, unpressed segments only and outside
@@ -135,6 +143,20 @@ def make_targets(t,events,kind,s,p,wide=False):
         groups=np.split(ii,np.flatnonzero(np.diff(ii)>1)+1)
         return any(len(z)>1 and t[z[-1]]-t[z[0]]>=3*RUN_MS for z in groups)
     usable=sum(usable_core(a,b) for _,_,a,b in positive)
+    if diagnostics is not None:
+        for r,at,a,b in positive:
+            core=(t>=a)&(t<=b)
+            surviving=core&(y==1)
+            after=surviving&(t>=1100)
+            valid=usable_core(a,b)
+            if valid:reason="usable_by_current_rule"
+            elif np.any(core&conflict):reason="overlapping_or_negative_conflict"
+            elif np.any(core&unknown&~gold_core):reason="unresolved_neighbor_mask"
+            else:reason="fragmented_core"
+            # Same observed four-sample proxy as model validation; never
+            # infer invisible firmware runs from the BLE trace.
+            four=robust_peak(t,np.where(after,y,-1),at)
+            trace(r,at,reason,valid,np.count_nonzero(surviving),np.count_nonzero(after),four)
     return y,weight,usable,omitted+len(positive)-usable
 
 def one_to_one(ref,clicks,lo=-100,hi=250):
