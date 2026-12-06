@@ -122,6 +122,15 @@ CREATE TABLE IF NOT EXISTS zone_review(
  positive TEXT NOT NULL,request TEXT NOT NULL UNIQUE,created REAL NOT NULL,undone REAL);
 CREATE INDEX IF NOT EXISTS zone_review_sha ON zone_review(sha,undone);
 CREATE UNIQUE INDEX IF NOT EXISTS zone_review_active_task ON zone_review(plan_id,task) WHERE undone IS NULL;
+CREATE TABLE IF NOT EXISTS selflearn_cursor(
+ session_id TEXT PRIMARY KEY REFERENCES named_session(id),run TEXT,sha TEXT,row_index INTEGER NOT NULL DEFAULT 0,
+ updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS selflearn_review(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,session_id TEXT NOT NULL REFERENCES named_session(id),
+ run TEXT NOT NULL,sha TEXT NOT NULL,lo INTEGER NOT NULL,hi INTEGER NOT NULL,
+ decision INTEGER NOT NULL CHECK(decision IN(-1,0,1)),positive TEXT NOT NULL,
+ request TEXT NOT NULL UNIQUE,created REAL NOT NULL,undone REAL);
+CREATE INDEX IF NOT EXISTS selflearn_review_sha ON selflearn_review(sha,undone,seq);
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 

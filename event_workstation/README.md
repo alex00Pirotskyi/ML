@@ -531,3 +531,19 @@ matrices. No validation/final recordings are available in the plot picker.
 Previous code and saved reviews are retained for recovery only; the old UI
 is not routed by the default server. The 14 KiB trainer remains available
 in the repository but is deliberately absent from this single-purpose UI.
+
+### Human corrections on the minimal page
+Start / Resume opens a named session (existing names are available), launches
+one self-learning worker only if no completed run exists, and resumes a saved
+recording and row. The session cursor and corrections are persistent SQLite
+records. Existing legacy event and zone reviews are preserved separately.
+The plot automatically selects unresolved automatic regions; 1 confirms the
+suggested 1–9 sample contact, 2 rejects the selected interval, 3 excludes it.
+Click/drag the detail plot to choose another region, Enter skips, Z undoes the
+last session correction. There is no mandatory full-file sweep. Corrections
+immediately overlay the displayed and final-training labels, and are included
+in the next explicitly requested Update model run, without held-out-fold
+leakage. The original V10 validation baseline remains unchanged. The server
+shows a worker acknowledgement, log, and startup errors. The model update
+uses a snapshot of human corrections at its start; edits made later remain
+saved and can be included in a subsequent update.

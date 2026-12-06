@@ -13,14 +13,37 @@ import threading
 import numpy as np
 from fastapi import FastAPI,Depends,Header,HTTPException,Query
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel,Field
+from typing import Literal
 from fastapi.middleware.gzip import GZipMiddleware
 
-from . import engine as E, selflearn as M, verification
+from . import engine as E, selflearn as M, verification, selflearn_review as H
 from .jobs import Jobs
 
 WEB=Path(__file__).with_name("simple.html")
 RUN_ID=re.compile(r"\d{8}-\d{6}-\d+")
 SHA=re.compile(r"[a-f0-9]{64}")
+
+class Start(BaseModel):
+    session_id:str|None=Field(default=None,pattern="^[0-9a-f]{32}$")
+    name:str|None=Field(default=None,max_length=80)
+    retrain:bool=False
+
+class Cursor(BaseModel):
+    session_id:str=Field(pattern="^[0-9a-f]{32}$")
+    run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
+    sha:str=Field(pattern="^[a-f0-9]{64}$")
+    row_index:int=Field(ge=0)
+
+class Review(Cursor):
+    lo:int=Field(ge=0)
+    hi:int=Field(ge=0)
+    decision:Literal[-1,0,1]
+    positive:list[tuple[int,int]]=Field(default_factory=list,max_length=1)
+    request:str=Field(min_length=1,max_length=100)
+
+class Undo(BaseModel):
+    session_id:str=Field(pattern="^[0-9a-f]{32}$")
 
 def _folder(st,run):
     if not RUN_ID.fullmatch(run):raise ValueError("Invalid run ID")
@@ -56,9 +79,16 @@ def plot_record(st,run,sha):
     acc=np.log1p(np.maximum(s["acc"][:,:,1:6].sum(2),0)).T
     emg=np.log1p(np.abs(s["emg"]).sum(2)).T
     initial=data.get("ml_prob_initial",data["ml_prob_prev"])
+    _,reviews=H.snapshot(st)
+    state,human=H.apply(data["state"],reviews.get(sha,[]))
+    # Only unresolved automatic regions are mandatory candidates. Explicit
+    # human UNSURE is already reviewed and is not queued again.
+    pending=(state<0)&~human if row["kind"] in E.POS else np.zeros(n,bool)
+    tasks=[dict(lo=int(a),hi=int(b)) for a,b in M.runs(pending)]
     def series(a):return np.round(np.nan_to_num(a,nan=0.,posinf=0.,neginf=0.),5).tolist()
     return dict(record=row,t=t.tolist(),acc=series(acc),emg=series(emg),
-        pointer=s["ptr"].tolist(),original=data["original"].tolist(),state=data["state"].tolist(),
+        pointer=s["ptr"].tolist(),original=data["original"].tolist(),state=state.tolist(),
+        automatic_state=data["state"].tolist(),human=human.astype(int).tolist(),tasks=tasks,
         uncertain=data["disagreed"].astype(int).tolist(),certainty=series(data["certainty"]),
         initial=series(initial),prob=series(data["ml_prob"]),initial_available="ml_prob_initial" in data)
 
@@ -102,15 +132,50 @@ def create_app(st,token,*,no_auth=False):
             try:available=len(manifest(st,run))
             except ValueError:run=None
         return dict(job=job,progress=result["progress"],latest=result["latest"],plot_run=run,
-                    available=available,frozen=bool(st.get("final_used")))
+                    available=available,frozen=bool(st.get("final_used")),sessions=H.list_sessions(st),
+                    human_revision=st.get("selflearn_review_revision",0))
 
     @app.post("/api/start",dependencies=protected)
-    def start():
+    def start(body:Start):
         with mutex:
             if st.get("final_used"):raise HTTPException(409,"Final fold is frozen")
             if verification.is_active(st):raise HTTPException(409,"An old frozen audit is active; finish or abort it before training")
-            try:return jobs.start("selflearn",{"rounds":M.ROUNDS})
-            except RuntimeError as e:raise HTTPException(409,str(e)) from e
+            try:
+                session=H.open_session(st,body.session_id,body.name)
+                current=M.status(st)
+                launched=False
+                if not jobs.busy() and (body.retrain or not current.get("latest")):
+                    jobs.start("selflearn",{"rounds":M.ROUNDS});launched=True
+                return dict(session=session,started=launched,job=jobs.status())
+            except (RuntimeError,ValueError,OSError) as e:raise HTTPException(409,str(e)) from e
+
+    def checked_record(body):
+        row=next((r for r in manifest(st,body.run) if r["sha"]==body.sha),None)
+        if not row or not 0<=body.row_index<row["rows"]:raise ValueError("Unknown recording or row")
+        return row
+
+    @app.post("/api/checkpoint",dependencies=protected)
+    def checkpoint(body:Cursor):
+        try:
+            checked_record(body);H.checkpoint(st,body.session_id,body.run,body.sha,body.row_index)
+            return {"saved":True}
+        except ValueError as e:raise HTTPException(409,str(e)) from e
+
+    @app.post("/api/review",dependencies=protected)
+    def review(body:Review):
+        with mutex:
+            if st.get("final_used") or verification.is_active(st):raise HTTPException(409,"Review is frozen")
+            try:
+                row=checked_record(body)
+                H.save(st,body.session_id,body.run,row,row["rows"],body.lo,body.hi,body.decision,body.positive,body.request)
+                return {"saved":True,"revision":st.get("selflearn_review_revision",0)}
+            except ValueError as e:raise HTTPException(409,str(e)) from e
+
+    @app.post("/api/undo",dependencies=protected)
+    def undo(body:Undo):
+        with mutex:
+            if st.get("final_used") or verification.is_active(st):raise HTTPException(409,"Review is frozen")
+            return {"cursor":H.undo(st,body.session_id)}
 
     @app.get("/api/recordings",dependencies=protected)
     def recordings(run:str=Query(pattern=r"^\d{8}-\d{6}-\d+$")):

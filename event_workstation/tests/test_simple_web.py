@@ -13,7 +13,9 @@ def test_default_ui_has_one_training_action_and_no_legacy_routes(tmp_path,monkey
         assert 'id="start"' in html and 'id="detail"' in html
         assert "Review activation zones" not in html and "Legacy point review" not in html
         assert c.get("/api/status").status_code==200 and not jobs
-        assert c.post("/api/start").status_code==200
+        first=c.post("/api/start",json={"name":"Alex"})
+        assert first.status_code==200,first.text
+        assert first.json()["session"]["name"]=="Alex"
         assert jobs==[("selflearn",{"rounds":3})]
         assert c.get("/api/sessions").status_code==404
         assert c.post("/api/train",json={}).status_code==404
@@ -44,3 +46,38 @@ def test_plot_partial_manifest_and_hidden_validation(tmp_path,monkeypatch):
         assert q["state"]==[0,1,1,-1] and q["initial_available"]
         assert q["t"]==[0.,4.,9.,13.] and len(q["acc"])==3 and len(q["emg"])==3
         assert c.get("/api/plot/"+other,params={"run":run}).status_code==409
+
+
+def test_session_correction_resume_and_undo(tmp_path,monkeypatch):
+    from event_workstation import selflearn_review as H
+    st=E.State(tmp_path)
+    run="20261206-160000-9";folder=st.path/"selflearn"/run
+    (folder/"labels").mkdir(parents=True)
+    sha="a"*64;row=dict(sha=sha,path="DATA_TAP/TAP/a.csv",fold=1,kind="TAP",rows=20,original_tap=0,tap=0,recovered_tap_rows=0,removed_tap_rows=0,uncertain=5)
+    E.atomic_json(folder/"manifest.json",[row])
+    E.atomic_json(st.path/"selflearn"/"latest.json",{"run":run})
+    ts=np.arange(20)*4+100;t=(ts-ts[0]).astype(float)
+    state=np.zeros(20,np.int8);state[5:10]=-1
+    np.savez(folder/"labels"/(sha+".npz"),t=t,timestamp=ts,original=np.zeros(20,np.int8),state=state,certainty=np.zeros(20),ml_prob=np.ones(20)*.7,ml_prob_prev=np.ones(20)*.6,disagreed=state<0)
+    monkeypatch.setattr(W.E,"data_path",lambda rel:tmp_path/"a.csv")
+    monkeypatch.setattr(W.E,"read_df",lambda path,sha:(pd.DataFrame({"Timestamp":ts}),sha))
+    monkeypatch.setattr(W.Jobs,"start",lambda *a:(_ for _ in ()).throw(AssertionError("must resume without restarting")))
+    with TestClient(W.create_app(st,"",no_auth=True)) as c:
+        a=c.post("/api/start",json={"name":"Review"})
+        assert a.status_code==200,a.text
+        sid=a.json()["session"]["id"]
+        assert not a.json()["started"]
+        p=c.get("/api/plot/"+sha,params={"run":run}).json()
+        assert p["tasks"]==[{"lo":5,"hi":9}]
+        body=dict(session_id=sid,run=run,sha=sha,row_index=5,lo=5,hi=9,decision=1,positive=[[5,9]],request="once")
+        assert c.post("/api/review",json=body).status_code==200
+        assert c.post("/api/review",json=body).status_code==200
+        assert st.get("selflearn_review_revision")==1
+        p=c.get("/api/plot/"+sha,params={"run":run}).json()
+        assert p["state"][5:10]==[1]*5 and not p["tasks"]
+        resumed=c.post("/api/start",json={"session_id":sid}).json()
+        assert resumed["session"]["cursor"]["row_index"]==10 and resumed["session"]["reviewed"]==1
+        rev,history=H.snapshot(st)
+        y,mask=H.apply(state,history[sha]);assert np.all(y[5:10]==1) and mask.sum()==5
+        assert c.post("/api/undo",json={"session_id":sid}).json()["cursor"]["row_index"]==5
+        assert c.get("/api/plot/"+sha,params={"run":run}).json()["tasks"]==[{"lo":5,"hi":9}]

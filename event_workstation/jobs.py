@@ -46,9 +46,13 @@ class Jobs:
         args=[sys.executable,"-u","-m","event_workstation.jobs","--state",str(self.st.path),action,
               "--settings",json.dumps(settings or {})]
         atomic_json(self.report,{"status":"running","action":action,"started":time.time()})
-        with self.log.open("wb") as f:
-            self.process=subprocess.Popen(args,cwd=ROOT,stdout=f,stderr=subprocess.STDOUT,
-                                        start_new_session=True)
+        try:
+            with self.log.open("wb") as f:
+                self.process=subprocess.Popen(args,cwd=ROOT,stdout=f,stderr=subprocess.STDOUT,
+                                            start_new_session=True)
+        except OSError as exc:
+            atomic_json(self.report,{"status":"failed","action":action,"error":str(exc),"finished":time.time()})
+            raise
         return {"started":action}
 
 def worker(st,action,settings):

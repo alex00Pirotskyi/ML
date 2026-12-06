@@ -6,13 +6,14 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}main{max-width:1450px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:7px 0;color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1}.small{font-size:12px;color:var(--muted)}button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}#start{background:#237c65;border-color:#459b81;min-width:150px;font-weight:700;padding:13px 20px}progress{width:100%;height:12px;accent-color:var(--green)}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0}.metric{padding:12px;background:#252b31;border-radius:8px;min-width:0}.metric strong{display:block;font-size:21px;margin:3px 0}.metric span{font-size:12px;color:var(--muted)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:7px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}.matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.matrix table td:nth-child(2),.matrix table td:nth-child(3){text-align:center}.good{color:var(--green)}.bad{color:var(--red)}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin:8px 0}.legend b{font-size:15px}.plot-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#171b20}canvas{width:100%;display:block;touch-action:none}#overview{height:90px;cursor:crosshair}#detail{height:420px;cursor:crosshair}#file{max-width:100%;width:100%;min-width:0}#filter{max-width:260px}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:190px;overflow:auto;font-size:11px}code{overflow-wrap:anywhere}#auth[hidden],section[hidden],div[hidden]{display:none}
 @media(max-width:650px){main{padding:10px}.card{padding:12px}#detail{height:390px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body><main>
-<header class="bar"><div class="grow"><h1>V10 self-learning</h1><p>Automatic label cleaning · 64 KiB binary model · 3 rounds</p></div><button id="start" disabled>Start</button></header>
+<header><h1>V10 self-learning</h1><p>Automatic label cleaning · human corrections · 64 KiB</p></header>
+<section class="card"><div class="bar"><select id="session" aria-label="Saved session"><option value="">New session</option></select><input id="sessionName" class="grow" placeholder="Session name" maxlength="80"><button id="start" disabled>Start / Resume</button><button id="update" hidden>Update model</button></div><p id="sessionStatus">Choose a saved session or enter a new name.</p></section>
 <div id="auth" class="card" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required><button type="submit">Connect</button></form></div>
 <div id="error" role="alert"></div>
 <section class="card">
  <div class="bar"><strong id="stage">Ready</strong><span class="grow"></span><span class="small" id="progressText"></span></div><progress id="progress" max="1" value="0"></progress>
  <p id="summary">Start runs the original V10 labeler, finds disagreements and refits without manual review.</p>
- <details><summary class="small">Server log</summary><pre id="log"></pre></details>
+ <details id="logDetails"><summary class="small">Server log</summary><pre id="log"></pre></details>
 </section>
 <section id="results" class="card" hidden>
  <h2>Results · baseline vs cleaned</h2><div class="metrics" id="metrics"></div>
@@ -27,7 +28,8 @@
  <div class="bar" style="margin:10px 0"><span id="fileStats" class="small grow">Results appear as the recordings are processed.</span><button id="zoomIn" disabled>Zoom in</button><button id="zoomOut" disabled>Zoom out</button><button id="reset" disabled>Full file</button></div>
  <div class="legend"><span><b style="color:#82b8f9">━</b> Final ML probability</span><span><b style="color:#89919b">┄</b> Initial ML probability</span><span><b style="color:#78d5ad">┄</b> Label certainty</span><span><b style="color:#e3c076">■</b> Disagreement</span><span><b style="color:#78d5ad">■</b> TAP</span><span><b style="color:#f28d92">■</b> Uncertain / excluded</span></div>
  <div class="plot-wrap"><canvas id="overview"></canvas><canvas id="detail"></canvas></div>
- <p id="hover" class="small">Drag over the overview to zoom into a region. Hover over the plot to inspect exact row values.</p>
+ <div class="bar" style="margin:12px 0"><strong id="reviewTarget" class="grow">Start or resume a session to review uncertain regions</strong><button id="tap" disabled style="background:#237c65">1 · TAP</button><button id="notTap" disabled style="background:#78383e">2 · NOT TAP</button><button id="unsure" disabled>3 · UNSURE</button><button id="skip" disabled>Next region ↵</button><button id="undo" disabled>Undo Z</button></div>
+ <p id="hover" class="small">Drag over the overview to zoom. Click or drag the detail plot to select a manual region. Green inside the highlighted region is the proposed TAP contact.</p>
  <p class="small">ACC: log power, X/Y/Z (bins 1–5). EMG: log PSD magnitude, three channels. Original and cleaned labels are aligned by source row index.</p>
 </section>
 </main><script>
@@ -35,6 +37,7 @@
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
 let token='',connected=OPEN_ACCESS,loading=false,starting=false,run=null,listKey='',all=[],visible=[],wave=null,lo=0,hi=0,drag=null,plotSeq=0,selected='',lastJob=null;
+let session=null,savedCursor=null,sessionKey='',target=null,contact=null,reviewBusy=false,detailDrag=null,humanRevision=0,modelRevision=0,sessionChoice='',sessionInit=false;
 try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
 connected=connected||!!token;$('auth').hidden=connected;
 const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
@@ -66,6 +69,20 @@ function matrix(title,c){
  div.append(h,table(['Actual / predicted','TAP','NOT TAP'],[['TAP',num(c.tp),num(c.fn)],['NOT TAP',num(c.fp),num(c.tn)]]));return div
 }
 let resultKey='';
+function updateSessions(rows){
+ const key=rows.map(r=>r.id+':'+r.name+':'+r.reviewed).join('|');
+ if(key!==sessionKey||!sessionInit){
+  const select=$('session'),previous=select.value;select.replaceChildren();
+  const blank=document.createElement('option');blank.value='';blank.textContent='New session';select.append(blank);
+  for(const r of rows){const o=document.createElement('option');o.value=r.id;o.textContent=r.name+' · '+r.reviewed+' saved';select.append(o)}
+  if(!sessionInit){try{sessionChoice=sessionStorage.getItem('v10-session')||''}catch(e){}sessionInit=true}
+  select.value=session?.id||previous||sessionChoice||'';if(select.selectedIndex<0)select.value='';
+  sessionKey=key;
+ }
+ const current=rows.find(r=>r.id===session?.id);if(current){session.reviewed=current.reviewed;$('sessionStatus').textContent=session.name+' · '+current.reviewed+' saved decisions'}
+ $('sessionName').hidden=!!$('session').value;
+}
+$('session').onchange=()=>{$('sessionName').hidden=!!$('session').value};
 function renderResults(q){
  if(!q){$('results').hidden=true;return}
  if(resultKey===q.run)return;resultKey=q.run;$('results').hidden=false;
@@ -90,26 +107,52 @@ async function poll(){
  try{
   const q=await api('status');lastJob=q.job;
   const busy=q.job.status==='running',p=q.progress;
-  $('start').disabled=busy||starting||q.frozen;$('start').textContent=busy?'Running…':'Start';
-  $('stage').textContent=q.frozen?'Final fold frozen':busy&&q.job.action!=='selflearn'?'Previous job running':stageText(p);
+  updateSessions(q.sessions||[]);humanRevision=q.human_revision||0;modelRevision=q.latest?.selflearn_review_revision||0;
+  $('start').disabled=starting||q.frozen;$('start').textContent=starting?'Connecting…':'Start / Resume';
+  $('update').hidden=!session||humanRevision<=modelRevision;$('update').disabled=busy||starting||q.frozen;
+  $('stage').textContent=q.frozen?'Final fold frozen':busy&&q.job.action!=='selflearn'?'Previous job running':q.job.status==='failed'||q.job.status==='interrupted'?'Failed / interrupted':busy&&!p?'Worker starting':stageText(p);
+  if(busy||q.job.error)$('logDetails').open=true;
   $('progressText').textContent=p?[p.fold?'Fold '+p.fold+'/3':'',p.round?'Round '+p.round+'/'+p.rounds:'',p.files?num(p.files)+' / '+num(p.total_files)+' files':''].filter(Boolean).join(' · '):'';
   const progress=$('progress');
   if(busy&&p?.files&&p.total_files){progress.max=p.total_files;progress.value=p.files}else if(busy){progress.removeAttribute('value')}else{progress.max=1;progress.value=p?.stage==='complete'?1:0}
-  $('summary').textContent=q.job.error||p?.error||(busy?'Training on the server. Completed recordings become available for inspection.':q.latest?'Completed run is saved. Start again only if you want a new run.':'Start runs V10 labeling and automatic disagreement cleaning.');
+  $('summary').textContent=q.job.error||p?.error||(busy?'Worker running: '+q.job.action+'. Saved recordings can be reviewed while the next results are being generated.':q.latest?'Model results saved. Resume your session to continue correcting.':'Enter a name and press Start to launch V10 self-learning.');
+  if(q.job.error)err(new Error(q.job.error));
   $('log').textContent=q.job.log||'';renderResults(q.latest);
-  if(q.plot_run&&q.available){const key=q.plot_run+':'+q.available;if(key!==listKey){
-   const data=await api('recordings?run='+encodeURIComponent(q.plot_run));
-   if(run!==q.plot_run){run=q.plot_run;selected='';wave=null;plotSeq++;draw()}
-   all=data.recordings;listKey=key;filterFiles()
-  }}
+  if(session&&q.plot_run&&q.available){
+   // Keep an active review on its immutable run until the user explicitly
+   // opens a newer result. During an initial run, grow the available list.
+   const wanted=run||q.plot_run;
+   const key=wanted+':'+(wanted===q.plot_run?q.available:'saved');
+   if(key!==listKey){
+    const data=await api('recordings?run='+encodeURIComponent(wanted));
+    if(run!==wanted){run=wanted;selected='';wave=null;target=null;plotSeq++;draw()}
+    all=data.recordings;listKey=key;filterFiles()
+   }
+  }
+  nav()
  }catch(e){err(e)}finally{loading=false}
 }
-$('start').onclick=async()=>{
- if(starting||lastJob?.status==='running')return;
- starting=true;$('start').disabled=true;err(null);
- try{await api('start',{});$('stage').textContent='Starting';await poll()}catch(e){err(e)}
- finally{starting=false;await poll()}
-};
+async function openSession(retrain=false){
+ if(starting||reviewBusy)return;
+ const sid=retrain?session?.id:$('session').value,name=$('sessionName').value.trim();
+ if(!sid&&!name){err(new Error('Enter a session name first'));$('sessionName').focus();return}
+ starting=true;$('start').disabled=true;$('start').textContent='Connecting…';err(null);
+ $('sessionStatus').textContent=retrain?'Requesting model update…':'Opening session…';
+ try{
+  const response=await api('start',{session_id:sid||null,name:name||null,retrain});
+  session=response.session;savedCursor=session.cursor;sessionChoice=session.id;
+  try{sessionStorage.setItem('v10-session',session.id)}catch(e){}
+  $('sessionStatus').textContent=session.name+' · '+session.reviewed+' saved decisions'+(response.started?' · worker started':' · resumed');
+  if(response.started){$('stage').textContent='Worker started';$('logDetails').open=true}
+  // Resume on the saved recording, even if a newer model has since finished.
+  run=savedCursor?.run||null;listKey='';selected='';wave=null;target=null;contact=null;plotSeq++;draw();
+  if(retrain){run=null;savedCursor=null}
+  await poll()
+ }catch(e){err(e);$('sessionStatus').textContent=e.message}
+ finally{starting=false;$('start').disabled=false;await poll()}
+}
+$('start').onclick=()=>openSession(false);
+$('update').onclick=()=>openSession(true);
 function filterFiles(){
  const text=$('filter').value.trim().toLowerCase();
  visible=all.filter(r=>r.path.toLowerCase().includes(text)||r.kind.toLowerCase().includes(text));
@@ -119,28 +162,78 @@ function filterFiles(){
  select.disabled=!visible.length;
  if(!visible.length){selected='';wave=null;draw();$('fileStats').textContent='No matching recording';nav();return}
  const found=visible.find(r=>r.sha===selected);
- if(found)select.value=selected;else loadPlot(visible[0].sha);
+ if(found)select.value=selected;
+ else if(savedCursor&&visible.some(r=>r.sha===savedCursor.sha)){const cursor=savedCursor;savedCursor=null;loadPlot(cursor.sha,cursor.row_index)}
+ else loadPlot(visible[0].sha);
  nav()
 }
 function nav(){
  const i=visible.findIndex(r=>r.sha===selected);
  $('prev').disabled=i<=0;$('next').disabled=i<0||i>=visible.length-1;
- for(const k of ['zoomIn','zoomOut','reset'])$(k).disabled=!wave
+ for(const k of ['zoomIn','zoomOut','reset'])$(k).disabled=!wave;
+ const editable=!!session&&!!wave&&['TAP','SWIPE'].includes(wave.record.kind)&&!!target&&!reviewBusy;
+ for(const k of ['tap','notTap','unsure'])$(k).disabled=!editable;
+ $('skip').disabled=!wave||!session||reviewBusy;$('undo').disabled=!session||reviewBusy;
 }
 $('filter').oninput=filterFiles;$('file').onchange=()=>loadPlot($('file').value);
 $('prev').onclick=()=>{const i=visible.findIndex(r=>r.sha===selected);if(i>0)loadPlot(visible[i-1].sha)};
 $('next').onclick=()=>{const i=visible.findIndex(r=>r.sha===selected);if(i>=0&&i<visible.length-1)loadPlot(visible[i+1].sha)};
-async function loadPlot(sha){
- const seq=++plotSeq,requested=run;selected=sha;$('file').value=sha;
+async function loadPlot(sha,resume=0){
+ const seq=++plotSeq,requested=run;selected=sha;$('file').value=sha;target=null;contact=null;
  $('fileStats').textContent='Loading recording…';wave=null;draw();nav();
  try{
   const v=await api('plot/'+sha+'?run='+encodeURIComponent(requested));
   if(seq!==plotSeq||run!==requested)return;
   wave=v;lo=0;hi=v.t.length-1;
   const r=v.record;$('fileStats').textContent=num(r.rows)+' samples · '+num(r.original_tap)+' → '+num(r.tap)+' TAP rows · '+num(r.uncertain)+' uncertain'+(v.initial_available?'':' · gray curve = preceding round (older run)');
-  draw();nav()
+  chooseRegion(resume,false);nav()
  }catch(e){if(seq===plotSeq){$('fileStats').textContent=e.message;err(e)}}
 }
+function cursor(row){
+ if(!session||!wave)return Promise.resolve();
+ return api('checkpoint',{session_id:session.id,run,sha:selected,row_index:Math.max(0,Math.min(wave.t.length-1,row))}).catch(err)
+}
+function setTarget(a,b,focus=true){
+ if(!wave)return;
+ a=Math.max(0,Math.min(wave.t.length-1,a));b=Math.max(a,Math.min(wave.t.length-1,b));
+ target={lo:a,hi:b};
+ let peak=a,best=-1;
+ for(let i=a;i<=b;i++){const v=Math.max(...wave.acc.map(x=>x[i]));if(v>best){peak=i;best=v}}
+ const start=Math.max(a,Math.min(b-8,peak-3));contact=[start,Math.min(b,start+8)];
+ $('reviewTarget').textContent='Selected '+(b-a+1)+' samples · TAP contact '+(contact[1]-contact[0]+1)+' samples';
+ if(focus){let left=a,right=b;while(left>0&&wave.t[a]-wave.t[left]<220)left--;while(right<wave.t.length-1&&wave.t[right]-wave.t[b]<220)right++;zoom(left,right)}
+ else draw();nav();cursor(a)
+}
+function chooseRegion(from=0,advance=false){
+ if(!wave)return;
+ const tasks=wave.tasks||[],task=tasks.find(z=>z.hi>=from);
+ if(task){setTarget(task.lo,task.hi);return}
+ target=null;contact=null;
+ $('reviewTarget').textContent=tasks.length?'No later uncertain region · choose another file or inspect manually':'No unresolved regions · inspect manually or next recording';
+ draw();nav();
+ if(advance){const i=visible.findIndex(r=>r.sha===selected);if(i>=0&&i+1<visible.length)loadPlot(visible[i+1].sha)}
+}
+async function saveReview(decision){
+ if(reviewBusy||!session||!wave||!target||!['TAP','SWIPE'].includes(wave.record.kind))return;
+ reviewBusy=true;nav();err(null);
+ const a=target.lo,b=target.hi,sha=selected,currentRun=run;
+ try{
+  const response=await api('review',{session_id:session.id,run,sha,row_index:a,lo:a,hi:b,decision,positive:decision===1?[contact]:[],request:(crypto.randomUUID?.()||Date.now()+'-'+Math.random())});
+  $('sessionStatus').textContent=session.name+' · correction saved';humanRevision=response.revision;
+  wave=await api('plot/'+sha+'?run='+encodeURIComponent(currentRun));
+  if(run===currentRun&&selected===sha)chooseRegion(b+1,true)
+ }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}
+}
+$('tap').onclick=()=>saveReview(1);$('notTap').onclick=()=>saveReview(0);$('unsure').onclick=()=>saveReview(-1);
+$('skip').onclick=()=>chooseRegion(target?target.hi+1:wave.t.length,true);
+$('undo').onclick=async()=>{if(!session||reviewBusy)return;reviewBusy=true;nav();try{
+ const r=await api('undo',{session_id:session.id});if(r.cursor){if(run!==r.cursor.run){run=r.cursor.run;listKey='';savedCursor=r.cursor;selected='';await poll()}else await loadPlot(r.cursor.sha,r.cursor.row_index)}
+ }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}};
+document.addEventListener('keydown',e=>{
+ if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(document.activeElement?.tagName))return;
+ const id=({'1':'tap','2':'notTap','3':'unsure','Enter':'skip','z':'undo'})[e.key];
+ if(id&&!$(id).disabled){e.preventDefault();$(id).click()}
+});
 function frame(canvas){
  const r=canvas.getBoundingClientRect(),dpr=devicePixelRatio||1;
  if(!r.width||!r.height)return null;
@@ -176,6 +269,10 @@ function draw(){
  label(oq,'0 s',oq.h-3);oq.c.fillStyle='#aab4bf';oq.c.fillText((wave.t[n-1]/1000).toFixed(2)+' s',oq.w-55,oq.h-3);
  const h=q.h,probBottom=h*.25,accBottom=h*.47,emgBottom=h*.69,ptrTop=h*.71,labelsTop=h*.80;
  stripe(q,wave.uncertain,0,h-14,v=>v?'#393323':null);
+ if(target&&target.hi>=lo&&target.lo<=hi){
+  q.c.fillStyle='#6a512d';const a=q.x(Math.max(lo,target.lo)),b=q.x(Math.min(hi,target.hi));q.c.fillRect(a,0,Math.max(2,b-a),h-14);
+  if(contact){q.c.fillStyle='#2d674e';const ca=q.x(Math.max(lo,contact[0])),cb=q.x(Math.min(hi,contact[1]));q.c.fillRect(ca,0,Math.max(2,cb-ca),h-14)}
+ }
  label(q,'Probability',13);guide(q,probBottom-(probBottom-8)*.5);guide(q,probBottom-(probBottom-8)*.85);
  label(q,'0.85',probBottom-(probBottom-8)*.85+4);label(q,'0.50',probBottom-(probBottom-8)*.5+4);
  line(q,wave.initial,8,probBottom,v=>v,'#89919b',true);line(q,wave.prob,8,probBottom,v=>v,'#82b8f9');
@@ -189,6 +286,7 @@ function draw(){
  const step=Math.max(10,(h-labelsTop-18)/2);
  label(q,'Original',labelsTop+9);stripe(q,wave.original,labelsTop,step-2,col);
  label(q,'Cleaned',labelsTop+step+9);stripe(q,wave.state,labelsTop+step,step-2,col);
+ if(wave.human)stripe(q,wave.human,labelsTop+step,3,v=>v?'#f2dfa1':null);
  label(q,(wave.t[lo]/1000).toFixed(3)+' s',h-3);q.c.fillStyle='#aab4bf';q.c.fillText((wave.t[hi]/1000).toFixed(3)+' s',q.w-62,h-3)
 }
 function rowAt(canvas,event,a,b){
@@ -210,6 +308,12 @@ $('overview').onpointerdown=e=>{if(!wave)return;drag=rowAt($('overview'),e,0,wav
 $('overview').onpointerup=e=>{if(drag==null||!wave)return;const b=rowAt($('overview'),e,0,wave.t.length-1),a=drag;drag=null;
  if(Math.abs(a-b)<3){const width=Math.max(30,(hi-lo)/2);zoom(a-width,a+width)}else zoom(Math.min(a,b),Math.max(a,b))};
 $('overview').onpointercancel=()=>drag=null;
+$('detail').onpointerdown=e=>{if(!wave||!session||reviewBusy)return;detailDrag=rowAt($('detail'),e,lo,hi);$('detail').setPointerCapture(e.pointerId)};
+$('detail').onpointerup=e=>{if(detailDrag==null||!wave)return;const a=detailDrag,b=rowAt($('detail'),e,lo,hi);detailDrag=null;
+ if(a===b){const existing=(wave.tasks||[]).find(v=>v.lo<=a&&v.hi>=a);if(existing)setTarget(existing.lo,existing.hi,false);else setTarget(Math.max(0,a-3),Math.min(wave.t.length-1,a+5),false)}
+ else setTarget(Math.min(a,b),Math.max(a,b),false)
+};
+$('detail').onpointercancel=()=>detailDrag=null;
 $('detail').onpointermove=e=>{if(!wave)return;const i=rowAt($('detail'),e,lo,hi);
  $('hover').textContent='Row '+i+' · '+wave.t[i].toFixed(1)+' ms · original '+wave.original[i]+' → cleaned '+wave.state[i]+' · initial p '+wave.initial[i].toFixed(3)+' · final p '+wave.prob[i].toFixed(3)+' · certainty '+wave.certainty[i].toFixed(3)};
 new ResizeObserver(draw).observe($('detail'));

@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 from joblib import dump
 
-from . import binary_f1 as BF, engine as E, reference64 as R, student as S
+from . import binary_f1 as BF, engine as E, reference64 as R, student as S, selflearn_review as H
 
 POLICY="v10-disagreement-selflearn-v1"
 ROUNDS=3
@@ -144,18 +144,24 @@ def prepare(st,row,names,cache):
         if not np.array_equal(t,z["t"]):raise RuntimeError("Feature cache timestamp mismatch")
     return dict(row=row,feature=path,y=y,t=t,ts=ts,info=info)
 
-def training_pool(items):
+def training_pool(items,use_human=True):
     xs=[];nominal=[];ys=[];ws=[];locked=[]
     for it in items:
         row=it["row"];y=it["y"]
+        human=np.zeros(len(y),bool)
+        if use_human and row["kind"] in E.POS:y,human=H.apply(y,it.get("human",[]))
         thin=BF.B.thin_tap_rows(y,row["kind"],BF.B.DEFAULT_TAP_ROW_SHARE)
+        if human.any():
+            thin=thin.copy();thin[human]=y[human]
         keep=thin>=0
         if not keep.any():continue
         with np.load(it["feature"],allow_pickle=False) as z:
             xs.append(z["aug"][keep]);nominal.append(z["x"][keep])
         ys.append(y[keep])
-        ws.append(BF.B.row_weights(y,it["t"],row["kind"],Path(row["path"]).name)[keep])
-        locked.append(np.full(int(keep.sum()),row["kind"] in E.NEG,bool))
+        weights=BF.B.row_weights(y,it["t"],row["kind"],Path(row["path"]).name)
+        weights[human]=np.maximum(weights[human],3.)
+        ws.append(weights[keep])
+        locked.append((human|(row["kind"] in E.NEG))[keep])
     if not xs:raise RuntimeError("Empty development fold")
     return dict(x=np.concatenate(xs),nominal=np.concatenate(nominal),y=np.concatenate(ys),
                 w=np.concatenate(ws),locked=np.concatenate(locked))
@@ -249,9 +255,12 @@ def run(st,rounds=ROUNDS):
         # Only development features are prepared before fitting. Validation
         # data cannot influence masks, selection, thresholds or any model fit.
         dev=defaultdict(list)
+        human_revision_new,human_reviews=H.snapshot(st)
         development=[r for r in rows if r["fold"] in E.DEV]
         for i,row in enumerate(development,1):
-            dev[row["fold"]].append(prepare(st,row,names,cache))
+            it=prepare(st,row,names,cache)
+            it["human"]=human_reviews.get(row["sha"],[]) if row["kind"] in E.POS else []
+            dev[row["fold"]].append(it)
             if i%25==0 or i==len(development):progress("v10_baseline",files=i,total_files=len(development))
         pools={fold:training_pool(dev[fold]) for fold in E.DEV}
         # Previously saved human labels are an evaluation-only diagnostic.
@@ -291,6 +300,8 @@ def run(st,rounds=ROUNDS):
             for i,it in enumerate(dev[fold],1):
                 row=it["row"];sha=row["sha"]
                 state,certainty=resolve(it["y"],previous[sha],predictions[sha],uncertain[sha],row["kind"] in E.NEG)
+                state,human=H.apply(state,it.get("human",[]))
+                certainty[human]=0. # model certainty is not human ground truth
                 manifests.append(save_labels(folder,it,state,certainty,previous[sha],predictions[sha],uncertain[sha],initial=initial[sha]))
                 if i%25==0 or i==len(dev[fold]):
                     E.atomic_json(folder/"manifest.partial.json",manifests)
@@ -299,13 +310,19 @@ def run(st,rounds=ROUNDS):
         # Train one baseline and one cleaned reference model using all
         # development folds. Validation 4 is opened only after both are fixed.
         progress("validation_models")
-        baseline,size0=fit(list(pools.values()),[np.ones(len(p["y"]),bool) for p in pools.values()])
+        if any(it.get("human") for items in dev.values() for it in items):
+            del pools
+            baseline_pools=[training_pool(dev[f],use_human=False) for f in E.DEV]
+            baseline,size0=fit(baseline_pools,[np.ones(len(p["y"]),bool) for p in baseline_pools])
+            del baseline_pools
+        else:
+            baseline,size0=fit(list(pools.values()),[np.ones(len(p["y"]),bool) for p in pools.values()])
+            del pools
         clean=defaultdict(list)
         for fold,items in dev.items():
             for it in items:
                 with np.load(folder/"labels"/(it["row"]["sha"]+".npz"),allow_pickle=False) as z:y=z["state"]
                 clean[fold].append(dict(it,y=y))
-        del pools
         final_pools=[training_pool(clean[f]) for f in E.DEV]
         final,size1=fit(final_pools,[np.ones(len(p["y"]),bool) for p in final_pools])
         del final_pools
@@ -328,7 +345,7 @@ def run(st,rounds=ROUNDS):
         totals=_sum([{k:m[k] for k in count_keys} for m in manifests if m["fold"] in E.DEV])
         report=dict(policy=POLICY,run=stamp,folder=str(folder),rounds=rounds,files=len(manifests),
             totals=totals,folds=summaries,validation=comparison,feature_count=len(names),
-            human_revision=human_revision,
+            human_revision=human_revision,selflearn_review_revision=human_revision_new,
             human_audit={str(step):{k:R.summarize(v) for k,v in kinds.items()} for step,kinds in audit.items()},
             v10_signature=BF.B.label_signature("v10"),budget_bytes=BUDGET,
             duration_s=time.time()-started,note="Development scores compare against imperfect V10 labels, not physical truth. Validation fold 4 is never relabeled or fitted. Certainty is stable model score support, not a calibrated probability of correctness.")
@@ -350,6 +367,7 @@ def copy_labels(st,records,label_dir):
     manifest={r["sha"]:r for r in json.loads((folder/"manifest.json").read_text())}
     if set(manifest)!={r["sha"] for _,r in records}:raise RuntimeError("Recording inventory changed; rerun self-learning")
     summaries=[]
+    _,human_reviews=H.snapshot(st)
     for rec,row in records:
         m=manifest[row["sha"]]
         if any(m[k]!=row[k] for k in ("path","fold","kind")):raise RuntimeError("Recording metadata changed")
@@ -360,6 +378,7 @@ def copy_labels(st,records,label_dir):
         if row["fold"]==S.VALID and (not m["validation_original"] or not np.array_equal(y,original)):
             raise RuntimeError("Validation labels must remain V10")
         if row["kind"] in E.NEG and np.any(y!=0):raise RuntimeError("Hard negative relabeled")
+        if row["fold"] in E.DEV and row["kind"] in E.POS:y,_=H.apply(y,human_reviews.get(row["sha"],[]))
         rel=BF.B._rel(rec);path=label_dir/rec.category/(Path(rel).name+".npy")
         path.parent.mkdir(parents=True,exist_ok=True);np.save(path,y,allow_pickle=False)
         summaries.append(dict(rel=rel,**m))
