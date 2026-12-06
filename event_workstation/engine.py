@@ -29,6 +29,12 @@ from . import active
 
 VERSION = "event-v1.1"
 TRUTH_POLICY = "fixed-negative-folders-v1"
+IMPACT_POLICY = "pointer-independent-impact-v1"
+# Sensitive proposal thresholds, NOT TAP acceptance criteria.
+IMPACT_MIN_EXCESS = .08
+IMPACT_MIN_PROMINENCE = .06
+IMPACT_SEPARATION_MS = 18.
+HUMAN_WEIGHT = 8.
 DEV = (1, 2, 3)
 VALID = 4
 FINAL = 0
@@ -37,6 +43,7 @@ NEG = {"FINGER", "WRIST", "ARM", "BAND", "NOTHING"}
 OFFSETS = np.arange(-240, 401, 40)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS impact_scan(sha TEXT PRIMARY KEY,policy TEXT NOT NULL,added INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS rec(
  sha TEXT PRIMARY KEY,path TEXT NOT NULL,fold INTEGER NOT NULL,kind TEXT NOT NULL,
  subtype TEXT NOT NULL,quality TEXT NOT NULL,duration REAL NOT NULL,detail TEXT NOT NULL);
@@ -333,6 +340,77 @@ def proposals(df,sha,folder,name):
                     e["seed"],audit,event_features(s,p,at).tobytes(),e["a"],e["b"]))
     return out,float(t[-1]),str(q.get("tier","unknown"))
 
+def impact_proposals(df,sha,kind,existing):
+    """High-recall discovery over the entire recording, independent of PointerState.
+
+    Each axis contributes local maxima relative to its quiet sensor baseline.
+    The low thresholds are proposal-only and must be audited on real data.
+    Existing IDs/answers are never replaced or merged.
+    """
+    s=TS.signals(df);p=TS.prepare(s);t=s["t"];ex=p["ex"]
+    if len(t)<3:return []
+    quiet=p["quiet"]
+    cand=[]
+    for axis in range(3):
+        v=ex[:,axis]
+        noise=1.4826*np.median(np.abs(v[quiet]-np.median(v[quiet])))
+        height=max(IMPACT_MIN_EXCESS,2.5*float(noise))
+        prominence=max(IMPACT_MIN_PROMINENCE,1.5*float(noise))
+        ix,_=find_peaks(v,height=height,prominence=prominence,plateau_size=1)
+        cand.extend((float(v[k]),int(k),axis) for k in ix)
+    # Collapse only near-identical peaks across axes, keeping the stronger
+    # hypothesis. Never collapse distinct existing, reviewed or audit IDs.
+    old=np.sort(np.asarray(existing,float))
+    chosen=[];out=[]
+    for h,k,axis in sorted(cand,key=lambda x:(-x[0],x[1],x[2])):
+        at=float(t[k]);i=np.searchsorted(old,at-IMPACT_SEPARATION_MS)
+        if i<len(old) and old[i]<=at+IMPACT_SEPARATION_MS:continue
+        if any(abs(at-x)<=IMPACT_SEPARATION_MS for x in chosen):continue
+        chosen.append(at)
+        a,b=TS.top_block(t,ex[:,axis],k,h,max_rows=9)
+        ident=digest(f"{VERSION}:{sha}:{at:.6f}:impact_v1".encode())
+        audit=int(kind in POS and int(ident[:8],16)%100<15)
+        out.append((ident,sha,at,"other","impact_v1","",1,
+                    0 if kind in NEG else -1,audit,event_features(s,p,at).tobytes(),
+                    float(t[a]),float(t[b])))
+    return sorted(out,key=lambda row:row[2])
+
+def expand_impacts(st):
+    """Resumable append-only upgrade under the existing worker lock.
+    No source writes, no holdout reads, no changes to existing review IDs.
+    """
+    if st.get("final_used"):raise RuntimeError("Final fold already opened")
+    if st.get("impact_policy")==IMPACT_POLICY:return False
+    with st.connect() as c:
+        rows=[dict(r) for r in c.execute("""SELECT r.* FROM rec r
+            LEFT JOIN impact_scan x ON x.sha=r.sha AND x.policy=?
+            WHERE r.quality='checked' AND r.fold IN (1,2,3)
+            AND x.sha IS NULL ORDER BY r.sha""",(IMPACT_POLICY,))]
+    added=0
+    for i,r in enumerate(rows,1):
+        df,_=read_df(data_path(r["path"]),r["sha"])
+        with st.connect() as c:
+            old=[v[0] for v in c.execute("SELECT at FROM event WHERE sha=?",(r["sha"],))]
+        extra=impact_proposals(df,r["sha"],r["kind"],old)
+        with st.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            c.executemany("INSERT OR IGNORE INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",extra)
+            c.execute("INSERT OR REPLACE INTO impact_scan VALUES(?,?,?)",(r["sha"],IMPACT_POLICY,len(extra)))
+        added+=len(extra)
+        if i%50==0 or i==len(rows):print("IMPACT EXPANSION",i,len(rows),"new candidates",added,flush=True)
+    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("UPDATE event SET auto=-1,score=NULL")
+        c.execute("DELETE FROM pattern")
+        c.execute("DELETE FROM gold_mining")
+        c.execute("DELETE FROM gold_hard_negative")
+        c.execute("INSERT OR REPLACE INTO meta VALUES('teacher_fit_revision','-1')")
+        c.execute("INSERT OR REPLACE INTO meta VALUES('acceptance_revision','-1')")
+        c.execute("INSERT OR REPLACE INTO meta VALUES('gate','{}')")
+        c.execute("INSERT OR REPLACE INTO meta VALUES('impact_policy',?)",(json.dumps(IMPACT_POLICY),))
+    print("IMPACT EXPANSION COMPLETE",added,"new candidates; existing reviews preserved",flush=True)
+    return True
+
 def scan(st):
     roadmap=ROOT/"DATA"/"fold_roadmap_files.json"
     fingerprint=digest(roadmap.read_bytes())
@@ -444,8 +522,14 @@ def confidence_label(r):
     if r["kind"] not in POS or r["audit"] or r["human"] is not None:return None
     score=r["score"]
     if score is None or not math.isfinite(score):return None
-    if score<REVIEW_AUTO_LOW:return 0
-    if score>REVIEW_AUTO_HIGH:return 1
+    # Scores alone must not hide new weak/missed impacts or contradictory
+    # contact evidence. Keep the old strict verified acceptance separate.
+    role=r["role"];beat=r["beat"]
+    protected=role in ("contact","weak","second","recovered","missing_contact","verified") or beat=="on_empty"
+    if score<REVIEW_AUTO_LOW and not protected and r["seed"]!=1 and role in ("release","inpress"):
+        return 0
+    if score>REVIEW_AUTO_HIGH and r["seed"]==1 and r["anchor"] and role=="contact" and beat!="off":
+        return 1
     return None
 
 def wilson_lower(ok,n):
@@ -614,6 +698,16 @@ def teacher(st):
         snapshot_revision=revision(c);snapshot_fit=counter(c,"fit_revision")
     if not rows:raise RuntimeError("Scan first")
     X=np.stack([np.frombuffer(r["feat"],dtype="<f4") for r in rows])
+    # A corrected human TAP center must also center the training features.
+    # Do not alter the stored original feature or review identity.
+    shifted={}
+    for i,r in enumerate(rows):
+        if r["audit"] or r["human"]!=1 or r["human_at"] is None or abs(r["human_at"]-r["at"])<1e-6:continue
+        if r["sha"] not in shifted:
+            df,_=read_df(data_path(r["path"]),r["sha"])
+            s=TS.signals(df);shifted[r["sha"]]=(s,TS.prepare(s))
+        s,p=shifted[r["sha"]]
+        X[i]=event_features(s,p,r["human_at"])
     compact=active.compact_view(X)
     clusters,distances=active.patterns(st,rows,X)
     folds=np.array([r["fold"] for r in rows])
@@ -632,7 +726,13 @@ def teacher(st):
         if len(set(y[tr]))!=2 or not va.any():raise RuntimeError("Both classes required in every teacher split")
         # Do not feed previous teacher predictions back into teacher fitting:
         # that would leak the target fold recursively through other folds.
-        w=np.where(human[tr],2.,1.)
+        w=np.where(human[tr],HUMAN_WEIGHT,1.)
+        print("TEACHER SUPERVISION",rnd,"fold",fold,
+              "human TAP",int(np.sum(human[tr]&(y[tr]==1))),
+              "human NOT TAP",int(np.sum(human[tr]&(y[tr]==0))),
+              "seed TAP",int(np.sum(~human[tr]&(y[tr]==1))),
+              "seed NOT TAP",int(np.sum(~human[tr]&(y[tr]==0))),
+              "human weight",HUMAN_WEIGHT,flush=True)
         p=lgb.LGBMClassifier(n_estimators=200,num_leaves=31,max_depth=6,
                   learning_rate=.05,min_child_samples=30,n_jobs=threads,verbosity=-1,random_state=20261203)
         p.fit(X[tr],y[tr],sample_weight=w)
@@ -665,7 +765,8 @@ def teacher(st):
     atomic_json(folder/"report.json",{"round":rnd,"gate":gate,"scored":len(rows),
                   "promoted":sum(v.get("promoted",0) for v in gate.values()),
                   "fit_revision":snapshot_fit,"review_revision":snapshot_revision,
-                  "training":"two-view committee; seed + reviewed non-audit only"})
+                  "training":"two-view committee; seed + reviewed non-audit only",
+                  "human_weight":HUMAN_WEIGHT,"impact_policy":st.get("impact_policy")})
     print("TEACHER COMPLETE",gate,"snapshot fit revision",snapshot_fit,flush=True)
 
 def acceptance_in_transaction(c):

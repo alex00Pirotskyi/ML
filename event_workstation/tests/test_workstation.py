@@ -713,7 +713,7 @@ def test_complete_file_sweep_migrates_old_plan_and_requires_all_answers(tmp_path
             auto=0 if i==2 else -1
             audit=int(i==4)
             c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat,a,b,score,auto) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      (ident,sha,1000+100*i,"other","jolt","",1,seed,audit,b"f",None,None,[.01,.95,.25,.85,.01][i],auto))
+                      (ident,sha,1000+100*i,["release","contact","other","other","other"][i],"jolt","",1,seed,audit,b"f",None,None,[.01,.95,.25,.85,.01][i],auto))
         c.execute("INSERT INTO gold_block VALUES(?,?,?,?)",(sid,1,10,0))
         # Simulate a saved plan created by the former priority-only version.
         import json
@@ -750,9 +750,51 @@ def test_complete_file_sweep_migrates_old_plan_and_requires_all_answers(tmp_path
 
 def test_confidence_label_strict_boundaries_and_audit_isolation():
     from event_workstation.engine import confidence_label
-    r=dict(kind="TAP",audit=0,human=None,score=None)
-    for score,expected in ((None,None),(.249999,0),(.25,None),(.5,None),(.85,None),(.850001,1),(1.,1)):
+    r=dict(kind="TAP",audit=0,human=None,score=None,role="release",beat="",seed=-1,anchor=1)
+    for score,expected in ((None,None),(.249999,0),(.25,None),(.5,None),(.85,None),(.850001,None),(1.,None)):
         assert confidence_label(dict(r,score=score))==expected
-    assert confidence_label(dict(r,score=.99,audit=1)) is None
-    assert confidence_label(dict(r,score=.99,human=0)) is None
-    assert confidence_label(dict(r,score=.99,kind="FINGER")) is None
+    contact=dict(r,role="contact",seed=1)
+    assert confidence_label(dict(contact,score=.99))==1
+    assert confidence_label(dict(contact,score=.85)) is None
+    assert confidence_label(dict(contact,score=.01)) is None
+    assert confidence_label(dict(r,role="other",source="impact_v1",score=.01)) is None
+    assert confidence_label(dict(r,role="other",source="impact_v1",score=.99)) is None
+    assert confidence_label(dict(contact,score=.99,audit=1)) is None
+    assert confidence_label(dict(contact,score=.99,human=0)) is None
+    assert confidence_label(dict(contact,score=.99,kind="FINGER")) is None
+
+
+def test_pointer_independent_impact_expansion(monkeypatch,tmp_path):
+    import numpy as np
+    from event_workstation import engine as E
+    st=State(tmp_path)
+    t=np.arange(160)*4.4
+    ex=np.zeros((len(t),3))
+    # Soft first contact, second contact in same hypothetical pointer hold,
+    # off-axis peak, and movement candidate. No pointer use in discovery.
+    for k,axis,height in ((30,0,.18),(60,1,.9),(100,2,.35),(130,0,.7)):
+        ex[k-2:k+3,axis]=height*np.array([.2,.7,1.,.7,.2])
+    p=dict(ex=ex,quiet=np.all(ex==0,axis=1))
+    monkeypatch.setattr(E.TS,"signals",lambda df:{"t":t,"ptr":np.zeros(len(t))})
+    monkeypatch.setattr(E.TS,"prepare",lambda s:p)
+    monkeypatch.setattr(E,"event_features",lambda *a:np.zeros(3,dtype="<f4"))
+    extra=E.impact_proposals(None,"a"*64,"TAP",[t[60]])
+    assert [v[2] for v in extra]==[t[30],t[100],t[130]]
+    assert all(v[7]==-1 for v in extra)
+    assert all(v[11]-v[10]<=8*4.4+1e-6 for v in extra)
+    assert all(v[7]==0 for v in E.impact_proposals(None,"b"*64,"FINGER",[]))
+    sha="a"*64;old="1"*64
+    with st.connect() as c:
+        c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",(sha,"file.csv",1,"TAP","soft","checked",float(t[-1]),""))
+        c.execute("INSERT INTO rec VALUES(?,?,?,?,?,?,?,?)",("b"*64,"hold.csv",4,"TAP","soft","checked",float(t[-1]),""))
+        c.execute("INSERT INTO event(id,sha,at,role,source,beat,anchor,seed,audit,feat) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                  (old,sha,float(t[60]),"contact","jolt","",1,1,0,b"f"))
+        c.execute("INSERT INTO review(event_id,decision,evidence,created,request) VALUES(?,?,?,?,?)",(old,1,1,0,"existing"))
+    monkeypatch.setattr(E,"read_df",lambda path,sha:(None,sha))
+    monkeypatch.setattr(E,"data_path",lambda path:path)
+    assert E.expand_impacts(st)
+    assert not E.expand_impacts(st)
+    with st.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM event WHERE sha=?",(sha,)).fetchone()[0]==4
+        assert c.execute("SELECT decision FROM review WHERE event_id=?",(old,)).fetchone()[0]==1
+        assert c.execute("SELECT COUNT(*) FROM event WHERE sha=?",("b"*64,)).fetchone()[0]==0

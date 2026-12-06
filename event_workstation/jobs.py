@@ -10,7 +10,7 @@ import sys
 import time
 import traceback
 
-from .engine import State, ROOT, atomic_json, scan, teacher, apply_truth_policy, refresh_acceptance
+from .engine import State, ROOT, atomic_json, scan, teacher, apply_truth_policy, refresh_acceptance, expand_impacts
 
 class Jobs:
     def __init__(self,st):
@@ -59,9 +59,11 @@ def worker(st,action,settings):
             apply_truth_policy(st)
             if action=="initialize":
                 scan(st)
+                expand_impacts(st)
                 teacher(st)
             elif action=="teacher":
                 if st.get("final_used"):raise RuntimeError("Final fold already opened")
+                expand_impacts(st)
                 teacher(st)
             elif action=="verify":
                 if st.get("final_used"):raise RuntimeError("Final fold already opened")
@@ -69,6 +71,7 @@ def worker(st,action,settings):
             elif action=="train":
                 st.set("active_student",None)
                 from .binary_f1 import train
+                expand_impacts(st)
                 if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
                     teacher(st)
                 elif st.get("review_revision",0)!=st.get("acceptance_revision",-1):

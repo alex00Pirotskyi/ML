@@ -227,14 +227,20 @@ For independent ML experiments use separate --state directories instead.
 ### Gold V3 file-first backend
 A ten-recording review block belongs to a named session. Each file has a
 high-value first pass, followed by ambiguous or unscored ordinary points.
-Scores below 0.25 receive a provisional NOT TAP label; scores above 0.85
-receive a provisional TAP label. Both boundary scores and missing scores
-require review. All markers remain visible and editable with 1/2/3 or batch
-review. Human decisions take priority; automatic decisions are never counted
-as human reviews or fed back to the teacher. The original binary F1 adapter
-uses provisional corrections only in ordinary development data, masking
-automatic negatives that contradict a baseline contact instead of forcing
-false negatives. The standard pressed top block uses the 0.4-decade cutoff
+The pointer-independent impact expansion proposes low-amplitude local
+peaks on each ACC axis relative to a sensor-only quiet baseline, across the
+entire recording. It appends candidates to existing checked development
+recordings without replacing IDs or source CSVs. Thresholds are experimental;
+candidate recall is not established until independent full-file review.
+New impacts and contradictory contact evidence require review at any score.
+Only obvious release/inpress candidates below 0.25 and supported contact
+seeds above 0.85 receive automatic UI suggestions. Human decisions take
+priority and receive eight times seed weight in the teacher (experimental).
+Peak shifts recenter reviewed TAP training features. The binary F1 adapter
+uses only human corrections and independently gated teacher promotions,
+never raw UI confidence suggestions. The previous pressed baseline and
+nine-row cap remain as the experimental control, not a proven replacement
+for V10. No automatic promotion from the expanded candidate set is assumed. The standard pressed top block uses the 0.4-decade cutoff
 and the original timing limits, with a hard maximum of nine inclusive
 raw samples (39.6 ms at 4.4 ms/sample). Shorter contacts remain valid;
 the original three-row minimum applies when available. Baseline, teacher

@@ -17,7 +17,7 @@ from . import engine as E
 BLOCK_SIZE=10
 PROTECTED={"contact","weak","second","recovered","missing_contact","verified"}
 RARE={"weak","second","recovered","missing_contact"}
-POLICY="file-first-v3-confidence"
+POLICY="file-first-v4-impact"
 
 def _round(c):
     x=c.execute("SELECT v FROM meta WHERE k='round'").fetchone()
@@ -83,6 +83,7 @@ def priority(r,n_seen):
     if r["auto"]==0:
         if not contact and (score is None or score<=.5):return None
         return (9.0,"Accepted non-event contradicts temporal or signal evidence")
+    if r["source"]=="impact_v1":return (8.0+ (1-2*abs(score-.5) if score is not None else 1.),"New pointer-independent impact")
     if low and contact:return (10.0,"Possible missed contact despite low TAP score")
     if high and negative_hint:return (9.0,"High TAP score on a release / off-beat candidate")
     if rare and (not high or not r["anchor"]):return (7.0+(1 if not r["anchor"] else 0),"Rare or poorly localized contact")

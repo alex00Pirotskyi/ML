@@ -17,7 +17,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel,Field
 import uvicorn
 
-from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY,learning_baseline,learning_history,teacher_quality
+from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY,IMPACT_POLICY,learning_baseline,learning_history,teacher_quality
 from .jobs import Jobs
 from .active import POLICY as ACTIVE_POLICY
 from . import sessions,gold,verification,student_artifacts
@@ -94,7 +94,7 @@ def create_app(st,token,autostart=True,*,no_auth=False):
 
     def ensure_policy():
         if not autostart or jobs.busy() or st.get("final_used") or verification.is_active(st):return
-        if st.get("truth_policy")!=TRUTH_POLICY or st.get("active_policy")!=ACTIVE_POLICY:
+        if st.get("truth_policy")!=TRUTH_POLICY or st.get("active_policy")!=ACTIVE_POLICY or st.get("impact_policy")!=IMPACT_POLICY:
             # Don't endlessly retry a failing upgrade on browser polling.
             if jobs.status().get("status")=="failed":return
             jobs.start("teacher" if st.get("scan_complete") and st.get("round") else "initialize")
@@ -118,16 +118,16 @@ def create_app(st,token,autostart=True,*,no_auth=False):
     protected=[Depends(auth)]
     def concurrent_review():
         return (st.get("scan_complete") and st.get("round") and st.get("truth_policy")==TRUTH_POLICY
-                and st.get("active_policy")==ACTIVE_POLICY and not st.get("final_used")
+                and st.get("active_policy")==ACTIVE_POLICY and st.get("impact_policy")==IMPACT_POLICY and not st.get("final_used")
                 and jobs.status().get("action") in ("teacher","verify"))
 
     def writable(allow_teacher=False):
         if verification.is_active(st):raise HTTPException(409,"Finish or abort the frozen verification first")
         if jobs.busy() and not (allow_teacher and concurrent_review()):
             raise HTTPException(409,"A scan, student training or final evaluation is running; reviews are temporarily locked")
-        if autostart and st.get("truth_policy")!=TRUTH_POLICY and not st.get("final_used"):
+        if autostart and (st.get("truth_policy")!=TRUTH_POLICY or st.get("impact_policy")!=IMPACT_POLICY) and not st.get("final_used"):
             ensure_policy()
-            raise HTTPException(409,"Refreshing fixed-negative policy and teacher")
+            raise HTTPException(409,"Expanding impact candidates and refreshing teacher")
         if st.get("final_used"):raise HTTPException(409,"Final evaluation frozen; no further tuning in this state")
     def start(action,settings=None):
         try:return jobs.start(action,settings)

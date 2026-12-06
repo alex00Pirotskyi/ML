@@ -509,7 +509,7 @@ function renderGold(){
  $('goldTaskHint').textContent=p?(p.remaining.length?p.remaining.length+' require your review':'All mandatory questions answered')+(unsure?' · '+unsure+' marked UNSURE':''):'';
  const task=p?.tasks.find(t=>t.id===event?.id);
  $('goldReason').textContent=p?(event?.annotation?.confidence_auto?'Automatic teacher label · click 1/2/3 to override':task?(task.phase==='sweep'?'Final sweep · '+task.reason:'Priority review · '+task.reason):event?.virtual?'Inspecting a location without an existing marker':'Inspecting sequence evidence'):goldReason==='block_complete'?'Your review block is finished. Start the next block when ready.':goldReason==='no_high_value_tasks'?'No more eligible ordinary points. Reserved blind-audit recordings are not included.':'';
- $('goldNotice').textContent=p?'Teacher round '+p.metadata.round+' · Review scores 25–85% or unscored points. Automatic labels are editable. Enter opens the next recording after all required answers.':goldReason==='teacher_not_ready'?'Initial teacher must complete first.':'';
+ $('goldNotice').textContent=p?'Teacher round '+p.metadata.round+' · Review new impacts, uncertain points and evidence conflicts regardless of score. Safe automatic suggestions are editable. Enter opens the next recording after all required answers.':goldReason==='teacher_not_ready'?'Initial teacher must complete first.':'';
  $('finishFileLabel').textContent=p?.remaining.length?'Next recording ('+p.remaining.length+' left)':'Next recording';
  $('finishFile').title=p?.remaining.length?'Review '+p.remaining.length+' remaining points first':'Finish this recording and load the next one';
  $('newBlock').classList.toggle('hidden',goldReason!=='block_complete');

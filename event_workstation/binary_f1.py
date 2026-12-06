@@ -29,7 +29,7 @@ import train_tap_f1 as T
 
 TOTAL_TRIALS=40
 TRIALS_PER_FAMILY=TOTAL_TRIALS//2
-BINARY_POLICY="legacy-f1-human-corrections-confidence-max9-v3"
+BINARY_POLICY="legacy-f1-human-verified-corrections-max9-v4"
 MAX_TAP_ROWS=9
 LABEL_OPTIONS=dict(TS.PRESETS["pressed"],top=(TS.TOP_DROP,TS.TOP_AFTER_MS),top_max_rows=MAX_TAP_ROWS)
 TOP_DROP,TOP_AFTER=LABEL_OPTIONS["top"]
@@ -145,11 +145,9 @@ def canonical_records(st):
         rows=[dict(v) for v in c.execute("SELECT * FROM rec WHERE quality='checked' AND fold IN(1,2,3,4) ORDER BY path")]
         events=defaultdict(list)
         for e in c.execute(LIGHT+" AND r.fold IN(1,2,3) AND r.kind IN('TAP','SWIPE') ORDER BY e.sha,e.at,e.id"):
-            # Freeze score-derived suggestions only for ordinary development
-            # events. Human decisions win; no score-derived audit or holdout
-            # targets. The teacher itself still fits human/seed.
-            proposed=confidence_label(e)
-            auto=e["auto"] if proposed is None else proposed
+            # Never convert a UI score suggestion into a training target.
+            # Only verified gate promotions and human labels enter here.
+            auto=e["auto"]
             if e["human"] is not None or (not e["audit"] and auto in (0,1)):
                 item={k:e[k] for k in ("id","at","human_at","human","auto","seed","role")}
                 item["auto"]=auto
@@ -369,7 +367,7 @@ def train(st,settings):
                 "completed_trials":finished,"requested_models":S.TOP_MODELS,"exported_models":len(selected),
                 "export_errors":errors,"threshold_optimized":False},
             "validation_fold":S.VALID,"final_fold":S.FINAL,
-            "reference":"Original pressed binary labels with human and provisional teacher corrections; fold 4 development validation; physical truth not independently established",
+            "reference":"Original pressed binary labels with human and independently gated teacher corrections; fold 4 development validation; physical truth not independently established",
             "firmware":"Native binary TAP header and tap_* functions, not the experimental regression API"}
         atomic_json(out/"report.json",report)
         # Remove suggestions from the superseded regression student. Human
