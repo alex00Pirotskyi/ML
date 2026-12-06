@@ -114,7 +114,7 @@ def _candidates(c,rnd,exclude=()):
     blocked=set(exclude)
     # Previously closed partial files can be reopened in a subsequent
     # block. Never let two sessions hold the same active recording.
-    blocked.update(r[0] for r in c.execute("SELECT sha FROM gold_file WHERE finished IS NULL"))
+    blocked.update(r[0] for r in c.execute("SELECT sha FROM gold_file WHERE finished IS NULL UNION SELECT sha FROM zone_file WHERE finished IS NULL"))
     blocked.update(r[0] for r in c.execute("SELECT DISTINCT sha FROM frozen_sample"))
     # Reserved by deterministic file hash only until already exposed/reviewed.
     prior={r[0] for r in c.execute("SELECT DISTINCT e.sha FROM review h JOIN event e ON e.id=h.event_id")}

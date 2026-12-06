@@ -17,7 +17,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <section id="app" class="hidden">
 <div class="card bar"><div><div class="small">Active session</div><strong id="activeSessionName"></strong><div class="small" id="activeSessionCounts"></div></div><button class="right" id="switchSession">Save &amp; switch session</button></div>
 
-<div class="top"><div class="tabs"><button id="reviewTab" class="active">Review events</button><button id="trainTab">Training & results</button></div><span id="job" class="status"></span></div>
+<div class="top"><div class="tabs"><button id="zoneTab" class="active">Review activation zones</button><button id="reviewTab">Legacy point review</button><button id="trainTab">Training & results</button></div><span id="job" class="status"></span></div>
 <div class="error" id="error"></div>
 
 <details class="card" id="reference64Panel" open>
@@ -30,7 +30,19 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
  </div>
  <p id="ref64Noise" class="small"></p><p id="ref64Note" class="small">Out-of-fold monitoring; no final holdout access. Human events are not an unbiased sample; row labels are provisional.</p>
 </details>
-<section id="reviewPage" class="card">
+<section id="zonePage" class="card">
+ <div class="bar"><h2 style="margin:0">Activation-zone review</h2><span id="zoneProgress" class="small right"></span></div>
+ <p class="small">Blue probability curve: frozen 64 KiB out-of-fold predictions. Review every activation above 0.50 and independent missed-impact candidates. The whole selected zone is corrected; for TAP(s), select only the real contact window(s). Remainder becomes NOT TAP. Existing decisions outside the zone are unchanged.</p>
+ <div id="zoneFile" class="filename"></div><div id="zoneState" class="small"></div>
+ <div class="recording-wrap" style="height:125px"><canvas id="zoneOverview" style="width:100%;height:100%;touch-action:none"></canvas></div>
+ <div class="bar"><button id="zonePrev">Previous zone</button><button id="zoneNext">Next unresolved</button><button id="zoneManual">Add missed area</button><button id="zoneUndo">Undo last</button><span class="small" id="zoneWindowText"></span></div>
+ <div style="height:365px;border:1px solid var(--line);border-radius:8px;margin:8px 0"><canvas id="zoneCanvas" style="width:100%;height:100%;touch-action:none"></canvas></div>
+ <div class="bar"><button id="zoneSuggested">Suggested window</button><button id="zoneClear">Clear windows</button><button id="zoneAddWindow">Add another TAP window</button><span id="zoneSelection" class="small"></span></div>
+ <div class="actions"><button id="zoneTap" class="primary">1 · TAP(s)</button><button id="zoneNot">2 · NOT TAP entire zone</button><button id="zoneUnsure">3 · UNSURE</button><button id="zoneFinish">Next recording ↵</button></div>
+ <p class="small" id="zoneHint">Drag across the detail plot to select a TAP window (1–9 samples). Add another window for a double tap. Click the overview to inspect any location; Add missed area lets you drag a new zone. Saved labels automatically train the 64 KiB model after 10 zone answers.</p>
+ <div id="zoneList" style="display:flex;flex-wrap:wrap;gap:6px;max-height:125px;overflow:auto;margin-top:8px"></div>
+</section>
+<section id="reviewPage" class="card hidden">
 <div id="goldHeader" class="gold-header">
  <div class="bar"><h2 id="goldTitle">Preparing your review block</h2><span id="goldBlockText" class="right small"></span></div>
  <div class="bar" style="margin:8px 0"><div class="gold-progress"><div id="goldBlockProgress"></div></div><span class="small" id="goldBlockHint"></span></div>
@@ -117,6 +129,8 @@ let token='',event=null,revealed=false,evidenceVisible=true,seen=false,shift=nul
 let checkpointWrites=Promise.resolve(),checkpointSeq=0,teacherRunning=false;
 let learningKey='',learningData=null,sessionId='',sessionInfo=null,sessionOpening=false;
 let qualityKey='',qualityData=null,qualityPending=false,lastJob=null;
+let zonePlan=null,zoneWave=null,zoneIndex=0,zoneWindows=[],zoneAdding=false,zoneManualMode=false,zoneCenter=null,zoneLoading=false,zoneDrag=null,zonePage=true;
+const zoneVisible=()=>!$('zonePage').classList.contains('hidden');
 let studentRunChoice='',studentRunData=null,studentRunPending=false,studentRunGeneration=0,studentRunRenderKey='';
 let artifactGeneration=0;
 let goldPlan=null,goldBlock=null,goldReason='',goldPrefetch='',goldPrefetchToken=0,addMode=false,auditRun=null;
@@ -207,7 +221,8 @@ async function openSession(id,name){
   artifactGeneration++;$('artifactPreview').classList.add('hidden');$('artifactNotice').textContent='';
   restoreSession(r.checkpoint);updateSessionInfo(r.session);
   $('newSessionName').value='';$('sessionPicker').classList.add('hidden');$('app').classList.remove('hidden');
-  $('connection').textContent='Connected · '+r.session.name;tab(false);control();await status();await results()
+  zonePlan=null;zoneWave=null;zoneWindows=[];zoneCenter=null;
+  $('connection').textContent='Connected · '+r.session.name;tab('zone');control();await status();await results()
  }catch(e){sessionId='';sessionInfo=null;$('app').classList.add('hidden');$('sessionPicker').classList.remove('hidden');$('sessionError').textContent=e.message}
  finally{pickerBusy(false)}
 }
@@ -217,7 +232,7 @@ async function switchSession(){
  busy=true;control();
  try{
   if(!await saveCheckpoint()){error(new Error('Session checkpoint was not saved. Please retry.'));return}
-  sessionId='';sessionInfo=null;event=null;resumePending=null;checkpointSeq++;resetGold();error(null);
+  sessionId='';sessionInfo=null;event=null;resumePending=null;zonePlan=null;zoneWave=null;zoneWindows=[];checkpointSeq++;resetGold();error(null);
   await showSessions()
  }finally{busy=false;control()}
 }
@@ -364,7 +379,8 @@ function renderReference64(r){
   metricLine('Double TAP recall',fmtPct(q.reviewed_by_kind?.double?.recall),'Reviewed double-tap events'),
   metricLine('Reviewed precision',fmtPct(q.reviewed.precision),'Matched human TAPs / classified TAPs'),
   metricLine('Reviewed balanced accuracy',fmtPct(q.reviewed.balanced),'Mean TAP and NOT TAP recall'),
-  metricLine('Row F1',fmtPct(q.rows.f1),fmtNum(q.rows.n)+' labelled rows'));
+  metricLine('Row F1',fmtPct(q.rows.f1),fmtNum(q.rows.n)+' labelled rows'),
+  metricLine('Human zone row F1',fmtPct(q.zone_rows?.f1),fmtNum(q.zone_rows?.n)+' explicitly reviewed samples'));
  function matrix(id,c){
   const table=document.createElement('table');table.style.cssText='width:100%;text-align:center;margin-top:8px';
   const rows=[['Actual / predicted','TAP','NOT TAP'],['TAP',c.tp,c.fn],['NOT TAP',c.fp,c.tn]];
@@ -427,7 +443,8 @@ async function status(){
   const old=jobBusy,wasTeacher=teacherRunning,r=await api('status?session_id='+encodeURIComponent(sessionId));stats=r.stats;latest=r.latest;lastJob=r.job;
   teacherRunning=r.job.status==='running'&&r.concurrent_review;jobBusy=r.job.status==='running'&&!teacherRunning;frozen=r.frozen;updateSessionInfo(r.session);renderReference64(r.reference64);
   auditRun=r.verification||null;
-  if(auditOwner()&&!frozenMode()){$('mode').value='frozen_audit';event=null;resumePending=null;render()}
+  if(auditOwner()&&!frozenMode()){tab(false);$('mode').value='frozen_audit';event=null;resumePending=null;render()}
+  if(zoneVisible()){zoneControls();if(!zonePlan&&!zoneLoading&&!jobBusy&&!frozen&&!auditActive()&&r.reference64?.latest?.zone_run)await loadZone()}
   renderFrozen();
   $('job').textContent=frozen?'Final holdout frozen':(r.job.action||'Server')+' · '+r.job.status;
   $('log').textContent=(r.job.error?r.job.error+'\n':'')+(r.job.log||'No log yet.');
@@ -438,12 +455,14 @@ async function status(){
   const failedTeacher=r.job.action==='teacher'&&['failed','interrupted'].includes(r.job.status);
   if(interval>0&&!failedTeacher&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&!auditActive()&&$('mode').value!=='audit'&&!frozenMode()&&stats.fit_revision-stats.teacher_fit_revision>=interval){
    autoStarting=true;try{await startJob('teacher')}finally{autoStarting=false}
-  }else if(!auditActive()&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.fit_revision===stats.teacher_fit_revision&&stats.review_revision>stats.acceptance_revision&&!(r.job.action==='verify'&&['failed','interrupted'].includes(r.job.status))){
+  }else if(!zoneVisible()&&!auditActive()&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.fit_revision===stats.teacher_fit_revision&&stats.review_revision>stats.acceptance_revision&&!(r.job.action==='verify'&&['failed','interrupted'].includes(r.job.status))){
    autoStarting=true;try{await startJob('verify')}finally{autoStarting=false}
   }
   if(wasTeacher&&!teacherRunning&&!jobBusy&&!event&&goldReason==='no_high_value_tasks')goldReason='';
-  if(old&&!jobBusy){await restoreOrNext();await results()}
-  else if(!event&&!jobBusy&&stats.round&&!busy&&(!frozenMode()||auditOwner())&&(!auditActive()||auditOwner())&&(!goldMode()||!['block_complete','no_high_value_tasks'].includes(goldReason)))await restoreOrNext();
+  if(!zoneVisible()){
+   if(old&&!jobBusy){await restoreOrNext();await results()}
+   else if(!event&&!jobBusy&&stats.round&&!busy&&(!frozenMode()||auditOwner())&&(!auditActive()||auditOwner())&&(!goldMode()||!['block_complete','no_high_value_tasks'].includes(goldReason)))await restoreOrNext();
+  }
  }catch(e){error(e)}finally{polling=false;control()}
 }
 function loadEvent(e,inspect=false,saved=null){
@@ -1045,14 +1064,19 @@ $('train').onclick=()=>{
 $('final').onclick=()=>{if(confirm('Open final fold 0 exactly once? This permanently freezes review and training in this state.'))startJob('final',{confirm:true})};
 $('download').onclick=async()=>{try{const res=await fetch('/api/header',{headers:{Authorization:'Bearer '+token}});if(!res.ok)throw new Error(await res.text());const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download='TAP_EVENT.h';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(e){error(e)}};
 function tab(train){
- $('reviewPage').classList.toggle('hidden',train);$('trainPage').classList.toggle('hidden',!train);
- $('advancedTools').classList.toggle('hidden',train);
- $('reviewTab').classList.toggle('active',!train);$('trainTab').classList.toggle('active',train);
- if(train){renderQuality();refreshQuality();results();refreshStudentRuns()}else render()
+ const zone=train==='zone',training=train===true;
+ zonePage=zone;
+ $('zonePage').classList.toggle('hidden',!zone);
+ $('reviewPage').classList.toggle('hidden',zone||training);$('trainPage').classList.toggle('hidden',!training);
+ $('advancedTools').classList.toggle('hidden',zone||training);
+ $('zoneTab').classList.toggle('active',zone);$('reviewTab').classList.toggle('active',!zone&&!training);$('trainTab').classList.toggle('active',training);
+ if(zone){renderZone();if(sessionId&&!zonePlan&&!zoneLoading&&!jobBusy&&!frozen&&!auditActive())loadZone()}
+ else if(training){renderQuality();refreshQuality();results();refreshStudentRuns()}else{render();if(sessionId&&!event)restoreOrNext()}
 }
-$('reviewTab').onclick=()=>tab(false);$('trainTab').onclick=()=>tab(true);
+$('zoneTab').onclick=()=>tab('zone');$('reviewTab').onclick=()=>tab(false);$('trainTab').onclick=()=>tab(true);
 $('toggleLog').onclick=()=>{$('log').classList.toggle('hidden');$('toggleLog').textContent=$('log').classList.contains('hidden')?'Show log':'Hide log'};
 function reviewShortcut(e){
+ if(zoneVisible())return;
  if(!token||!sessionId||$('app').classList.contains('hidden')||$('reviewPage').classList.contains('hidden')||e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
  const focused=document.activeElement;
  if(['INPUT','SELECT','TEXTAREA'].includes(focused?.tagName)||focused?.isContentEditable)return;
@@ -1069,6 +1093,170 @@ function reviewShortcut(e){
 }
 document.addEventListener('keydown',reviewShortcut);
 const observer=new ResizeObserver(()=>{if(event)render()});observer.observe($('plot'));observer.observe($('recording'));new ResizeObserver(drawLearning).observe($('learningGraph'));
+
+// Separate activation-zone reviewer. All decisions use immutable server row
+// indices, never decimated plot coordinates or client-generated probabilities.
+const zonePath=()=> 'zones/'+sessionId+(zonePlan?'/'+zonePlan.id:'');
+const activeZone=()=>zonePlan?.tasks[zoneIndex]||null;
+const zoneLocked=()=>!sessionId||zoneLoading||busy||jobBusy||frozen||auditActive();
+function zoneControls(){
+ const z=activeZone(),lock=zoneLocked();
+ for(const id of ['zonePrev','zoneNext','zoneManual','zoneUndo','zoneSuggested','zoneClear','zoneAddWindow'])$(id).disabled=lock||!zonePlan||!zoneWave;
+ for(const id of ['zoneTap','zoneNot','zoneUnsure'])$(id).disabled=lock||!z||!!z.answer||zoneManualMode;
+ $('zoneTap').disabled=$('zoneTap').disabled||!zoneWindows.length;
+ $('zoneFinish').disabled=lock||!zonePlan||zonePlan.remaining!==0;
+ $('zoneManual').textContent=zoneManualMode?'Cancel manual area':'Add missed area';
+ $('zoneAddWindow').textContent=zoneAdding?'Drag another window…':'Add another TAP window';
+}
+function selectZone(i){
+ if(!zonePlan||!zonePlan.tasks.length)return;
+ zoneIndex=Math.max(0,Math.min(i,zonePlan.tasks.length-1));
+ const z=activeZone();
+ zoneWindows=(z.answer?.positive||z.suggested||[]).map(v=>[...v]);
+ zoneAdding=false;zoneManualMode=false;zoneCenter=(z.lo+z.hi)>>1;renderZone();
+}
+function nextUnresolved(){
+ if(!zonePlan)return;
+ const i=zonePlan.tasks.findIndex(v=>!v.answer);
+ if(i>=0)selectZone(i);else renderZone()
+}
+async function loadZone(){
+ if(zoneLoading||!sessionId||!zoneVisible()||jobBusy||frozen||auditActive())return;
+ zoneLoading=true;zoneControls();const sid=sessionId;
+ try{
+  const r=await api('zones/'+sid+'/current',{});
+  if(sid!==sessionId)return;
+  zonePlan=r.plan;zoneWave=null;
+  if(!zonePlan){$('zoneState').textContent=r.reason||'No recording';renderZone();return}
+  zoneWave=await api(zonePath()+'/waveform');
+  nextUnresolved();if(!activeZone())selectZone(0)
+ }catch(e){$('zoneState').textContent=e.message;zonePlan=null;zoneWave=null}
+ finally{zoneLoading=false;zoneControls()}
+}
+function zoneGeometry(canvas,overview){
+ const r=canvas.getBoundingClientRect(),w=r.width,h=r.height;
+ if(!w||!h||!zoneWave?.t.length)return null;
+ const z=activeZone(),t=zoneWave.t,n=t.length;
+ let lo=0,hi=n-1;
+ if(!overview){
+  const k=Math.max(0,Math.min(n-1,zoneCenter??(z?((z.lo+z.hi)>>1):0)));
+  const from=Math.min(t[k]-260,z&&!zoneManualMode? t[z.lo]-100:Infinity);
+  const to=Math.max(t[k]+260,z&&!zoneManualMode? t[z.hi]+100:-Infinity);
+  while(lo<n-1&&t[lo]<from)lo++;
+  while(hi>lo&&t[hi]>to)hi--;
+ }
+ const x0=48,x1=w-10,dt=Math.max(1,t[hi]-t[lo]);
+ const x=i=>x0+(t[i]-t[lo])/dt*(x1-x0);
+ return {w,h,lo,hi,x,x0,x1,t}
+}
+function nearestZoneRow(canvas,event,overview){
+ const q=zoneGeometry(canvas,overview);if(!q)return 0;
+ const px=event.clientX-canvas.getBoundingClientRect().left;
+ const at=q.t[q.lo]+Math.max(0,Math.min(1,(px-q.x0)/(q.x1-q.x0)))*(q.t[q.hi]-q.t[q.lo]);
+ let a=q.lo,b=q.hi;
+ while(a<b){const m=(a+b)>>1;if(q.t[m]<at)a=m+1;else b=m}
+ return a>q.lo&&Math.abs(q.t[a-1]-at)<Math.abs(q.t[a]-at)?a-1:a
+}
+function drawZone(overview=false){
+ const canvas=$(overview?'zoneOverview':'zoneCanvas'),q=zoneGeometry(canvas,overview);
+ const r=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+ if(!r.width||!r.height)return;
+ canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);
+ const c=canvas.getContext('2d');c.scale(dpr,dpr);c.fillStyle='#16191d';c.fillRect(0,0,r.width,r.height);
+ if(!q)return;
+ const {w,h,lo,hi,x,x0,x1,t}=q,z=activeZone(),wave=zoneWave;
+ const shade=(a,b,color)=>{if(b<lo||a>hi)return;c.fillStyle=color;const l=x(Math.max(a,lo)),rr=x(Math.min(b,hi));c.fillRect(l,0,Math.max(2,rr-l),h)};
+ if(overview){for(const a of zonePlan.tasks)shade(a.lo,a.hi,a.answer?(a.answer.decision===1?'#204137':a.answer.decision===0?'#482d2d':'#34343a'):'#51452a')}
+ else{
+  if(z)shade(z.lo,z.hi,'#574522');
+  for(const [a,b] of zoneWindows)shade(a,b,'#235b46');
+  if(zoneDrag&&!overview)shade(Math.min(zoneDrag.a,zoneDrag.b),Math.max(zoneDrag.a,zoneDrag.b),'#45665c');
+ }
+ const line=(v,yTop,yBottom,scale,col)=>{
+  c.strokeStyle=col;c.lineWidth=1.3;c.beginPath();
+  for(let i=lo;i<=hi;i++){const yy=yBottom-Math.max(0,Math.min(1,scale(v[i])))*(yBottom-yTop);
+   if(i===lo)c.moveTo(x(i),yy);else c.lineTo(x(i),yy)}
+  c.stroke()
+ };
+ const guide=(y,label)=>{c.strokeStyle='#5f656d';c.setLineDash([4,4]);c.beginPath();c.moveTo(x0,y);c.lineTo(x1,y);c.stroke();c.setLineDash([]);c.fillStyle='#aab2bd';c.font='11px system-ui';c.fillText(label,4,y+4)};
+ const label=(s,y)=>{c.fillStyle='#c4c9d0';c.font='11px system-ui';c.fillText(s,4,y)};
+ if(overview){
+  guide(h*.48,'0.50');line(wave.p,7,h*.92,v=>v,'#72a7ef');
+  if(z){c.strokeStyle='#f3d586';c.strokeRect(x(z.lo),1,Math.max(2,x(z.hi)-x(z.lo)),h-2)}
+ }else{
+  const a=95,b=182,d=266;
+  guide(a-(a-10)*.5,'0.50');guide(a-(a-10)*.85,'0.85');line(wave.p,10,a,v=>v,'#72a7ef');
+  let accMax=.1,emgMax=.1;
+  for(let i=lo;i<=hi;i++){for(const v of wave.acc)accMax=Math.max(accMax,v[i]);for(const v of wave.emg)emgMax=Math.max(emgMax,v[i])}
+  ['#eeb36d','#69cdb8','#a5a0f5'].forEach((col,i)=>{line(wave.acc[i],a+13,b,v=>v/accMax,col);line(wave.emg[i],b+13,d,v=>v/emgMax,col)});
+  label('ACC',a+16);label('EMG',b+16);label('Pointer',d+16);
+  line(wave.pointer,d+8,d+38,v=>Number(v)>0?1:0,'#d9dde5');
+  label('Labels',d+49);
+  for(let i=lo;i<=hi;i++){c.fillStyle=wave.labels[i]===1?'#69cdb8':wave.labels[i]===0?'#ae6764':'#737985';c.fillRect(x(i),d+41,Math.max(1,(i<hi?x(i+1):x(i)+2)-x(i)),9)}
+  for(const point of wave.points||[]){if(!point.reviewed||point.t<t[lo]||point.t>t[hi])continue;
+   const px=x0+(point.t-t[lo])/Math.max(1,t[hi]-t[lo])*(x1-x0);c.fillStyle=point.label===1?'#69cdb8':'#f08d89';c.beginPath();c.arc(px,d+60,3,0,Math.PI*2);c.fill()}
+  label((t[lo]/1000).toFixed(2)+'s',h-5);c.fillStyle='#aab2bd';c.fillText((t[hi]/1000).toFixed(2)+'s',w-48,h-5)
+ }
+}
+function renderZone(){
+ const z=activeZone();
+ $('zoneFile').textContent=zonePlan?zonePlan.filename+' · '+zonePlan.kind:'';
+ $('zoneProgress').textContent=zonePlan?zonePlan.completed+' / '+zonePlan.tasks.length+' zones reviewed':'';
+ if(zonePlan)$('zoneState').textContent=z?z.source+' · max '+fmtPct(z.max_score)+' · area '+z.auc.toFixed(1)+' · '+(z.hi-z.lo+1)+' samples · '+(z.answer?'saved':'unreviewed'):'No remaining zones';
+ $('zoneWindowText').textContent=z?'Zone '+(zoneIndex+1)+' / '+zonePlan.tasks.length:'';
+ $('zoneSelection').textContent=zoneWindows.length?zoneWindows.map(v=>(v[1]-v[0]+1)+' samples').join(' + '):'No TAP windows selected';
+ const list=$('zoneList');list.replaceChildren();
+ if(zonePlan)zonePlan.tasks.forEach((v,i)=>{const button=document.createElement('button');button.textContent=(i+1)+(v.answer?' ✓':v.source==='model activation'?' ↑':' ·');button.title=v.source;button.style.borderColor=i===zoneIndex?'#f3d586':v.answer?'#69cdb8':'';button.onclick=()=>selectZone(i);list.append(button)});
+ drawZone(true);drawZone(false);zoneControls()
+}
+async function zoneAction(path,body,advance=false){
+ if(zoneLocked()||!zonePlan)return;zoneLoading=true;zoneControls();
+ try{
+  zonePlan=await api(zonePath()+'/'+path,body);
+  zoneWave=await api(zonePath()+'/waveform');
+  if(advance)nextUnresolved();else selectZone(zoneIndex);
+ }catch(e){error(e)}
+ finally{zoneLoading=false;zoneControls();status()}
+}
+function saveZone(label){
+ const z=activeZone();if(!z||z.answer||zoneLocked()||zoneManualMode)return;
+ if(label===1&&!zoneWindows.length)return;
+ zoneAction('answer',{task:z.id,decision:label,windows:label===1?zoneWindows:[],request:nonce()},true)
+}
+$('zoneTap').onclick=()=>saveZone(1);$('zoneNot').onclick=()=>saveZone(0);$('zoneUnsure').onclick=()=>saveZone(-1);
+$('zoneUndo').onclick=()=>zoneAction('undo',{});
+$('zonePrev').onclick=()=>selectZone(zoneIndex-1);$('zoneNext').onclick=nextUnresolved;
+$('zoneSuggested').onclick=()=>{if(activeZone()){zoneWindows=activeZone().suggested.map(v=>[...v]);zoneAdding=false;renderZone()}};
+$('zoneClear').onclick=()=>{zoneWindows=[];zoneAdding=false;renderZone()};
+$('zoneAddWindow').onclick=()=>{zoneAdding=true;zoneControls()};
+$('zoneManual').onclick=()=>{zoneManualMode=!zoneManualMode;zoneAdding=false;renderZone()};
+$('zoneOverview').addEventListener('pointerdown',ev=>{if(!zoneWave)return;const k=nearestZoneRow($('zoneOverview'),ev,true);
+ const i=zonePlan.tasks.findIndex(z=>z.lo<=k&&z.hi>=k);
+ if(i>=0&&!zoneManualMode)selectZone(i);else{zoneCenter=k;zoneManualMode=true;renderZone()}});
+$('zoneCanvas').addEventListener('pointerdown',ev=>{if(zoneLocked()||!zoneWave||(!zoneManualMode&&activeZone()?.answer))return;
+ const k=nearestZoneRow($('zoneCanvas'),ev,false);zoneDrag={a:k,b:k};$('zoneCanvas').setPointerCapture(ev.pointerId);drawZone(false)});
+$('zoneCanvas').addEventListener('pointermove',ev=>{if(zoneDrag){zoneDrag.b=nearestZoneRow($('zoneCanvas'),ev,false);drawZone(false)}});
+$('zoneCanvas').addEventListener('pointercancel',()=>{zoneDrag=null;drawZone(false)});
+$('zoneCanvas').addEventListener('pointerup',ev=>{
+ if(!zoneDrag)return;zoneDrag.b=nearestZoneRow($('zoneCanvas'),ev,false);
+ let a=Math.min(zoneDrag.a,zoneDrag.b),b=Math.max(zoneDrag.a,zoneDrag.b);zoneDrag=null;
+ if(zoneManualMode){zoneManualMode=false;zoneIndex=0;zoneAction('add',{lo:a,hi:b});return}
+ const z=activeZone();if(!z)return;a=Math.max(a,z.lo);b=Math.min(b,z.hi);
+ if(b<a){renderZone();return}
+ if(b-a+1>9){error(new Error('A TAP contact window may contain at most 9 samples. Select a shorter contact.'));renderZone();return}
+ const windows=zoneAdding?[...zoneWindows,[a,b]]:[[a,b]];windows.sort((v,w)=>v[0]-w[0]);
+ if(windows.some((v,i)=>i>0&&v[0]<=windows[i-1][1]+1)){error(new Error('Leave at least one sample between TAP windows.'));renderZone();return}
+ zoneWindows=windows;zoneAdding=false;renderZone()
+});
+$('zoneFinish').onclick=async()=>{if(zoneLocked()||!zonePlan||zonePlan.remaining)return;zoneLoading=true;zoneControls();
+ try{await api(zonePath()+'/finish',{});zonePlan=null;zoneWave=null;zoneWindows=[]}catch(e){error(e)}
+ finally{zoneLoading=false;zoneControls()}await loadZone()};
+document.addEventListener('keydown',ev=>{
+ if(!zoneVisible()||zoneLocked()||ev.repeat||ev.ctrlKey||ev.metaKey||ev.altKey||ev.shiftKey||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
+ const id=({'1':'zoneTap','2':'zoneNot','3':'zoneUnsure','z':'zoneUndo','Enter':'zoneFinish'})[ev.key];
+ if(id&&!$(id).disabled){ev.preventDefault();$(id).click()}
+});
+new ResizeObserver(()=>{if(zoneVisible()){drawZone(true);drawZone(false)}}).observe($('zoneCanvas'));
 setInterval(status,5000);
 if(OPEN_ACCESS)login();
 </script></body></html>

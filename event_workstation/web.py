@@ -20,7 +20,7 @@ import uvicorn
 from .engine import State,ROOT,stats,next_event,inspect_event,clip,answer,undo,TRUTH_POLICY,IMPACT_POLICY,learning_baseline,learning_history,teacher_quality
 from .jobs import Jobs
 from .active import POLICY as ACTIVE_POLICY
-from . import sessions,gold,verification,student_artifacts
+from . import sessions,gold,verification,student_artifacts,zones
 
 WEB=Path(__file__).resolve().parent/"index.html"
 
@@ -67,6 +67,16 @@ class GoldAdd(BaseModel):
 
 class GoldFinish(BaseModel):
     defer:bool=False
+
+class ZoneAnswer(BaseModel):
+    task:str=Field(pattern=r"^\d+:\d+$")
+    decision:Literal[-1,0,1]
+    windows:list[tuple[int,int]]=Field(default_factory=list,max_length=128)
+    request:str=Field(min_length=1,max_length=100)
+
+class ZoneAdd(BaseModel):
+    lo:int=Field(ge=0)
+    hi:int=Field(ge=0)
 
 class FrozenStart(BaseModel):
     session_id:str=Field(pattern="^[0-9a-f]{32}$")
@@ -290,6 +300,46 @@ def create_app(st,token,autostart=True,*,no_auth=False):
         with mutex:
             if st.get("final_used"):raise HTTPException(409,"Final evaluation frozen")
             return {"block":gold_call(gold.finish,sid,ident,body.defer)}
+
+    def zone_call(fn,*args):
+        try:return fn(st,*args)
+        except ValueError as e:raise HTTPException(409,str(e)) from e
+
+    @app.post("/api/zones/{sid}/current",dependencies=protected)
+    def zone_current(sid:str):
+        with mutex:
+            writable(allow_teacher=True)
+            return zone_call(zones.current,sid)
+
+    @app.get("/api/zones/{sid}/{ident}/waveform",dependencies=protected)
+    def zone_waveform(sid:str,ident:str):
+        with mutex:
+            writable(allow_teacher=True)
+            return zone_call(zones.waveform,sid,ident)
+
+    @app.post("/api/zones/{sid}/{ident}/answer",dependencies=protected)
+    def zone_answer(sid:str,ident:str,body:ZoneAnswer):
+        with mutex:
+            writable(allow_teacher=True)
+            return zone_call(zones.answer,sid,ident,body.task,body.decision,body.windows,body.request)
+
+    @app.post("/api/zones/{sid}/{ident}/add",dependencies=protected)
+    def zone_add(sid:str,ident:str,body:ZoneAdd):
+        with mutex:
+            writable(allow_teacher=True)
+            return zone_call(zones.add,sid,ident,body.lo,body.hi)
+
+    @app.post("/api/zones/{sid}/{ident}/undo",dependencies=protected)
+    def zone_undo(sid:str,ident:str):
+        with mutex:
+            writable(allow_teacher=True)
+            return zone_call(zones.undo,sid,ident)
+
+    @app.post("/api/zones/{sid}/{ident}/finish",dependencies=protected)
+    def zone_finish(sid:str,ident:str):
+        with mutex:
+            writable(allow_teacher=True)
+            return zone_call(zones.finish,sid,ident)
 
     @app.get("/api/frozen/preview",dependencies=protected)
     def frozen_preview():

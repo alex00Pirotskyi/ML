@@ -438,3 +438,26 @@ are selected, not unbiased physical ground truth. Neither fold 4 nor final fold
 fit may take longer and require additional disk space. New rounds preserve the
 last complete matrix during fitting, with revision, progress and stale status.
 Review remains available during the reference job. A manual refresh is available.
+
+### Activation-zone review (64 KiB model as review teacher)
+The default tab uses frozen out-of-fold sample probabilities from the latest
+64 KiB reference fit. Every consecutive probability run >0.50 is a review
+zone; independent impact hypotheses with no nearby activation are also queued.
+Priority is probability excess area and disagreement with provisional labels,
+not proof of event identity. All tasks for a recording must be answered before
+moving on. Click the overview to inspect an arbitrary location or add a missed
+area; drag the actual TAP window (1–9 raw samples), add more windows for doubles,
+or mark the entire region NOT TAP / UNSURE. A TAP answer explicitly labels the
+rest of its reviewed region NOT TAP. Existing point reviews remain intact in
+the database; exact zone decisions supersede them only inside the reviewed area.
+Undo is available while the recording is open. All answers are immediately saved.
+The reference model refits after ten zone changes, independently of the old
+event teacher. Both reference and production binary label assembly consume the
+same explicit ranges. The previous complete reference results and the active
+recording's frozen probability curve stay unchanged during fitting. Snapshot
+prediction arrays are stored under state/reference64/round-*/zone_predictions;
+keep snapshots referenced by unfinished zone plans. Fold 4 and final fold 0 are
+never used by zone review. The old point-review workflow remains available.
+The row confusion matrix for explicitly reviewed zones is reported separately;
+the reviewed-event metrics now include zone TAP windows and rejected activation
+intervals without counting an old point twice in the same reviewed area.

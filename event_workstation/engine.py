@@ -109,6 +109,19 @@ CREATE TABLE IF NOT EXISTS frozen_sample(
  expected INTEGER NOT NULL,decision INTEGER,request TEXT,answered REAL,
  PRIMARY KEY(run_id,ordinal),UNIQUE(run_id,event_id),UNIQUE(run_id,sha));
 CREATE INDEX IF NOT EXISTS frozen_sample_sha ON frozen_sample(sha);
+CREATE TABLE IF NOT EXISTS zone_file(
+ id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES named_session(id),
+ sha TEXT NOT NULL REFERENCES rec(sha),run TEXT NOT NULL,tasks TEXT NOT NULL,
+ opened REAL NOT NULL,finished REAL);
+CREATE UNIQUE INDEX IF NOT EXISTS zone_active_session ON zone_file(session_id) WHERE finished IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS zone_active_recording ON zone_file(sha) WHERE finished IS NULL;
+CREATE TABLE IF NOT EXISTS zone_review(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,plan_id TEXT NOT NULL REFERENCES zone_file(id),
+ sha TEXT NOT NULL REFERENCES rec(sha),task TEXT NOT NULL,
+ lo INTEGER NOT NULL,hi INTEGER NOT NULL,decision INTEGER NOT NULL CHECK(decision IN(-1,0,1)),
+ positive TEXT NOT NULL,request TEXT NOT NULL UNIQUE,created REAL NOT NULL,undone REAL);
+CREATE INDEX IF NOT EXISTS zone_review_sha ON zone_review(sha,undone);
+CREATE UNIQUE INDEX IF NOT EXISTS zone_review_active_task ON zone_review(plan_id,task) WHERE undone IS NULL;
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 
@@ -830,7 +843,7 @@ def stats(st):
                 scan_complete=st.get("scan_complete",False),
                 review_revision=st.get("review_revision",0),teacher_revision=st.get("teacher_revision",0),
                 fit_revision=st.get("fit_revision",0),teacher_fit_revision=st.get("teacher_fit_revision",-1),
-                acceptance_revision=st.get("acceptance_revision",-1))
+                acceptance_revision=st.get("acceptance_revision",-1),zone_revision=st.get("zone_revision",0))
 
 def next_event(st,mode="smart",with_reason=False):
     def result(row,reason):

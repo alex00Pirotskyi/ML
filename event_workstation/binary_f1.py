@@ -29,7 +29,7 @@ import train_tap_f1 as T
 
 TOTAL_TRIALS=40
 TRIALS_PER_FAMILY=TOTAL_TRIALS//2
-BINARY_POLICY="legacy-f1-human-verified-corrections-max9-v4"
+BINARY_POLICY="legacy-f1-human-zone-corrections-max9-v5"
 MAX_TAP_ROWS=9
 LABEL_OPTIONS=dict(TS.PRESETS["pressed"],top=(TS.TOP_DROP,TS.TOP_AFTER_MS),top_max_rows=MAX_TAP_ROWS)
 TOP_DROP,TOP_AFTER=LABEL_OPTIONS["top"]
@@ -88,7 +88,9 @@ def binary_labels(df,folder,name,events=()):
     # explicitly reviewed rows are excluded; broad candidate guards cannot
     # erase neighboring confirmed taps or their useful training examples.
     masks={key:np.zeros(len(t),bool) for key in ("auto_pos","auto_neg","human_pos","human_neg","human_unknown","move_old")}
+    zones=[e for e in events if e.get("zone")]
     for e in events:
+        if e.get("zone"):continue
         v=e["human"] if e["human"] is not None else e["auto"]
         if e["human"] is None and v not in (0,1):continue
         at=float(e["at"])
@@ -119,6 +121,13 @@ def binary_labels(df,folder,name,events=()):
     y[masks["move_old"]&~hp]=-1
     y[hn]=0;y[hp]=1
     y[hu|(hp&hn)]=-1
+    if zones:
+        from .zones import apply
+        explicit,touched=apply(y,zones)
+        anchors.update(np.flatnonzero(explicit).tolist())
+        counts["human_zone_rows"]=int(touched.sum())
+        counts["human_zone_positive_rows"]=int(explicit.sum())
+        counts["human_zones"]=len(zones)
     counts["overlap_cap_unknown_rows"]=cap_positive_runs(y,p["ex"].max(1),anchors)
     counts["corrected_positive_rows"]=int(np.count_nonzero(y==1))
     counts["unknown_rows"]=int(np.count_nonzero(y<0))
@@ -152,6 +161,8 @@ def canonical_records(st):
                 item={k:e[k] for k in ("id","at","human_at","human","auto","seed","role")}
                 item["auto"]=auto
                 events[e["sha"]].append(item)
+        from .zones import corrections as zone_corrections
+        for sha,z in zone_corrections(c).items():events[sha].extend(z)
     recs=[]
     for row in rows:
         rel=row["path"].removesuffix(".gz")
