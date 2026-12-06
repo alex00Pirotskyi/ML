@@ -198,16 +198,28 @@ def row_weights(y, t, folder, name, hand=DEFAULT_HAND_WEIGHT, neg=DEFAULT_NEG_WE
 
 
 # ================================================================================================ base fields
-def base_fields(df, rel, lite, aug=False):
+def base_fields(df, rel, lite, aug=False, placement=None):
     """(rows x base fields float32, base column names): the raw p_core fields (+ Lean-lite from DATA_TAP_LEAN8).
     aug: the recording's training augmentation (tap_f1_augment.draw, seeded by its file name) is applied to the EMG
     PSD codes and WL first, so Lean-lite is computed from the changed WL, as the firmware would."""
     raw_cols = [c for c in df.columns if c.startswith("p_core->")]
     B = df[raw_cols].to_numpy(np.float32)
-    if aug:
+    if placement is not None:
+        B = AUG.apply(B, raw_cols, placement)
+    elif aug:
         B = AUG.apply(B, raw_cols, AUG.draw(Path(rel).name))
     if not lite:
         return B, raw_cols
+    if os.environ.get("TAP_F1_COMPUTE_FRAMES") == "1":
+        # Same frame counter as generate_lean8_features.compute(), with
+        # no need to materialize a second full copy of every recording.
+        import sys
+        sys.path.insert(0, str(ROOT / "research" / "gesture"))
+        import generate_lean8_features as G
+        rows = G.frame_rows(df[G.PSD_NOW].to_numpy(np.int64), df[G.WL].to_numpy(np.float64))
+        frames = np.zeros(len(df), np.int64)
+        frames[rows] = 1
+        return np.hstack([B, F.lite_rows(B, raw_cols, np.cumsum(frames))]), raw_cols + F.LITE_COLUMNS
     lp = _source(rel.replace("DATA_TAP/", "DATA_TAP_LEAN8/", 1))
     if not lp.exists():
         raise FileNotFoundError(f"{lp}: Lean-lite needs the Lean-8 frame counter (or --no-lite)")

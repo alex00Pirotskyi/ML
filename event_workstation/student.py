@@ -439,7 +439,7 @@ def _bundle(out):
     """Archive only exported artifacts and reports, never temporary matrices."""
     tmp=out/"models.zip.tmp"
     roots=("report.json","progress.json","optuna_trials.json","feature_schema.json",
-           "model_info.json","model.joblib","TAP_EVENT.h")
+           "model_info.json","model.joblib","TAP_EVENT.h","label_summary.json","selected_features.json")
     with zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED,compresslevel=3) as z:
         for name in roots:
             p=out/name
@@ -628,6 +628,11 @@ def final_eval(st):
     # One-shot lock BEFORE reading final signals; even a failed eval consumes
     # the final holdout for development purposes.
     st.set("final_used",{"student":stamp,"time":time.time()})
+    saved=json.loads((out/"report.json").read_text())
+    if saved.get("pipeline","").startswith("legacy-f1-"):
+        from .binary_f1 import final_eval as binary_final_eval
+        binary_final_eval(st,stamp)
+        return
     model=load(out/"model.joblib")["model"]
     rec=validation_records(st,FINAL,final=True)
     report={"nominal":metrics(model,rec,"nominal"),"placement":metrics(model,rec,"stress"),

@@ -68,7 +68,7 @@ def worker(st,action,settings):
                 refresh_acceptance(st)
             elif action=="train":
                 st.set("active_student",None)
-                from .student import train
+                from .binary_f1 import train
                 if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
                     teacher(st)
                 elif st.get("review_revision",0)!=st.get("acceptance_revision",-1):

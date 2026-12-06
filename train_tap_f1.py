@@ -132,6 +132,9 @@ FOLD_ROADMAP_PATH = Path("DATA/fold_roadmap_files.json")
 FOLD_ROADMAP_DATA_ROOT = Path("DATA")
 FOLD_ROADMAP_DATASET = "DATA_TAP"  # or "DATA_LONG_PRESS" / "DATA_FIT_CHECK"
 TEST_FOLD_ID = 0                    # choose 0..4; final test is NEVER used for tuning
+# Optional pre-reserved folds for a development-only workstation run.
+# Default empty: standalone train_tap_f1.py behaves exactly as before.
+EXCLUDED_ROADMAP_FOLDS: Tuple[int, ...] = ()
 # False is intentional: refined/RFE CSVs are often reserialized after organizing.
 # Set True only for an unchanged, byte-identical snapshot of the organizer output.
 FOLD_VERIFY_OUTPUT_SHA256 = False
@@ -492,7 +495,11 @@ def _roadmap_file_selection(data_folder: Path) -> list[tuple[Path, int, int, str
                     f"CSV content changed since fold roadmap export: {path}. "
                     "Turn FOLD_VERIFY_OUTPUT_SHA256=False for intentionally processed CSVs."
                 )
-    fold_counts = {i: sum(x[1] == i for x in records) for i in range(client.n_folds)}
+    excluded = set(EXCLUDED_ROADMAP_FOLDS)
+    if any(x[1] in excluded for x in records):
+        raise ValueError("A reserved roadmap fold was supplied as training input")
+    fold_counts = {i: sum(x[1] == i for x in records)
+                   for i in range(client.n_folds) if i not in excluded}
     if not all(fold_counts.values()):
         raise ValueError(
             f"At least one fixed roadmap fold is empty in {data_folder}: {fold_counts}"
@@ -1179,13 +1186,15 @@ def make_roadmap_holdout_and_cv(
     y = np.asarray(y)
     if not (len(groups) == len(folds) == len(class_ids) == len(y)):
         raise ValueError("groups, roadmap_folds, class_ids and y must have equal length")
-    expected_folds = set(range(client.n_folds))
+    expected_folds = set(range(client.n_folds)) - set(EXCLUDED_ROADMAP_FOLDS)
     actual_folds = set(int(x) for x in np.unique(folds))
     if actual_folds != expected_folds:
         raise ValueError(f"Input missing/has extra roadmap folds: {actual_folds}, expected {expected_folds}")
     if not 0 <= test_fold < client.n_folds:
         raise ValueError(f"TEST_FOLD_ID must be in range 0..{client.n_folds - 1}")
-    available_cv_folds = [i for i in range(client.n_folds) if i != test_fold]
+    if test_fold not in expected_folds:
+        raise ValueError("Holdout must not be a reserved fold")
+    available_cv_folds = [i for i in sorted(expected_folds) if i != test_fold]
     if not 2 <= int(requested_folds) <= len(available_cv_folds):
         raise ValueError(f"CV_FOLDS must be 2..{len(available_cv_folds)} for this roadmap")
 
@@ -1309,6 +1318,7 @@ def write_roadmap_split_report(
         "target_rule": "source_state_gt_zero_and_class_equals_target",
         "required_classes": [int(value) for value in classes],
         "test_fold_id": int(TEST_FOLD_ID),
+        "excluded_roadmap_folds": list(EXCLUDED_ROADMAP_FOLDS),
         "cv_validation_folds": list(cv_validation_folds),
         "holdout": {
             "train": side(train_indices),
@@ -2268,7 +2278,7 @@ def _validate_study_identity(
         "roadmap_test_fold": int(TEST_FOLD_ID),
         "roadmap_cv_validation_folds": [
             int(f) for f in range(_configured_roadmap().n_folds)
-            if f != int(TEST_FOLD_ID)
+            if f != int(TEST_FOLD_ID) and f not in EXCLUDED_ROADMAP_FOLDS
         ][:int(CV_FOLDS)],
         "roadmap_file_sha256": _roadmap_sha256(),
     }
@@ -2296,6 +2306,7 @@ def optimize_tree_simple(
     fold_cache: str = FOLD_CACHE_MODE,
     permutation_top_ranks: int = PERMUTATION_TOP_RANKS,
     permutation_max_rows: int = PERMUTATION_MAX_ROWS,
+    trial_callback=None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Path]:
     """Load once, then optimize XGBoost and LightGBM in independent sequential studies."""
 
@@ -2466,6 +2477,7 @@ def optimize_tree_simple(
                 ),
                 n_trials=family_trials,
                 n_jobs=family_optuna_jobs,
+                callbacks=[lambda study, trial: trial_callback(model_type, trial)] if trial_callback else None,
                 gc_after_trial=False,
                 show_progress_bar=False,
             )

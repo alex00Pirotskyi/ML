@@ -366,3 +366,26 @@ partial/zero cores and observed four-sample coverage after warmup. It uses
 a read-only SQLite snapshot and checked development TAP/SWIPE recordings
 only. The current label revision is reported alongside any existing run
 revision. No training, label changes or final-fold access occur.
+
+### Production-direction binary F1 trainer
+Start training now invokes the actual repository train_tap_f1.py
+optimize_tree_simple() with original F1-at-0.85 / size search, file folds,
+preprocessing, feature selection and final fit. The dataset adapter uses
+existing tap_signal pressed labels with tight top settings (0.3 decades,
+40 ms after peak, original minimum rows), preserves soft/second contacts,
+and applies explicit human and gated teacher corrections. No regression
+shoulders or minimum four-run target exclusion. This intentionally uses
+pressed+top rather than the old pretrained teacher's tight confidence
+filter: the current workstation teacher and reviewer provide corrections,
+without importing a potentially leaked historical teacher. Unresolved
+proposals are not all erased from the original signal baseline; genuine
+uncertainty and explicit unsure/conflicts are excluded. Original RFE,
+within-channel EMG, no WL, Lean-lite, placement augmentation, row thinning
+and sample weights are reused. Only checked files; folds 1–3 train/CV,
+4 development validation, 0 completely reserved. 40 total trials (20 per
+family), 14 KiB budget, native Pareto export up to five per family. The
+server saves and displays native binary TAP headers, CV F1 and event replay
+metrics. F1 ranks candidates; FP caps are diagnostic and readiness checks,
+not a filter that ranks non-responsive models first. Old regression runs
+remain available; old regression-driven review hints are cleared after a
+successful binary run. Full actual-corpus quality must be tested on device.

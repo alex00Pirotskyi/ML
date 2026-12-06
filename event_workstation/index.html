@@ -43,7 +43,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <div class="overview-tip">Whole recording · click a marker or any empty location to inspect the full-resolution waveform.</div>
 <div class="context-wrap"><canvas id="context"></canvas></div>
 <div class="canvas-wrap"><canvas id="plot"></canvas></div>
-<div id="selectedLabel" class="selected-label"></div><div id="details" class="small hidden"></div><div class="bar"><span class="small">Amber = proposed peak / measured seed region. Colored markers = effective event labels, not final regression targets. Click within ±100 ms of the current peak to adjust it.</span><button id="resetPeak">Reset peak</button><span id="shift" class="small"></span></div>
+<div id="selectedLabel" class="selected-label"></div><div id="details" class="small hidden"></div><div class="bar"><span class="small">Amber = proposed peak / measured seed region. Colored markers = effective event decisions; the original binary signal labels are corrected during dataset construction. Click within ±100 ms of the current peak to adjust it.</span><button id="resetPeak">Reset peak</button><span id="shift" class="small"></span></div>
 <div class="card" style="margin:10px 0;padding:12px" id="teacherConfidence"><div class="bar"><strong>Teacher TAP score</strong><strong id="tapProbability" class="right" style="font-size:23px;font-variant-numeric:tabular-nums">—</strong></div><div class="progress" style="height:8px;margin:8px 0"><div id="tapProbabilityBar"></div></div><div class="small" id="teacherConfidenceDetail"></div></div>
 <div class="actions"><button id="tap" class="tap"><span class="key">1</span>TAP</button><button id="notTap" class="no"><span class="key">2</span>NOT TAP</button><button id="unsure" class="unsure"><span class="key">3</span>UNSURE</button><button id="undo"><span class="key">Z</span>Undo</button><button id="finishFile" class="primary" disabled><span class="key">Enter</span><span id="finishFileLabel">Next recording</span></button></div>
 <div id="goldSequence" class="hidden">
@@ -65,7 +65,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 </div>
 <div class="card teacher-quality">
  <div class="bar"><h2 style="margin:0">Train embedded model</h2><span id="simpleTrainStatus" class="small right"></span></div>
- <p class="small">40 Optuna trials · top 10 models · 14 KiB · fixed threshold 0.85</p>
+ <p class="small">Binary F1 · 20 LightGBM + 20 XGBoost trials · up to 10 Pareto models · 14 KiB · fixed 0.85</p>
  <button id="train" class="primary" style="width:100%;padding:15px;font-size:16px">Start training</button>
  <div id="simpleStudentResult" class="small" style="margin-top:12px"></div>
  <div id="liveTraining" class="hidden" style="margin-top:16px">
@@ -81,7 +81,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
  <div id="runFolder" class="small" style="margin:10px 0;overflow-wrap:anywhere"></div>
  <div class="bar" id="runDownloads"><button id="copyRunPath">Copy folder path</button><button id="downloadBundle" class="primary">Download all models (.zip)</button></div>
  <p id="runNote" class="small"></p>
- <div style="overflow:auto"><table id="modelsTable"><thead><tr><th>Rank / trial</th><th>Size</th><th>Recall</th><th>Placement</th><th>4 samples</th><th>FP caps</th><th>Files</th></tr></thead><tbody id="modelRows"></tbody></table></div>
+ <div style="overflow:auto"><table id="modelsTable"><thead><tr><th>Rank / trial</th><th>Size</th><th>CV F1</th><th>Recall</th><th>Placement</th><th>4 samples</th><th>FP caps</th><th>Files</th></tr></thead><tbody id="modelRows"></tbody></table></div>
  <details id="runFileDetails"><summary class="small" style="cursor:pointer;margin:12px 0">Browse all run files</summary><div id="runFiles"></div></details>
  <div id="artifactNotice" class="small" aria-live="polite"></div>
  <div id="artifactPreview" class="hidden" style="margin-top:12px">
@@ -821,15 +821,16 @@ function renderStudentRuns(){
  const active=data.training&&(!data.active||run?.id===data.active);
  const show=active||!!p.stage||job.action==='train'&&['failed','interrupted'].includes(job.status);
  $('liveTraining').classList.toggle('hidden',!show);
- const stages={snapshot:'Freezing labels',validation:'Preparing validation files',prepare_tight:'Preparing tight targets',prepare_wide:'Preparing wide targets',optuna:'Optuna optimization',export:'Exporting selected models',mining:'Mining development errors',packaging:'Packaging models',complete:'Training complete',failed:'Training failed'};
+ const stages={snapshot:'Freezing labels',binary_labels:'Building original binary labels',features:'Original feature selection (RFE)',build_dataset:'Writing F1 dataset',validation:'Preparing validation files',prepare_tight:'Preparing tight targets',prepare_wide:'Preparing wide targets',optuna:'Optuna optimization',export:'Exporting selected models',mining:'Mining development errors',packaging:'Packaging models',complete:'Training complete',failed:'Training failed'};
  $('trainingStage').textContent=active&&!data.active?'Refreshing teacher / preparing run':stages[p.stage]||(run?.state||'');
  const total=p.total||40,done=p.completed||0;
  $('trialProgress').max=total;$('trialProgress').value=done;
  if(active&&!data.active){$('trialProgress').value=0;$('trialCount').textContent='Preparing'}
+ else if(['binary_labels','build_dataset'].includes(p.stage))$('trialCount').textContent=(p.files||0)+' / '+(p.file_total||0)+' recordings';
  else if(p.stage==='export')$('trialCount').textContent=(p.exported||0)+' / '+(p.export_total||10)+' exports';
  else $('trialCount').textContent=done+' / '+total+' trials';
  const best=run?.best;
- $('liveBest').textContent=best?'Best completed trial · '+fmtBytes(best.bytes)+' · '+fmtPct(best.recall)+' recall · '+fmtPct(best.stress)+' placement · '+fmtPct(best.four)+' four samples · '+(best.caps?'FP caps passed':'FP caps not met'):'';
+ $('liveBest').textContent=p.best_cv!=null?'Best CV F1 · '+fmtPct(p.best_cv):best?'Best completed trial · '+fmtBytes(best.bytes)+' · '+fmtPct(best.recall)+' recall · '+fmtPct(best.stress)+' placement · '+fmtPct(best.four)+' four samples · '+(best.caps?'FP caps passed':'FP caps not met'):'';
  $('trainingError').textContent=active?'':((run?.id===data.active||!data.active)&&job.action==='train'&&['failed','interrupted'].includes(job.status)?job.error||'Training interrupted':p.error||'');
  $('trainingLog').textContent=(active||run?.id===data.active||!data.active)&&job.action==='train'?job.log||'Waiting for worker log…':'Live log belongs to the latest server job.';
  // Rebuild the file browser only when artifacts/selection change, not
@@ -857,8 +858,8 @@ function renderStudentRuns(){
  for(const m of run.models){
   const tr=document.createElement('tr'),path=m.folder?m.folder+'/':'';
   const rankLabel='#'+m.rank+(m.trial==null?'':' · T'+(m.trial+1));
-  const rankCell=modelCell(tr,rankLabel);rankCell.title=m.name||'';
-  modelCell(tr,fmtBytes(m.bytes));modelCell(tr,fmtPct(m.recall));modelCell(tr,fmtPct(m.stress));
+  const rankCell=modelCell(tr,rankLabel+(m.cv_f1==null?'':' · '+m.name));rankCell.title=m.name||'';
+  modelCell(tr,fmtBytes(m.bytes));modelCell(tr,fmtPct(m.cv_f1));modelCell(tr,fmtPct(m.recall));modelCell(tr,fmtPct(m.stress));
   modelCell(tr,fmtPct(m.four));modelCell(tr,m.caps?'Pass':'Fail');
   const td=modelCell(tr,'');const actions=document.createElement('div');actions.className='bar';actions.style.gap='5px';td.append(actions);
   if(names.has(path+'TAP_EVENT.h'))modelButton(actions,'Copy C',()=>previewArtifact(run.id,path+'TAP_EVENT.h',true));

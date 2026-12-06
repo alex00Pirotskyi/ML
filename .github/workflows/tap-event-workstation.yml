@@ -15,6 +15,11 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /event_workstation/
+            /train_tap_f1.py
+            /build_tap_f1_dataset.py
+            /select_tap_f1_features.py
+            /gesture_constants.py
+            /evaluate_tap_f1.py
             /claude_labeling/*.py
             /fold_split.py
             /export_plus.py

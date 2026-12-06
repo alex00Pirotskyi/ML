@@ -6,7 +6,7 @@ import re
 RUN_ID=re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{1,6}\Z")
 ROOT_FILES={"TAP_EVENT.h","model.joblib","model_info.json","feature_schema.json",
             "report.json","progress.json","events.json","optuna_trials.json",
-            "optuna_study.sqlite3","training_status.json","final_report.json","models.zip"}
+            "optuna_study.sqlite3","training_status.json","final_report.json","models.zip","label_summary.json","selected_features.json"}
 RANK_FILES={"TAP_EVENT.h","model.joblib","model_info.json","feature_schema.json","report.json"}
 
 def run_path(st,run_id):
@@ -54,6 +54,7 @@ def _brief(row):
     m=row.get("nominal",{});s=row.get("placement",{})
     return {"rank":row.get("rank"),"trial":row.get("trial"),"folder":row.get("folder"),
             "name":row.get("model"),"bytes":row.get("size_bytes",row.get("bytes")),
+            "cv_f1":row.get("cv_f1"),"f1":row.get("f1"),
             "recall":m.get("recall"),"stress":s.get("recall"),
             "four":m.get("four_fraction"),"stress_four":s.get("four_fraction"),
             "double":m.get("double_both"),"stress_double":s.get("double_both"),

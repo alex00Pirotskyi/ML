@@ -1,0 +1,360 @@
+"""Workstation adapter for the repository's ORIGINAL binary F1 trainer.
+
+Signal labels use tap_signal's existing pressed preset with the tight top
+block. Human decisions override their own contact blocks. Only gate-approved
+automatic event decisions alter that baseline; a low score alone never
+removes a soft or second contact. All remaining binary trainer logic,
+feature elimination, row weighting, augmentation, CV and Pareto fitting
+come from the existing repository code.
+"""
+from __future__ import annotations
+from collections import Counter,defaultdict
+from concurrent.futures import ProcessPoolExecutor
+import json
+import os
+from pathlib import Path
+import shutil
+import threading
+import time
+
+import numpy as np
+import pandas as pd
+from joblib import dump,load
+import lightgbm as lgb
+import optuna
+from . import student as S
+from .engine import ROOT,LIGHT,POS,NEG,TS,decision,data_path,read_df,atomic_json,digest,load_roadmap,FILE_PLAN
+import build_tap_f1_dataset as B
+import train_tap_f1 as T
+
+TOTAL_TRIALS=40
+TRIALS_PER_FAMILY=TOTAL_TRIALS//2
+BINARY_POLICY="legacy-f1-human-corrections-v1"
+LABEL_OPTIONS=dict(TS.PRESETS["pressed"],top=TS.PRESETS["tight"]["top"])
+TOP_DROP,TOP_AFTER=LABEL_OPTIONS["top"]
+
+def binary_labels(df,folder,name,events=()):
+    if folder in NEG:return np.zeros(len(df),np.int8),{"baseline_positive_rows":0,"human_tap":0,"human_not_tap":0,"human_unsure":0,"teacher_tap":0,"teacher_not_tap":0}
+    if folder not in POS:raise ValueError("Not a TAP dataset category")
+    sig=TS.signals(df);t=sig["t"]
+    y,J,q=TS.label(sig,folder,name,opts=LABEL_OPTIONS)
+    y=np.asarray(y,np.int8).copy()
+    counts=Counter(baseline_positive_rows=int(np.count_nonzero(y==1)),baseline_taps=int(q.get("taps",0)))
+    # Match the old labeler's preparation and top_block exactly, including
+    # its minimum observed rows. Do not impose the regression duration gate.
+    down,up,_=TS.presses(t,sig["ptr"])
+    if len(down)>1:
+        keep=np.r_[True,(down[1:]-up[:-1])>=TS.BOUNCE_MS]
+        gi=np.cumsum(keep)-1
+        down=down[keep];up=np.array([up[gi==i].max() for i in range(gi.max()+1)])
+    p=TS.prepare(sig,guard_edges=np.r_[down,up])
+    jolts=J.to_dict("records")
+    def block(at,match=True):
+        if not np.isfinite(at) or at<t[0] or at>t[-1]:return slice(0,0)
+        z=min(jolts,key=lambda x:abs(float(x["t"])-at),default=None) if match else None
+        if z is not None and abs(float(z["t"])-at)<=20:
+            k=int(z["k"]);axis=int(z["axis"]);height=float(z["h"])
+        else:
+            k=int(np.argmin(abs(t-at)));axis=int(np.argmax(p["ex"][k]));height=float(p["ex"][k,axis])
+        lo,hi=TS.top_block(t,p["ex"][:,axis],k,height,TOP_DROP,TOP_AFTER)
+        return slice(lo,hi+1)
+    # Independent masks make overrides order invariant. Only contradictory
+    # explicitly reviewed rows are excluded; broad candidate guards cannot
+    # erase neighboring confirmed taps or their useful training examples.
+    masks={key:np.zeros(len(t),bool) for key in ("auto_pos","auto_neg","human_pos","human_neg","human_unknown","move_old")}
+    for e in events:
+        v=e["human"] if e["human"] is not None else e["auto"]
+        if e["human"] is None and v not in (0,1):continue
+        at=float(e["at"])
+        shift=e["human_at"] if e["human"] is not None else None
+        current=float(shift) if shift is not None else at
+        if e["human"] is not None:
+            key={1:"human_pos",0:"human_neg",-1:"human_unknown"}[int(v)]
+            counts[{1:"human_tap",0:"human_not_tap",-1:"human_unsure"}[int(v)]]+=1
+            if v==1 and shift is not None and abs(current-at)>1e-6:
+                masks["move_old"][block(at)]=True
+                masks[key][block(current,False)]=True
+            else:
+                # Negative/unsure refers to the candidate, not a wide
+                # time span or a different contact near it.
+                masks[key][block(at)]=True
+        else:
+            key="auto_pos" if v==1 else "auto_neg"
+            counts["teacher_tap" if v==1 else "teacher_not_tap"]+=1
+            masks[key][block(at)]=True
+    ap,an=masks["auto_pos"],masks["auto_neg"]
+    y[ap&~an]=1
+    # A gated non-event can contradict a baseline contact; uncertain
+    # conflicting automatic evidence stays unknown rather than forcing 0.
+    auto_conflict=an&(y==1)
+    y[an&~auto_conflict]=0
+    y[auto_conflict|(ap&an)]=-1
+    hp,hn,hu=masks["human_pos"],masks["human_neg"],masks["human_unknown"]
+    y[masks["move_old"]&~hp]=-1
+    y[hn]=0;y[hp]=1
+    y[hu|(hp&hn)]=-1
+    counts["corrected_positive_rows"]=int(np.count_nonzero(y==1))
+    counts["unknown_rows"]=int(np.count_nonzero(y<0))
+    counts["explicit_conflict_rows"]=int(np.count_nonzero(hp&hn))
+    return y,dict(counts)
+
+def label_one(job):
+    rel,path,sha,events=job
+    src=B._source(rel)
+    df,_=read_df(src,sha)
+    folder=src.parent.name
+    y,counts=binary_labels(df,folder,src.name,events)
+    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+    np.save(path,y,allow_pickle=False)
+    return dict(rel=rel,rows=len(df),positive_rows=int((y==1).sum()),
+                negative_rows=int((y==0).sum()),unknown_rows=int((y<0).sum()),**{k:v for k,v in counts.items() if k!="unknown_rows"})
+
+def canonical_records(st):
+    client=load_roadmap(ROOT/"DATA"/"fold_roadmap_files.json",ROOT/"DATA")
+    if client.plan!=FILE_PLAN:raise RuntimeError("Expected canonical gesture-aware recording roadmap")
+    by_path={B._rel(rec):rec for rec in client.get_records("DATA_TAP") if rec.fold_id in (1,2,3,4)}
+    with st.connect() as c:
+        c.execute("BEGIN")
+        rows=[dict(v) for v in c.execute("SELECT * FROM rec WHERE quality='checked' AND fold IN(1,2,3,4) ORDER BY path")]
+        events=defaultdict(list)
+        for e in c.execute(LIGHT+" AND r.fold IN(1,2,3) AND r.kind IN('TAP','SWIPE') ORDER BY e.sha,e.at,e.id"):
+            # The baseline labels do not depend on teacher score. The
+            # only teacher-derived corrections are existing gated auto labels.
+            if e["human"] is not None or e["auto"] in (0,1):
+                events[e["sha"]].append({k:e[k] for k in ("id","at","human_at","human","auto","seed","role")})
+    recs=[]
+    for row in rows:
+        rel=row["path"].removesuffix(".gz")
+        rec=by_path.get(rel)
+        if rec is None or rec.fold_id!=row["fold"] or rec.category!=row["kind"]:
+            raise RuntimeError("Recording no longer matches canonical roadmap: "+rel)
+        if data_path(row["path"]).resolve()!=B._source(rel).resolve():
+            raise RuntimeError("Recording source path changed: "+rel)
+        recs.append((rec,row))
+    if {row["fold"] for _,row in recs}!={1,2,3,4}:raise RuntimeError("Checked data must cover folds 1,2,3,4")
+    return client,recs,events
+
+def feature_matrix(df,rel,names,placement=None):
+    base,cols=B.base_fields(df,rel,B.F.needs_lite(names),placement=placement)
+    maker=B.F.FeatureMaker(cols,names)
+    X=maker(base)
+    # Same integer/ratio serialization semantics as build_tap_f1_dataset.write_one.
+    keep=set(maker.float_columns)
+    integers=[i for i in range(len(names)) if i not in keep]
+    if integers:X[:,integers]=np.round(X[:,integers])
+    return X
+
+class Predictor:
+    def __init__(self,container):
+        self.container=container
+    def predict(self,X):
+        c=self.container
+        a=np.ascontiguousarray(X[:,np.asarray(c["indices"],int)],np.float32)
+        pre=c.get("preprocessor")
+        if pre is not None:a=np.asarray(pre.transform(a),np.float32)
+        m=c["model"]
+        if isinstance(m,lgb.LGBMModel):return m.booster_.predict(a,num_threads=1)
+        # Small per-recording inference is faster with a single worker.
+        return m.get_booster().inplace_predict(a) if hasattr(m,"get_booster") else m.predict_proba(a)[:,1]
+
+def validation_records(st,names,fold=S.VALID,final=False):
+    if fold==S.FINAL and not final:raise RuntimeError("Final fold requires explicit final evaluation")
+    with st.connect() as c:
+        rows=[dict(x) for x in c.execute("SELECT * FROM rec WHERE fold=? AND quality=? ORDER BY sha",(fold,"reserved" if final else "checked"))]
+    records=[]
+    contact=S.ContactModel() if final else None
+    for i,r in enumerate(rows):
+        df,_=read_df(data_path(r["path"]),r["sha"])
+        if final and S.contact_quality(df,contact)!="checked":continue
+        rel=r["path"].removesuffix(".gz")
+        t=TS.signals(df)["t"]
+        refs,like=S.recording_refs(df,r["kind"],Path(rel).name)
+        records.append(dict(t=t,X=feature_matrix(df,rel,names),
+            stress=feature_matrix(df,rel,names,B.AUG.stress(Path(rel).name,"placement")),
+            refs=refs,like=like,kind=r["kind"],subtype=r["subtype"]))
+        if i%100==0:print("F1 EVENT VALIDATION",i,len(rows),flush=True)
+    if not records:raise RuntimeError("No checked evaluation recordings")
+    return records
+
+def configure_trainer():
+    # Isolate configuration in the existing dedicated worker subprocess.
+    T.EXCLUDED_ROADMAP_FOLDS=(S.FINAL,)
+    T.TEST_FOLD_ID=S.VALID;T.CV_FOLDS=3
+    T.MAX_MODEL_SIZE_BYTES=S.BUDGET
+    T.OBJECTIVE="f1";T.OBJECTIVE_LABEL="F1";T.DEFAULT_THRESHOLD=S.FIRE
+    T.TRAINING_CPU_BUDGET=S.threads()
+    T.XGBOOST_OPTUNA_JOBS=min(4,T.TRAINING_CPU_BUDGET)
+    T.LIGHTGBM_OPTUNA_JOBS=min(4,T.TRAINING_CPU_BUDGET)
+    T.XGBOOST_MODEL_THREADS=0;T.LIGHTGBM_MODEL_THREADS=0
+    B.TEST_FOLD=S.VALID
+    os.environ["TAP_F1_COMPUTE_FRAMES"]="1"
+
+def train(st,settings):
+    if not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Initialize first")
+    if st.get("final_used"):raise RuntimeError("Final fold already opened")
+    configure_trainer()
+    stamp=time.strftime("%Y%m%d-%H%M%S")+"-"+str(time.time_ns()%1000000)
+    out=st.path/"students"/stamp;out.mkdir(parents=True)
+    work=out/"_work";work.mkdir();data=work/"csv";data.mkdir()
+    legacy=out/"legacy_f1";legacy.mkdir()
+    meta=work/"labels_meta";meta.mkdir()
+    label_dir=meta/"labels";label_dir.mkdir()
+    st.set("active_student",stamp)
+    review_revision=st.get("review_revision",0);fit_revision=st.get("fit_revision",0)
+    reports=[];finished=0
+    def stage(name,**extra):S.train_progress(out,name,finished,total=TOTAL_TRIALS,**extra)
+    try:
+        stage("snapshot")
+        client,records,corrections=canonical_records(st)
+        # No row-level teacher from an older experiment (which may have
+        # fitted on fold 0 or 4) is imported. Retain the corrections only.
+        atomic_json(out/"events.json",{"policy":BINARY_POLICY,"review_revision":review_revision,
+            "fit_revision":fit_revision,"records":[{"sha":r["sha"],"path":r["path"],"fold":r["fold"],"kind":r["kind"]} for _,r in records],
+            "corrections":dict(corrections)})
+        signature=digest((out/"events.json").read_bytes())
+        workers=min(16,S.threads())
+        stage("binary_labels",files=0,file_total=len(records))
+        jobs=[]
+        for rec,row in records:
+            rel=B._rel(rec)
+            path=label_dir/rec.category/(Path(rel).name+".npy")
+            jobs.append((rel,str(path),row["sha"],corrections.get(row["sha"],[])))
+        summaries=[]
+        with ProcessPoolExecutor(workers,mp_context=B._ctx()) as ex:
+            for i,result in enumerate(ex.map(label_one,jobs,chunksize=4),1):
+                summaries.append(result)
+                if i%50==0 or i==len(jobs):
+                    stage("binary_labels",files=i,file_total=len(jobs))
+                    print("BINARY LABELS",i,len(jobs),flush=True)
+        atomic_json(out/"label_summary.json",summaries)
+        # The original RFE sampler and CSV writer, exact defaults for
+        # row share, weights, within-channel EMG, no absolute WL and aug.
+        recs=[rec for rec,_ in records]
+        raw_cols=[c for c in pd.read_csv(B._source(B._rel(recs[0])),nrows=0).columns if c.startswith("p_core->")]
+        stage("features")
+        names=B.select_inputs(recs,label_dir,meta,B.DEFAULT_TAP_ROW_SHARE,False,True,
+            B.DEFAULT_RFE_ROWS,workers,raw_cols,{"signature":signature},client.data_fingerprint,print,
+            emg=B.F.DEFAULT_EMG,aug=True)
+        shutil.copyfile(meta/"selected_features.json",out/"selected_features.json")
+        schema=out/"feature_schema.json"
+        atomic_json(schema,{"feature_names":names,"feature_count":len(names),
+                            "feature_map":{str(i):name for i,name in enumerate(names)}})
+        stage("build_dataset",files=0,file_total=len(records))
+        wts=(B.DEFAULT_HAND_WEIGHT,B.DEFAULT_NEG_WEIGHT,B.DEFAULT_NEG_ROWS,B.DEFAULT_FIST_WEIGHT,B.DEFAULT_FINGER_WEIGHT)
+        writes=[]
+        for rec,row in records:
+            rel=B._rel(rec)
+            writes.append((rel,str(label_dir/rec.category/(Path(rel).name+".npy")),
+                           str(data/rec.category/Path(rel).name),names,B.DEFAULT_TAP_ROW_SHARE,rec.fold_id!=S.VALID,wts))
+        with ProcessPoolExecutor(workers,mp_context=B._ctx()) as ex:
+            for i,result in enumerate(ex.map(B.write_one,writes,chunksize=4),1):
+                if str(result.get("status","")).startswith("error"):raise RuntimeError(str(result))
+                if i%50==0 or i==len(writes):stage("build_dataset",files=i,file_total=len(writes))
+        stage("optuna")
+        lock=threading.Lock()
+        def callback(family,trial):
+            nonlocal finished
+            with lock:
+                finished+=1
+                values=list(trial.values) if trial.values is not None else None
+                row={"family":family,"trial":trial.number,"state":trial.state.name,"params":trial.params,
+                     "cv_f1":float(values[0]) if values else None,
+                     "bytes":trial.user_attrs.get("mean_size_bytes")}
+                reports.append(row)
+                atomic_json(out/"progress.json",reports)
+                atomic_json(out/"optuna_trials.json",reports)
+                good=[v["cv_f1"] for v in reports if v["cv_f1"] is not None]
+                stage("optuna",family=family,best_cv=max(good) if good else None)
+        # This is the original trainer, not a rewritten objective, search,
+        # data loader, feature ranking, preprocessing or final model fit.
+        models,infos,original_schema=T.optimize_tree_simple("TAP",n_trials=TOTAL_TRIALS,
+            output_dir=legacy,data_folder=data,model_types=T.MODEL_FAMILY_ORDER,
+            trials_by_model={name:TRIALS_PER_FAMILY for name in T.MODEL_FAMILY_ORDER},
+            resume=False,csv_workers=workers,trial_callback=callback)
+        schema_doc=json.loads(Path(original_schema).read_text())
+        atomic_json(schema,schema_doc)
+        names=schema_doc["feature_names"]
+        # Preserve the original F1 ordering. Event replay is a diagnostic,
+        # not a caps-first objective that prefers a non-responsive model.
+        candidates=sorted(zip(models,infos),key=lambda x:(-float(x[1]["cv_f1_score"]),int(x[1]["model_size_bytes"])))
+        stage("validation")
+        val=validation_records(st,names)
+        selected=[];errors=[]
+        caps={k:float(settings.get(k,1.0)) for k in ("finger","fist","hand","other")}
+        for model,info in candidates[:S.TOP_MODELS]:
+            number=len(selected)+1
+            stage("export",exported=len(selected),export_total=min(S.TOP_MODELS,len(candidates)))
+            path=out/f"rank_{number:02d}";path.mkdir()
+            try:
+                export=T.export_to_c_header(model,info,path/"TAP_EVENT.h",schema,validate=True)
+                size=int(export["total_static_data_bytes"])
+                if size>S.BUDGET:raise ValueError("Actual export exceeds 14 KiB")
+                dump(model,path/"model.joblib",compress=3)
+                # Exact original trainer info, including threshold metrics
+                # and selected firmware accessors.
+                info=json.loads(json.dumps(info,cls=T.NumpyEncoder))
+                info["schema_file"]=str(schema)
+                atomic_json(path/"model_info.json",info)
+                shutil.copyfile(schema,path/"feature_schema.json")
+                predictor=Predictor(model)
+                m=S.metrics(predictor,val,"nominal");p=S.metrics(predictor,val,"stress")
+                row=dict(rank=number,folder=path.name,trial=int(info["trial_number"]),
+                         model=info["model_type"],family_rank=info["family_rank"],
+                         cv_f1=float(info["cv_f1_score"]),f1=float(info["f1_score"]),
+                         bytes=size,size_bytes=size,nominal=m,placement=p,
+                         passes_caps=bool(S.violation(m,caps)[0]+S.violation(p,caps)[0]<=1e-12),
+                         export=export,decision_threshold=S.FIRE,validation_fold=S.VALID,
+                         training_info=info)
+                row["readiness"]=S.readiness(row)
+                row["status"]="experimental_pass" if row["readiness"]["passed"] else "experimental_not_ready"
+                atomic_json(path/"report.json",row)
+                selected.append(row)
+                print("F1 EXPORT",number,info["model_type"],row["cv_f1"],row["f1"],size,
+                      "recall",m["recall"],"soft",m["by_kind"].get("soft",{}).get("recall"),flush=True)
+            except Exception as exc:
+                errors.append({"family":info["model_type"],"trial":info["trial_number"],"error":str(exc)})
+                shutil.rmtree(path,ignore_errors=True)
+                print("F1 EXPORT REJECTED",str(exc),flush=True)
+        if not selected:raise RuntimeError("No validated binary exports: "+str(errors[:3]))
+        winner=selected[0]
+        for name in ("TAP_EVENT.h","model.joblib","model_info.json"):shutil.copyfile(out/winner["folder"]/name,out/name)
+        report={"id":stamp,"pipeline":BINARY_POLICY,"winner":winner,"selected_models":selected,
+            "trials":reports,"size_bytes":winner["size_bytes"],"export":winner["export"],"status":winner["status"],
+            "caps":caps,"round":st.get("round"),"review_revision":review_revision,"fit_revision":fit_revision,
+            "readiness":winner["readiness"],"snapshot_sha256":signature,
+            "search":{"method":"train_tap_f1.py: binary F1 + size, original Pareto search","requested_trials":TOTAL_TRIALS,
+                "completed_trials":finished,"requested_models":S.TOP_MODELS,"exported_models":len(selected),
+                "export_errors":errors,"threshold_optimized":False},
+            "validation_fold":S.VALID,"final_fold":S.FINAL,
+            "reference":"Original binary signal labels with human and gated teacher corrections; fold 4 development validation; physical truth not independently established",
+            "firmware":"Native binary TAP header and tap_* functions, not the experimental regression API"}
+        atomic_json(out/"report.json",report)
+        # Remove suggestions from the superseded regression student. Human
+        # answers, current teacher and acceptance gates are not modified.
+        with st.connect() as c:
+            c.execute("DELETE FROM gold_mining")
+            c.execute("DELETE FROM gold_hard_negative")
+        stage("packaging",exported=len(selected),export_total=len(selected))
+        S._bundle(out)
+        st.set("latest_student",stamp)
+        stage("complete",exported=len(selected),export_total=len(selected))
+        print("BINARY F1 COMPLETE",stamp,len(selected),"models",flush=True)
+    except BaseException as exc:
+        stage("failed",error=str(exc))
+        raise
+    finally:
+        # The original trainer may create large Parquet/memmap caches.
+        # Keep its study DBs, split reports and selected features, not caches.
+        shutil.rmtree(work,ignore_errors=True)
+        for name in ("memmaps","TAP_pq"):
+            shutil.rmtree(legacy/name,ignore_errors=True)
+
+def final_eval(st,stamp):
+    configure_trainer()
+    out=st.path/"students"/stamp
+    # Called only from the existing one-shot locked final_eval dispatcher.
+    names=json.loads((out/"feature_schema.json").read_text())["feature_names"]
+    records=validation_records(st,names,S.FINAL,final=True)
+    model=Predictor(load(out/"model.joblib"))
+    atomic_json(out/"final_report.json",dict(nominal=S.metrics(model,records,"nominal"),
+                placement=S.metrics(model,records,"stress"),reference="Reserved fold; repaired signal/pointer proxy, not physical ground truth"))
