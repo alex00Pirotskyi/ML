@@ -29,9 +29,33 @@ import train_tap_f1 as T
 
 TOTAL_TRIALS=40
 TRIALS_PER_FAMILY=TOTAL_TRIALS//2
-BINARY_POLICY="legacy-f1-human-corrections-confidence-v2"
-LABEL_OPTIONS=dict(TS.PRESETS["pressed"],top=(TS.TOP_DROP,TS.TOP_AFTER_MS))
+BINARY_POLICY="legacy-f1-human-corrections-confidence-max9-v3"
+MAX_TAP_ROWS=9
+LABEL_OPTIONS=dict(TS.PRESETS["pressed"],top=(TS.TOP_DROP,TS.TOP_AFTER_MS),top_max_rows=MAX_TAP_ROWS)
 TOP_DROP,TOP_AFTER=LABEL_OPTIONS["top"]
+
+def cap_positive_runs(y, strength, anchors, max_rows=MAX_TAP_ROWS):
+    """Separate accidentally joined contact blocks without adding positives.
+
+    Single event blocks are already capped by top_block. If their union
+    exceeds the hard limit, mask boundary rows instead of teaching them as
+    negatives. Prefer a weak boundary away from an explicitly positive peak.
+    """
+    edges=np.diff(np.r_[0,(y==1).astype(np.int8),0])
+    starts=np.flatnonzero(edges==1)
+    ends=np.flatnonzero(edges==-1)
+    masked=0
+    for start,end in zip(starts,ends):
+        while end-start>max_rows:
+            # Leave a useful positive prefix; choose the weakest available
+            # separator among the last four rows before the cap.
+            lo=start+max(1,max_rows-3)
+            hi=start+max_rows
+            gap=min(range(lo,hi+1),key=lambda i:(i in anchors,float(strength[i]),-i))
+            y[gap]=-1
+            masked+=1
+            start=gap+1
+    return masked
 
 def binary_labels(df,folder,name,events=()):
     if folder in NEG:return np.zeros(len(df),np.int8),{"baseline_positive_rows":0,"human_tap":0,"human_not_tap":0,"human_unsure":0,"teacher_tap":0,"teacher_not_tap":0}
@@ -49,14 +73,16 @@ def binary_labels(df,folder,name,events=()):
         down=down[keep];up=np.array([up[gi==i].max() for i in range(gi.max()+1)])
     p=TS.prepare(sig,guard_edges=np.r_[down,up])
     jolts=J.to_dict("records")
-    def block(at,match=True):
+    anchors={int(z["k"]) for z in jolts if z.get("y")==1}
+    def block(at,match=True,positive=False):
         if not np.isfinite(at) or at<t[0] or at>t[-1]:return slice(0,0)
         z=min(jolts,key=lambda x:abs(float(x["t"])-at),default=None) if match else None
         if z is not None and abs(float(z["t"])-at)<=20:
             k=int(z["k"]);axis=int(z["axis"]);height=float(z["h"])
         else:
             k=int(np.argmin(abs(t-at)));axis=int(np.argmax(p["ex"][k]));height=float(p["ex"][k,axis])
-        lo,hi=TS.top_block(t,p["ex"][:,axis],k,height,TOP_DROP,TOP_AFTER)
+        lo,hi=TS.top_block(t,p["ex"][:,axis],k,height,TOP_DROP,TOP_AFTER,max_rows=MAX_TAP_ROWS)
+        if positive:anchors.add(k)
         return slice(lo,hi+1)
     # Independent masks make overrides order invariant. Only contradictory
     # explicitly reviewed rows are excluded; broad candidate guards cannot
@@ -73,15 +99,15 @@ def binary_labels(df,folder,name,events=()):
             counts[{1:"human_tap",0:"human_not_tap",-1:"human_unsure"}[int(v)]]+=1
             if v==1 and shift is not None and abs(current-at)>1e-6:
                 masks["move_old"][block(at)]=True
-                masks[key][block(current,False)]=True
+                masks[key][block(current,False,positive=True)]=True
             else:
                 # Negative/unsure refers to the candidate, not a wide
                 # time span or a different contact near it.
-                masks[key][block(at)]=True
+                masks[key][block(at,positive=v==1)]=True
         else:
             key="auto_pos" if v==1 else "auto_neg"
             counts["teacher_tap" if v==1 else "teacher_not_tap"]+=1
-            masks[key][block(at)]=True
+            masks[key][block(at,positive=v==1)]=True
     ap,an=masks["auto_pos"],masks["auto_neg"]
     y[ap&~an]=1
     # A provisional non-event can contradict a baseline contact; conflicting
@@ -93,6 +119,7 @@ def binary_labels(df,folder,name,events=()):
     y[masks["move_old"]&~hp]=-1
     y[hn]=0;y[hp]=1
     y[hu|(hp&hn)]=-1
+    counts["overlap_cap_unknown_rows"]=cap_positive_runs(y,p["ex"].max(1),anchors)
     counts["corrected_positive_rows"]=int(np.count_nonzero(y==1))
     counts["unknown_rows"]=int(np.count_nonzero(y<0))
     counts["explicit_conflict_rows"]=int(np.count_nonzero(hp&hn))

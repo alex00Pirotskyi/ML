@@ -20,12 +20,12 @@ def test_binary_labels_preserve_weak_contacts_and_human_override(monkeypatch):
     J=pd.DataFrame([dict(t=t[k],k=k,axis=0,h=ex[k,0],role="weak",y=1) for k in (25,50)])
     base=np.zeros(len(t),np.int8)
     for k in (25,50):
-        a,b=TS.top_block(t,ex[:,0],k,ex[k,0],*BF.LABEL_OPTIONS["top"])
+        a,b=TS.top_block(t,ex[:,0],k,ex[k,0],*BF.LABEL_OPTIONS["top"],max_rows=BF.MAX_TAP_ROWS)
         base[a:b+1]=1
     monkeypatch.setattr(TS,"signals",lambda df:s)
     monkeypatch.setattr(TS,"prepare",lambda *a,**kw:{"ex":ex})
     def label(sig,folder,name,opts):
-        assert opts["weak"]=="tap" and not opts.get("confirm")
+        assert opts["weak"]=="tap" and not opts.get("confirm") and opts["top_max_rows"]==9
         return base.copy(),J,{"taps":2}
     monkeypatch.setattr(TS,"label",label)
     assert BF.LABEL_OPTIONS["top"]==(0.4,50.)
@@ -126,3 +126,41 @@ def test_frame_counter_same_as_existing_generator(monkeypatch):
     actual,names=B.base_fields(raw,"DATA_TAP/TAP/test.csv",True)
     assert names==cols+F.LITE_COLUMNS
     assert np.array_equal(actual[:,-len(F.LITE_COLUMNS):],expected)
+
+
+@pytest.mark.parametrize("dt",[4.4,1.,8.])
+def test_max_nine_contact_rows(dt):
+    t=np.arange(100)*dt
+    ex=np.ones(len(t))
+    for k in (0,1,40,98,99):
+        a,b=TS.top_block(t,ex,k,1.,*BF.LABEL_OPTIONS["top"],max_rows=BF.MAX_TAP_ROWS)
+        assert a<=k<=b and b-a+1<=9
+    a,b=TS.top_block(t,ex,40,1.,*BF.LABEL_OPTIONS["top"],max_rows=9)
+    assert b-a+1==9
+    # A one-row impulse retains the legacy minimum, not nine padded rows.
+    ex[:]=0
+    ex[40]=1
+    a,b=TS.top_block(t,ex,40,1.,*BF.LABEL_OPTIONS["top"],max_rows=9)
+    assert b-a+1==3
+
+
+def test_max_nine_after_overlapping_corrections(monkeypatch):
+    t=np.arange(100)*4.4
+    ex=np.ones((len(t),3))
+    s={"t":t,"ptr":np.zeros(len(t))}
+    J=pd.DataFrame([dict(t=t[30],k=30,axis=0,h=1.,role="contact",y=1)])
+    base=np.zeros(len(t),np.int8)
+    a,b=TS.top_block(t,ex[:,0],30,1.,*BF.LABEL_OPTIONS["top"],max_rows=9)
+    base[a:b+1]=1
+    monkeypatch.setattr(TS,"signals",lambda df:s)
+    monkeypatch.setattr(TS,"prepare",lambda *a,**kw:{"ex":ex})
+    monkeypatch.setattr(TS,"label",lambda *a,**kw:(base.copy(),J,{"taps":1}))
+    df=pd.DataFrame({"Timestamp":t})
+    # A moved human contact and a teacher positive can join the original block.
+    events=[dict(at=t[36],human=1,human_at=None,auto=-1),dict(at=t[43],human=None,human_at=None,auto=1)]
+    y,counts=BF.binary_labels(df,"TAP","overlap.csv",events)
+    edges=np.diff(np.r_[0,(y==1).astype(np.int8),0])
+    assert max(np.flatnonzero(edges==-1)-np.flatnonzero(edges==1))<=9
+    assert counts["overlap_cap_unknown_rows"]>0
+    assert y[30]==y[36]==y[43]==1
+    assert np.any(y==-1)

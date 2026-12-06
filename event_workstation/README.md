@@ -234,8 +234,13 @@ review. Human decisions take priority; automatic decisions are never counted
 as human reviews or fed back to the teacher. The original binary F1 adapter
 uses provisional corrections only in ordinary development data, masking
 automatic negatives that contradict a baseline contact instead of forcing
-false negatives. The standard pressed top block replaces the tight block
-(10 ms before to 50 ms after, 0.4-decade cutoff, at least three rows).
+false negatives. The standard pressed top block uses the 0.4-decade cutoff
+and the original timing limits, with a hard maximum of nine inclusive
+raw samples (39.6 ms at 4.4 ms/sample). Shorter contacts remain valid;
+the original three-row minimum applies when available. Baseline, teacher
+and human contact blocks all obey the cap. If overlapping blocks produce
+a longer positive run, weak boundary rows are masked as unknown rather than
+forcing a negative. The Gold waveform preview uses the same nine-sample cap.
 A recording can finish when all mandatory questions have answers
 (including UNSURE, which remains unknown).
 Existing partial plans resume with their remaining points; old partial files

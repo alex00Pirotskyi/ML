@@ -362,9 +362,10 @@ def recording_kind(folder, name):
     return dict(double="doubletap" in name.lower(), bpm=bpm, fast=bpm >= 240)
 
 
-def top_block(t, ed, k, h, drop=None, after=None):
+def top_block(t, ed, k, h, drop=None, after=None, max_rows=None):
     """rows taught for a tap peaking at row k: from <= TOP_BEFORE_MS before the peak, while the contact axis stays
-    within TOP_DROP decades (drop) of the peak, up to TOP_AFTER_MS (after) after it; at least TOP_MIN_ROWS rows"""
+    within TOP_DROP decades (drop) of the peak, up to TOP_AFTER_MS (after) after it; at least TOP_MIN_ROWS rows
+    when available. An optional max_rows caps the inclusive block without moving its contact peak."""
     drop = TOP_DROP if drop is None else drop
     after = TOP_AFTER_MS if after is None else after
     a = k
@@ -375,6 +376,13 @@ def top_block(t, ed, k, h, drop=None, after=None):
         b += 1
     while b - a + 1 < TOP_MIN_ROWS and b + 1 < len(t):
         b += 1
+    if max_rows is not None:
+        if max_rows < TOP_MIN_ROWS:
+            raise ValueError("max_rows must allow the minimum contact block")
+        # Keep the contact peak and the original pre-peak timing; remove
+        # excess trailing rows first. Also handle unusually dense recordings.
+        a = max(a, k - max_rows + 1)
+        b = min(b, a + max_rows - 1)
     return a, b
 
 
@@ -566,7 +574,7 @@ def label(s, folder, name, opts=None, guard=True, teacher=None):
     drop, after = o.get("top") or (None, None)                         # the taught block (pressed_wide: wider)
     for j in np.flatnonzero(np.isin(role, list(pos_roles))):
         k = int(J.k[j]); d = int(J.axis[j])
-        a, b = top_block(t, p["ex"][:, d], k, float(J.h[j]), drop, after)
+        a, b = top_block(t, p["ex"][:, d], k, float(J.h[j]), drop, after, max_rows=o.get("top_max_rows"))
         if o["rise"] == "unknown":                                     # research: the rise before the block left out
             unk[window(t, t[k] - float(J.rise_v[j]), t[a] - 1e-6)] = True
         y[a:b + 1] = 1; J.loc[j, "y"] = 1; taps += 1

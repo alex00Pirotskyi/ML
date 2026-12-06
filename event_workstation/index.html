@@ -43,7 +43,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <div class="overview-tip">Whole recording · click a marker or any empty location to inspect the full-resolution waveform.</div>
 <div class="context-wrap"><canvas id="context"></canvas></div>
 <div class="canvas-wrap"><canvas id="plot"></canvas></div>
-<div id="selectedLabel" class="selected-label"></div><div id="details" class="small hidden"></div><div class="bar"><span class="small">Amber = proposed peak / measured seed region. Colored markers = effective event decisions; the original binary signal labels are corrected during dataset construction. Click within ±100 ms of the current peak to adjust it.</span><button id="resetPeak">Reset peak</button><span id="shift" class="small"></span></div>
+<div id="selectedLabel" class="selected-label"></div><div id="details" class="small hidden"></div><div class="bar"><span class="small">Amber = proposed contact region (maximum 9 samples in Gold review). Colored markers = effective event decisions; binary labels are corrected during dataset construction. Click within ±100 ms of the current peak to adjust it.</span><button id="resetPeak">Reset peak</button><span id="shift" class="small"></span></div>
 <div class="card" style="margin:10px 0;padding:12px" id="teacherConfidence"><div class="bar"><strong>Teacher TAP score</strong><strong id="tapProbability" class="right" style="font-size:23px;font-variant-numeric:tabular-nums">—</strong></div><div class="progress" style="height:8px;margin:8px 0"><div id="tapProbabilityBar"></div></div><div class="small" id="teacherConfidenceDetail"></div></div>
 <div class="actions"><button id="tap" class="tap"><span class="key">1</span>TAP</button><button id="notTap" class="no"><span class="key">2</span>NOT TAP</button><button id="unsure" class="unsure"><span class="key">3</span>UNSURE</button><button id="undo"><span class="key">Z</span>Undo</button><button id="finishFile" class="primary" disabled><span class="key">Enter</span><span id="finishFileLabel">Next recording</span></button></div>
 <div id="goldSequence" class="hidden">
@@ -452,7 +452,7 @@ function localEvent(m,at){
  const p=goldPlan.metadata,w=waveCache.get(goldPlan.sha);
  if(!w)return null;
  const center=at??m.at,lo=lowerBound(w.t,center-3000),hi=lowerBound(w.t,center+3000.001);
- // Proposed standard pressed contact block for this cached waveform.
+ // Proposed standard pressed contact block, capped at nine samples.
  // Exact training bounds are rebuilt from the original signals.
  const proposedBounds=a=>{
   if(!a.bounds&&a.label!==1)return null;
@@ -464,6 +464,7 @@ function localEvent(m,at){
   while(l>0&&t[l-1]>=t[k]-10&&axis[l-1]>=h-.4)l--;
   while(r+1<t.length&&t[r+1]<=t[k]+50&&axis[r+1]>=h-.4)r++;
   while(r-l+1<3&&r+1<t.length)r++;
+  l=Math.max(l,k-8);r=Math.min(r,l+8);
   return [t[l]-center,t[r]-center];
  };
  const rel=a=>({...a,t:a.t-center,original_t:a.original_t-center,bounds:proposedBounds(a)});
