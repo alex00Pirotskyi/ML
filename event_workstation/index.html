@@ -250,6 +250,7 @@ function control(){
  $('backQueue').classList.toggle('hidden',!inspection);
  $('undo').disabled=lock||!(sessionInfo?.reviewed>0);$('teacher').disabled=lock||teacherRunning||!stats.scan_complete;
  $('train').disabled=lock||teacherRunning||!stats.round;
+ $('ref64Refresh').disabled=lock||teacherRunning||!stats.round||auditActive();
  $('train').textContent=jobBusy&&lastJob?.action==='train'?'Training…':'Start training';
  $('simpleTrainStatus').textContent=jobBusy&&lastJob?.action==='train'?'Training in progress':teacherRunning?'Teacher updating':jobBusy?'Server job in progress':frozen?'Final evaluation frozen':lastJob?.action==='train'&&['failed','interrupted'].includes(lastJob.status)?'Training '+lastJob.status:stats.round?'Ready':'Waiting for teacher';
  $('final').disabled=lock||teacherRunning||!latest;$('download').disabled=!latest;
@@ -360,6 +361,9 @@ function renderReference64(r){
  m.replaceChildren(metricLine('Reviewed event F1',fmtPct(q.reviewed.f1),fmtNum(q.reviewed.n)+' human decisions'),
   metricLine('TAP recall',fmtPct(q.reviewed.recall),'Firmware replay'),
   metricLine('Soft TAP recall',fmtPct(q.reviewed_by_kind?.soft?.recall),'Reviewed soft events'),
+  metricLine('Double TAP recall',fmtPct(q.reviewed_by_kind?.double?.recall),'Reviewed double-tap events'),
+  metricLine('Reviewed precision',fmtPct(q.reviewed.precision),'Matched human TAPs / classified TAPs'),
+  metricLine('Reviewed balanced accuracy',fmtPct(q.reviewed.balanced),'Mean TAP and NOT TAP recall'),
   metricLine('Row F1',fmtPct(q.rows.f1),fmtNum(q.rows.n)+' labelled rows'));
  function matrix(id,c){
   const table=document.createElement('table');table.style.cssText='width:100%;text-align:center;margin-top:8px';
@@ -815,7 +819,7 @@ async function startJob(action,body={}){
  try{
   const saved=sessionSnapshot();
   await api(action,body);
-  if(['teacher','verify'].includes(action)){teacherRunning=true;updateTeacherSchedule()}
+  if(['teacher','verify','reference64'].includes(action)){teacherRunning=true;lastJob={action,status:'running'};updateTeacherSchedule()}
   else{jobBusy=true;resumePending=saved.event_id?saved:null;event=null;render();saveCheckpoint()}
   if(action==='train')lastJob={action:'train',status:'running'};
   // Keep detailed logs in Advanced tools, not in the simple training page.
