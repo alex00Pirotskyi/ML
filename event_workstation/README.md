@@ -324,3 +324,10 @@ truth. One-click student training keeps server defaults and excludes unresolved
 events. Existing detailed statistics, verification, manual teacher refresh,
 export and final evaluation controls are available in Advanced tools on the
 review tab. No training policy or label changes are required for this UI update.
+
+Training report serialization normalizes NumPy scalar values to native JSON
+numbers and booleans, while still rejecting NaN/Infinity and unsupported
+objects. The model-ranking cap flag is explicitly a Python bool. A synthetic
+end-to-end training smoke test exercises the actual seven-trial training loop,
+validation metrics, progress JSON, C export and final report. This is a
+software regression test, not evidence of real-data model quality.

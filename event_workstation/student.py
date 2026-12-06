@@ -187,7 +187,7 @@ def metrics(model,records,mode):
         t=r["t"];clicks=replay(t,p);kind=r["kind"];sub=r["subtype"]
         k=result["by_kind"].setdefault(sub,{"ref":0,"matched":0,"four":0,"fp":0,"minutes":0.})
         if kind in NEG:
-            k["fp"]+=len(clicks);k["minutes"]+=max(0,t[-1]-1100)/60000
+            k["fp"]+=len(clicks);k["minutes"]+=float(max(0,t[-1]-1100)/60000)
             continue
         ref=r["refs"];matches=one_to_one(ref,clicks)
         count=len(matches);robust=sum(robust_peak(t,p,at) for at in ref)
@@ -299,13 +299,13 @@ def violation(m,caps):
     v+=sum(max(0,(z.get("fp_min") or 0)-caps["other"]) for k,z in vals.items() if k not in need)
     # Off-beat events in TAP/SWIPE are not known false activations.
     # Report this diagnostic separately; do not use it as ground truth.
-    return v+len(absent)*100,absent
+    return float(v+len(absent)*100),absent
 
 def rank(m,stress,caps,size):
     a,missing=violation(m,caps);b,missing2=violation(stress,caps)
     # Strict cap first. Then robust peak coverage, actual firmware recall,
     # and small size. No hidden threshold sweep.
-    return (a+b<=1e-12,-(a+b),min(m["recall"],stress["recall"],m["four_fraction"],stress["four_fraction"]),
+    return (bool(a+b<=1e-12),-(a+b),min(m["recall"],stress["recall"],m["four_fraction"],stress["four_fraction"]),
             min(m["recall"],stress["recall"]),min(m["four_fraction"],stress["four_fraction"]),m["double_both"],-size)
 
 def readiness(row):
@@ -315,7 +315,7 @@ def readiness(row):
         for mode in ("nominal","placement"):
             group=row[mode]["by_kind"].get(key,{})
             value=group.get("recall")
-            checks[f"{mode}_{key}_recall"]=dict(value=value,target=target,passed=value is not None and value>=target)
+            checks[f"{mode}_{key}_recall"]=dict(value=value,target=target,passed=bool(value is not None and value>=target))
     for mode in ("nominal","placement"):
         m=row[mode]
         for key,target in (("double_both",.95),("four_fraction",.95)):
@@ -323,7 +323,7 @@ def readiness(row):
             present=m.get("pair",0)>0 if key=="double_both" else m.get("ref",0)>0
             checks[f"{mode}_{key}"]=dict(value=val if present else None,target=target,passed=bool(present and val is not None and val>=target))
     checks["false_activation_caps"]=dict(value=bool(row["passes_caps"]),target=True,passed=bool(row["passes_caps"]))
-    checks["model_budget"]=dict(value=row["bytes"],target=BUDGET,passed=row["bytes"]<=BUDGET)
+    checks["model_budget"]=dict(value=row["bytes"],target=BUDGET,passed=bool(row["bytes"]<=BUDGET))
     return {"passed":all(x["passed"] for x in checks.values()),"checks":checks,
             "scope":"fold 4 development proxy; actual device and independent final evaluation still required"}
 
@@ -422,7 +422,7 @@ def train(st,settings):
                 print("OVER BUDGET",tag,size,flush=True);continue
             m=metrics(model,val,"nominal");s=metrics(model,val,"stress")
             key=rank(m,s,caps,size)
-            row=dict(model=tag,bytes=size,nominal=m,placement=s,passes_caps=key[0],data=info)
+            row=dict(model=tag,bytes=size,nominal=m,placement=s,passes_caps=bool(key[0]),data=info)
             reports.append(row)
             atomic_json(out/"progress.json",reports)
             print("TRIAL",tag,size,"recall",m["recall"],"four",m["four_fraction"],

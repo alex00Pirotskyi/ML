@@ -524,3 +524,71 @@ def test_teacher_quality_current_scores_and_blind_separation(tmp_path):
         assert len(p.ids)==len(set(p.ids))
         assert html.count('id="train"')==1
         assert 'id="qualityMetrics"' in html and 'id="advancedTools"' in html
+
+
+def test_training_report_numpy_scalar_serialization(tmp_path):
+    """Reproduce the real worker failure while retaining strict JSON types."""
+    import json
+    import pytest
+    from event_workstation.engine import atomic_json
+    from event_workstation.student import rank,readiness
+    path=tmp_path/"progress.json"
+    m={"by_kind":{k:{"minutes":np.float64(2),"fp_min":np.float64(1.2)} for k in ("finger","fist","hand")},
+       "recall":np.float32(.5),"four_fraction":np.float64(.1),"double_both":np.float64(.3),"ref":10,"pair":2}
+    caps={k:1. for k in ("finger","fist","hand","other")}
+    key=rank(m,m,caps,9200)
+    assert type(key[0]) is bool and key[0] is False
+    # The failure involved a NumPy boolean in progress.json; retain native
+    # bool/int/float in persisted artifacts, not "True" or "9200" strings.
+    row=dict(bytes=np.int64(9200),passes_caps=np.bool_(True),nominal=m,placement=m,
+             data={"rows":np.int32(600000)})
+    row["readiness"]=readiness(row)
+    atomic_json(path,[row])
+    got=json.loads(path.read_text())[0]
+    assert got["passes_caps"] is True and type(got["bytes"]) is int
+    assert type(got["nominal"]["recall"]) is float
+    assert got["data"]["rows"]==600000 and not got["readiness"]["passed"]
+    with pytest.raises(ValueError):
+        atomic_json(path,{"invalid":np.float32(np.nan)})
+    with pytest.raises(TypeError):
+        atomic_json(path,{"invalid":object()})
+    assert json.loads(path.read_text())[0]["passes_caps"] is True
+
+
+def test_student_training_smoke_writes_progress_and_final_report(tmp_path,monkeypatch):
+    """Run the actual bounded trial loop, metrics, export and report writer.
+
+    Synthetic features only; does not assert real gesture quality or read
+    the reserved evaluation fold.
+    """
+    import json
+    from event_workstation import student as S
+    st=State(tmp_path)
+    st.set("scan_complete",True);st.set("round",1)
+    monkeypatch.setattr(S,"threads",lambda:1)
+    # A small separable feature matrix makes real XGBoost training cheap.
+    X=np.zeros((400,len(S.NAMES)),np.float32)
+    X[200:,0]=100
+    y=np.r_[np.zeros(200,np.float32),np.ones(200,np.float32)]
+    w=np.ones(400,np.float32)
+    monkeypatch.setattr(S,"assemble",lambda st,wide:(X,y,w,{"trainable_events":10,"untrainable_events":0,"rows":len(y)}))
+    t=np.arange(0,2200,1000/225)
+    neutral=np.zeros((len(t),len(S.NAMES)),np.float32)
+    tap=neutral.copy();tap[(t>=1500)&(t<=1560),0]=100
+    def record(kind,sub,features,refs):
+        return dict(t=t,X=features,stress=features,refs=refs,like=[],kind=kind,subtype=sub)
+    vals=[record("FINGER","finger",neutral,[]),record("FINGER","fist",neutral,[]),
+          record("WRIST","hand",neutral,[]),record("TAP","normal",tap,[1500.])]
+    def val(st,fold,final=False):
+        assert fold==S.VALID and not final
+        return vals
+    monkeypatch.setattr(S,"validation_records",val)
+    S.train(st,{})
+    out=st.path/"students"/st.get("latest_student")
+    progress=json.loads((out/"progress.json").read_text())
+    report=json.loads((out/"report.json").read_text())
+    assert len(progress)==7
+    assert type(report["winner"]["passes_caps"]) is bool
+    assert report["size_bytes"]<=S.BUDGET
+    assert (out/"TAP_EVENT.h").exists()
+    assert not st.get("final_used")

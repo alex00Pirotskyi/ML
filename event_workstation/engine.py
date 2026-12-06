@@ -105,10 +105,21 @@ CREATE INDEX IF NOT EXISTS frozen_sample_sha ON frozen_sample(sha);
 """
 def digest(b): return hashlib.sha256(b).hexdigest()
 
+def _json_scalar(value):
+    """Normalize scientific scalar values, without hiding invalid data."""
+    if isinstance(value, np.generic):
+        native = value.item()
+        if isinstance(native, (bool, int, float, str)) or native is None:
+            return native
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
 def atomic_json(path, obj):
     path = Path(path)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=2, sort_keys=True, allow_nan=False))
+    # Keep strict non-finite rejection. Do not stringify unknown objects
+    # or turn numeric/boolean metrics into strings.
+    payload = json.dumps(obj, indent=2, sort_keys=True, allow_nan=False, default=_json_scalar)
+    tmp.write_text(payload)
     tmp.replace(path)
 
 def raw(path):
