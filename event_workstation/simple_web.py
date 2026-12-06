@@ -165,6 +165,14 @@ def create_app(st,token,*,no_auth=False):
     def editable():
         if jobs.busy():raise HTTPException(409,"Wait for the active model job to complete")
         if st.get("final_used") or verification.is_active(st):raise HTTPException(409,"Review is frozen")
+    def final_progress(job):
+        if job.get("action")!="train" or job.get("status")!="running":return None
+        from . import student_artifacts as A
+        run=st.get("active_student")
+        if not run:return None
+        p=A.read_json(st.path/"students"/run/"training_status.json",{})
+        # Avoid displaying the preceding run's progress during worker startup.
+        return p if p and p.get("updated",0)>=job.get("started",0) else None
     def final_result():
         run=st.get("latest_student")
         if not run:return None
@@ -202,7 +210,11 @@ def create_app(st,token,*,no_auth=False):
         with mutex:
             try:g=gate()
             except (ValueError,OSError,RuntimeError,KeyError) as e:g=dict(run=run,ready=False,error=str(e),pending=[])
+        from . import binary_f1 as BF
         return dict(job=job,progress=result["progress"],latest=result["latest"],plot_run=run,
+                    final_progress=final_progress(job),
+                    final_config=dict(max_model_size_bytes=BF.MAX_MODEL_SIZE_BYTES,min_realistic_size=BF.MIN_REALISTIC_SIZE,
+                        trials_per_family=BF.TRIALS_PER_FAMILY,total_trials=BF.TOTAL_TRIALS),
                     available=available,frozen=bool(st.get("final_used")),sessions=H.list_sessions(st),
                     human_revision=st.get("selflearn_review_revision",0),gate=g,final=final_result(),
                     leases=H.leases(st,run) if run else [])

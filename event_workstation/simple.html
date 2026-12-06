@@ -7,7 +7,7 @@
 @media(max-width:650px){main{padding:10px}.card{padding:12px}#detail{height:290px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body><main>
 <header><h1>V10 self-learning</h1><p>Automatic label cleaning · human corrections · 64 KiB</p></header>
-<section class="card"><div class="bar"><select id="session" aria-label="Saved session"><option value="">New session</option></select><input id="sessionName" class="grow" placeholder="Session name" maxlength="80"><button id="start" disabled>Start / Resume</button><button id="update" disabled>Next learning round</button><button id="train" disabled>Train final 14 KiB F1</button></div><p id="sessionStatus">Choose a saved session or enter a new name.</p><p id="gateStatus">Complete the first learning round.</p></section>
+<section class="card"><div class="bar"><select id="session" aria-label="Saved session"><option value="">New session</option></select><input id="sessionName" class="grow" placeholder="Session name" maxlength="80"><button id="start" disabled>Start / Resume</button><button id="update" disabled>Next learning round</button><button id="train" disabled>Train final 100 KiB F1</button></div><p id="sessionStatus">Choose a saved session or enter a new name.</p><p id="gateStatus">Complete the first learning round.</p></section>
 <div id="auth" class="card" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required><button type="submit">Connect</button></form></div>
 <div id="error" role="alert"></div>
 <section class="card">
@@ -145,23 +145,28 @@ function renderResults(q){
 }
 function stageText(p){
  if(!p)return 'Ready';
- return ({inventory:'Checking recordings',v10_baseline:'Creating original V10 labels',previous_labels:'Loading fully corrected labels',fitting:'Training reference model',cleaning_training_folds:'Excluding disagreements',saving_labels:'Saving cleaned labels',validation_models:'Training comparison models',evaluating_validation:'Evaluating validation fold',complete:'Complete',failed:'Failed'})[p.stage]||p.stage
+ return ({snapshot:'Saving label snapshot',binary_labels:'Preparing binary labels',features:'Feature extraction / RFE',build_dataset:'Building training dataset',optuna:'Optuna F1 search',validation:'Evaluating validation models',export:'Exporting C headers',packaging:'Packaging model files',inventory:'Checking recordings',v10_baseline:'Creating original V10 labels',previous_labels:'Loading fully corrected labels',fitting:'Training reference model',cleaning_training_folds:'Excluding disagreements',saving_labels:'Saving cleaned labels',validation_models:'Training comparison models',evaluating_validation:'Evaluating validation fold',complete:'Complete',failed:'Failed'})[p.stage]||p.stage
 }
 async function poll(){
  if(!connected||loading)return;loading=true;
  try{
   const q=await api('status');lastJob=q.job;
-  const busy=q.job.status==='running',p=q.progress;
+  const busy=q.job.status==='running',finalTraining=busy&&q.job.action==='train',p=finalTraining?q.final_progress:q.progress;
+  if(q.final_config)$('train').textContent='Train final '+(q.final_config.max_model_size_bytes/1024)+' KiB F1';
   updateSessions(q.sessions||[]);humanRevision=q.human_revision||0;modelRevision=q.latest?.selflearn_review_revision||0;
   latestRun=q.plot_run;serverFrozen=!!q.frozen;
   leaseRows=q.leases||[];renderParallel();
   $('start').disabled=starting||q.frozen||claimBusy;$('start').textContent=starting?'Connecting…':'Start / Resume';
   renderGate(q.gate);renderFinal(q.final);
-  $('stage').textContent=q.frozen?'Final fold frozen':busy&&q.job.action!=='selflearn'?'Final F1 training running':q.job.status==='failed'||q.job.status==='interrupted'?'Failed / interrupted':busy&&!p?'Worker starting':stageText(p);
+  $('stage').textContent=q.frozen?'Final fold frozen':finalTraining?'Final F1 · '+stageText(p):busy&&q.job.action!=='selflearn'?'Final F1 training running':q.job.status==='failed'||q.job.status==='interrupted'?'Failed / interrupted':busy&&!p?'Worker starting':stageText(p);
   if(busy||q.job.error)$('logDetails').open=true;
-  $('progressText').textContent=p?[p.cycle?'Learning cycle '+p.cycle:'',p.fold?'Fold '+p.fold+'/3':'',p.round?'Round '+p.round+'/'+p.rounds:'',p.files?num(p.files)+' / '+num(p.total_files)+' files':''].filter(Boolean).join(' · '):'';
+  $('progressText').textContent=finalTraining
+   ?[p?.family,p?.total!=null?num(p.completed)+' / '+num(p.total)+' Optuna trials':q.final_config?num(q.final_config.total_trials)+' Optuna trials planned':'',p?.best_cv!=null?'Best CV F1 '+pct(p.best_cv):'',p?.file_total?num(p.files)+' / '+num(p.file_total)+' files':'',p?.export_total?num(p.exported)+' / '+num(p.export_total)+' exports':''].filter(Boolean).join(' · ')
+   :p?[p.cycle?'Learning cycle '+p.cycle:'',p.fold?'Fold '+p.fold+'/3':'',p.round?'Round '+p.round+'/'+p.rounds:'',p.files?num(p.files)+' / '+num(p.total_files)+' files':''].filter(Boolean).join(' · '):'';
   const progress=$('progress');
-  if(busy&&p?.files&&p.total_files){progress.max=p.total_files;progress.value=p.files}else if(busy){progress.removeAttribute('value')}else{progress.max=1;progress.value=p?.stage==='complete'?1:0}
+  if(finalTraining&&p?.stage==='optuna'&&p.total){progress.max=p.total;progress.value=p.completed}
+  else if(finalTraining&&p?.file_total){progress.max=p.file_total;progress.value=p.files||0}
+  else if(busy&&p?.files&&p.total_files){progress.max=p.total_files;progress.value=p.files}else if(busy){progress.removeAttribute('value')}else{progress.max=1;progress.value=p?.stage==='complete'?1:0}
   $('summary').textContent=q.job.error||p?.error||(busy?'Worker running: '+q.job.action+'. Review is locked until the new result is complete.':q.latest?'Start another learning round anytime. Uncertain samples are excluded from fitting. Final training requires zero uncertainty.':'Enter a name and press Start to launch V10 self-learning.');
   if(q.job.error)err(new Error(q.job.error));
   $('log').textContent=q.job.log||'';renderResults(q.latest);

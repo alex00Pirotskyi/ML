@@ -407,8 +407,9 @@ proposals are not all erased from the original signal baseline; genuine
 uncertainty and explicit unsure/conflicts are excluded. Original RFE,
 within-channel EMG, no WL, Lean-lite, placement augmentation, row thinning
 and sample weights are reused. Only checked files; folds 1–3 train/CV,
-4 development validation, 0 completely reserved. 40 total trials (20 per
-family), 14 KiB budget, native Pareto export up to five per family. The
+4 development validation, 0 completely reserved. By default 2600 total trials
+(1300 per family), 100 KiB maximum static payload, 6 KiB size-objective floor,
+native Pareto export up to five per family. The
 server saves and displays native binary TAP headers, CV F1 and event replay
 metrics. F1 ranks candidates; FP caps are diagnostic and readiness checks,
 not a filter that ranks non-responsive models first. Old regression runs
@@ -508,7 +509,7 @@ The initial and final 64 KiB single models are evaluated on untouched fold 4
 using identical V10 proxy labels and negative-folder replay false clicks/min.
 Fold 0 is never read. The three outer folds use separate inner cleaning, so
 there is no indirect target-fold feedback during label generation. Final F1
-training is explicitly selected with Train 14 KiB F1 from cleaned labels;
+training is explicitly selected with Train final F1 from cleaned labels;
 its validation labels remain V10 and the existing original F1 trainer is used.
 The ordinary legacy training button retains its original behavior.
 
@@ -559,7 +560,7 @@ predictions. The same stable-score resolution thresholds apply: both of
 the last two self-learning scores at least 0.90 for TAP, or both at most
 0.05 for NOT TAP. Otherwise the unknown stays unknown. Explicit human
 answers are preserved. The report records input and output uncertainty.
-Final 14 KiB F1 training is still disabled and rejected by both the API
+Final binary F1 training is still disabled and rejected by both the API
 and the worker until every development label is binary. Validation fold 4
 remains original V10 and fold 0 is never opened. Review is locked during
 jobs; the next completed generation automatically opens. Old sessions and
@@ -652,3 +653,15 @@ red with a dashed outline and can be manually corrected. As with positive
 auto-labels, Undo reverses the latest batch and the labels are not protected
 human decisions. Both scores are measured at the displayed marker sample;
 they are not calibrated probabilities of correctness.
+
+### Final F1 configuration
+The final binary trainer reads gesture_constants.py: MAX_MODEL_SIZE_BYTES
+102400 (100 KiB), MIN_REALISTIC_SIZE 6144 (6 KiB), N_TRIALS 1300 per
+family by default (2600 total for LightGBM and XGBoost). The minimum is a
+size-objective floor, not a hard lower export limit. Actual exports and
+readiness use the same maximum. The optional LEGACY_N_TRIALS environment
+variable still permits smoke tests. The teacher/self-learning budget remains
+64 KiB; the historical regression trainer retains its own 14 KiB limit.
+The default dashboard shows the active final job's feature/RFE, Optuna trial
+and export progress rather than stale learning-round progress. Firmware
+integration must verify the new flash budget before deployment.

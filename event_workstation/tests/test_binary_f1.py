@@ -164,3 +164,34 @@ def test_max_nine_after_overlapping_corrections(monkeypatch):
     assert counts["overlap_cap_unknown_rows"]>0
     assert y[30]==y[36]==y[43]==1
     assert np.any(y==-1)
+
+
+def test_final_f1_configuration_preserves_legacy_trial_semantics(monkeypatch):
+    from event_workstation import binary_f1 as BF
+    from event_workstation import student as S
+    from event_workstation import selflearn as M
+    import gesture_constants as G
+    T=BF.T
+    assert BF.MAX_MODEL_SIZE_BYTES==G.MAX_MODEL_SIZE_BYTES==102400
+    assert BF.MIN_REALISTIC_SIZE==G.MIN_REALISTIC_SIZE==6144
+    assert BF.TRIALS_PER_FAMILY==G.N_TRIALS
+    assert BF.TOTAL_TRIALS==2*G.N_TRIALS
+    # Register all configuration mutations for rollback by pytest.
+    for key in ("EXCLUDED_ROADMAP_FOLDS","TEST_FOLD_ID","CV_FOLDS","MAX_MODEL_SIZE_BYTES",
+                "MIN_REALISTIC_SIZE","N_TRIALS","LIGHTGBM_TRIALS","XGBOOST_TRIALS",
+                "OBJECTIVE","OBJECTIVE_LABEL","DEFAULT_THRESHOLD","TRAINING_CPU_BUDGET",
+                "XGBOOST_OPTUNA_JOBS","LIGHTGBM_OPTUNA_JOBS","XGBOOST_MODEL_THREADS","LIGHTGBM_MODEL_THREADS"):
+        monkeypatch.setattr(T,key,getattr(T,key))
+    monkeypatch.setattr(BF.B,"TEST_FOLD",BF.B.TEST_FOLD)
+    monkeypatch.setenv("TAP_F1_RFE_WORKERS","1")
+    monkeypatch.setenv("TAP_F1_COMPUTE_FRAMES","1")
+    BF.configure_trainer()
+    assert T.MAX_MODEL_SIZE_BYTES==102400 and T.MIN_REALISTIC_SIZE==6144
+    assert T.N_TRIALS==T.XGBOOST_TRIALS==T.LIGHTGBM_TRIALS==G.N_TRIALS
+    assert T.OBJECTIVE=="f1" and T.DEFAULT_THRESHOLD==.85
+    assert T.normalized_model_size(4096)==T.normalized_model_size(6144)
+    assert T.normalized_model_size(8192)>T.normalized_model_size(6144)
+    assert M.BUDGET==64*1024 and S.BUDGET==14*1024
+    row=dict(bytes=100000,passes_caps=True,nominal=dict(by_kind={}),placement=dict(by_kind={}))
+    assert S.readiness(row,model_budget=BF.MAX_MODEL_SIZE_BYTES)["checks"]["model_budget"]["passed"]
+    assert not S.readiness(row)["checks"]["model_budget"]["passed"]

@@ -26,9 +26,12 @@ from . import student as S
 from .engine import ROOT,LIGHT,POS,NEG,TS,decision,confidence_label,data_path,read_df,atomic_json,digest,load_roadmap,FILE_PLAN
 import build_tap_f1_dataset as B
 import train_tap_f1 as T
+import gesture_constants as G
 
-TOTAL_TRIALS=40
-TRIALS_PER_FAMILY=TOTAL_TRIALS//2
+MAX_MODEL_SIZE_BYTES=G.MAX_MODEL_SIZE_BYTES
+MIN_REALISTIC_SIZE=G.MIN_REALISTIC_SIZE
+TRIALS_PER_FAMILY=G.N_TRIALS
+TOTAL_TRIALS=TRIALS_PER_FAMILY*len(T.MODEL_FAMILY_ORDER)
 BINARY_POLICY="legacy-f1-human-zone-corrections-max9-v6"
 MAX_TAP_ROWS=9
 LABEL_OPTIONS=dict(TS.PRESETS["pressed"],top=(TS.TOP_DROP,TS.TOP_AFTER_MS),top_max_rows=MAX_TAP_ROWS)
@@ -226,7 +229,10 @@ def configure_trainer():
     # Isolate configuration in the existing dedicated worker subprocess.
     T.EXCLUDED_ROADMAP_FOLDS=(S.FINAL,)
     T.TEST_FOLD_ID=S.VALID;T.CV_FOLDS=3
-    T.MAX_MODEL_SIZE_BYTES=S.BUDGET
+    T.MAX_MODEL_SIZE_BYTES=MAX_MODEL_SIZE_BYTES
+    T.MIN_REALISTIC_SIZE=MIN_REALISTIC_SIZE
+    T.N_TRIALS=TRIALS_PER_FAMILY
+    T.LIGHTGBM_TRIALS=T.XGBOOST_TRIALS=TRIALS_PER_FAMILY
     T.OBJECTIVE="f1";T.OBJECTIVE_LABEL="F1";T.DEFAULT_THRESHOLD=S.FIRE
     T.TRAINING_CPU_BUDGET=S.threads()
     T.XGBOOST_OPTUNA_JOBS=min(4,T.TRAINING_CPU_BUDGET)
@@ -252,7 +258,8 @@ def train(st,settings):
     st.set("active_student",stamp)
     review_revision=st.get("review_revision",0);fit_revision=st.get("fit_revision",0)
     reports=[];finished=0
-    def stage(name,**extra):S.train_progress(out,name,finished,total=TOTAL_TRIALS,**extra)
+    def stage(name,**extra):S.train_progress(out,name,finished,total=TOTAL_TRIALS,
+        budget_bytes=MAX_MODEL_SIZE_BYTES,min_realistic_size=MIN_REALISTIC_SIZE,**extra)
     try:
         stage("snapshot")
         selflearn_run=None
@@ -326,7 +333,7 @@ def train(st,settings):
                 stage("optuna",family=family,best_cv=max(good) if good else None)
         # This is the original trainer, not a rewritten objective, search,
         # data loader, feature ranking, preprocessing or final model fit.
-        models,infos,original_schema=T.optimize_tree_simple("TAP",n_trials=TOTAL_TRIALS,
+        models,infos,original_schema=T.optimize_tree_simple("TAP",n_trials=TRIALS_PER_FAMILY,
             output_dir=legacy,data_folder=data,model_types=T.MODEL_FAMILY_ORDER,
             trials_by_model={name:TRIALS_PER_FAMILY for name in T.MODEL_FAMILY_ORDER},
             resume=False,csv_workers=workers,trial_callback=callback)
@@ -357,7 +364,7 @@ def train(st,settings):
             try:
                 export=T.export_to_c_header(model,info,path/"TAP_EVENT.h",schema,validate=True)
                 size=int(export["total_static_data_bytes"])
-                if size>S.BUDGET:raise ValueError("Actual export exceeds 14 KiB")
+                if size>MAX_MODEL_SIZE_BYTES:raise ValueError(f"Actual export exceeds {MAX_MODEL_SIZE_BYTES} bytes")
                 dump(model,path/"model.joblib",compress=3)
                 # Exact original trainer info, including threshold metrics
                 # and selected firmware accessors.
@@ -374,7 +381,7 @@ def train(st,settings):
                          passes_caps=bool(S.violation(m,caps)[0]+S.violation(p,caps)[0]<=1e-12),
                          export=export,decision_threshold=S.FIRE,validation_fold=S.VALID,
                          training_info=info)
-                row["readiness"]=S.readiness(row)
+                row["readiness"]=S.readiness(row,model_budget=MAX_MODEL_SIZE_BYTES)
                 row["status"]="experimental_pass" if row["readiness"]["passed"] else "experimental_not_ready"
                 atomic_json(path/"report.json",row)
                 selected.append(row)
@@ -393,7 +400,9 @@ def train(st,settings):
             "caps":caps,"round":st.get("round"),"review_revision":review_revision,"fit_revision":fit_revision,
             "readiness":winner["readiness"],"snapshot_sha256":signature,
             "search":{"method":"train_tap_f1.py: binary F1 + size, original Pareto search","requested_trials":TOTAL_TRIALS,
-                "completed_trials":finished,"requested_models":S.TOP_MODELS,"exported_models":len(selected),
+                "completed_trials":finished,"trials_per_family":TRIALS_PER_FAMILY,
+                "max_model_size_bytes":MAX_MODEL_SIZE_BYTES,"min_realistic_size":MIN_REALISTIC_SIZE,
+                "requested_models":S.TOP_MODELS,"exported_models":len(selected),
                 "export_errors":errors,"threshold_optimized":False},
             "validation_fold":S.VALID,"final_fold":S.FINAL,
             "reference":("V10 self-learning labels; original V10 fold 4 validation; physical truth not independently established" if selflearn_run else

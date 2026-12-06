@@ -352,3 +352,22 @@ def test_auto_not_tap_rule_protects_human_and_excludes_boundaries():
     for patch in (dict(teacher_score=.5),dict(selflearn_score=.5),dict(teacher_score=.51),dict(selflearn_score=.51),dict(teacher_score=None),
                   dict(source="human"),dict(source="mixed"),dict(label=0)):
         assert not H.eligible_dot(d|patch,0)
+
+
+def test_final_training_progress_uses_real_trial_count(tmp_path,monkeypatch):
+    from event_workstation import binary_f1 as BF
+    st=E.State(tmp_path)
+    monkeypatch.setattr(W.Jobs,"status",lambda self:dict(status="running",action="train",started=100))
+    stamp="20261206-190000-1";folder=st.path/"students"/stamp;folder.mkdir(parents=True)
+    st.set("active_student",stamp)
+    with TestClient(W.create_app(st,"",no_auth=True)) as c:
+        status=c.get("/api/status").json()
+        assert status["final_progress"] is None
+        assert status["final_config"]["max_model_size_bytes"]==102400
+        assert status["final_config"]["min_realistic_size"]==6144
+        assert status["final_config"]["total_trials"]==2*BF.TRIALS_PER_FAMILY
+        E.atomic_json(folder/"training_status.json",dict(stage="optuna",updated=99,completed=10,total=40))
+        assert c.get("/api/status").json()["final_progress"] is None
+        E.atomic_json(folder/"training_status.json",dict(stage="optuna",updated=101,completed=13,total=BF.TOTAL_TRIALS,family="LightGBM",best_cv=.95))
+        p=c.get("/api/status").json()["final_progress"]
+        assert p["completed"]==13 and p["total"]==BF.TOTAL_TRIALS and p["best_cv"]==.95

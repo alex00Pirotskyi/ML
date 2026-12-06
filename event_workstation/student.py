@@ -336,7 +336,7 @@ def rank(m,stress,caps,size):
     return (bool(a+b<=1e-12),-(a+b),min(m["recall"],stress["recall"],m["four_fraction"],stress["four_fraction"]),
             min(m["recall"],stress["recall"]),min(m["four_fraction"],stress["four_fraction"]),m["double_both"],-size)
 
-def readiness(row):
+def readiness(row,model_budget=BUDGET):
     """Proposed development targets, not a physical-ground-truth claim."""
     checks={}
     for key,target in (("normal",.98),("soft",.95)):
@@ -351,7 +351,7 @@ def readiness(row):
             present=m.get("pair",0)>0 if key=="double_both" else m.get("ref",0)>0
             checks[f"{mode}_{key}"]=dict(value=val if present else None,target=target,passed=bool(present and val is not None and val>=target))
     checks["false_activation_caps"]=dict(value=bool(row["passes_caps"]),target=True,passed=bool(row["passes_caps"]))
-    checks["model_budget"]=dict(value=row["bytes"],target=BUDGET,passed=bool(row["bytes"]<=BUDGET))
+    checks["model_budget"]=dict(value=row["bytes"],target=model_budget,passed=bool(row["bytes"]<=model_budget))
     return {"passed":all(x["passed"] for x in checks.values()),"checks":checks,
             "scope":"fold 4 development proxy; actual device and independent final evaluation still required"}
 
