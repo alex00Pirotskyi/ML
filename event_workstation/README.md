@@ -592,3 +592,9 @@ initial score show no teacher value. The visible sample count can be set to
 Individual ACC/EMG channels can be shown on demand. Zoom and channel settings
 persist in the browser. Selecting a finished recording no longer skips it.
 The underlying label-generation rules and zero-uncertainty gate are unchanged.
+
+Visible sample count and channel-display preferences are stored independently
+of the current recording, both in browser storage and in the named session.
+Selecting a dot, changing a recording, opening the next round, or restarting
+the server does not reset the preference. A short recording displays all its
+available samples without changing the requested window for the next file.

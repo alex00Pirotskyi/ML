@@ -6,6 +6,18 @@ import time
 import numpy as np
 from . import engine as E, sessions
 
+VISIBLE_SAMPLES=(0,32,64,128,160,256,512,1024,2048)
+
+def save_view(st,sid,visible_samples,show_channels):
+    """Store display preferences separately from review cursors and labels."""
+    if visible_samples not in VISIBLE_SAMPLES:raise ValueError("Invalid visible sample count")
+    view=dict(visible_samples=int(visible_samples),show_channels=bool(show_channels))
+    with st.connect() as c:
+        if not c.execute("SELECT 1 FROM named_session WHERE id=?",(sid,)).fetchone():
+            raise ValueError("Unknown session")
+        c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)",("selflearn_view:"+sid,json.dumps(view)))
+    return view
+
 def list_sessions(st):
     with st.connect() as c:
         return [dict(r) for r in c.execute("""SELECT s.id,s.name,s.updated,
@@ -25,7 +37,9 @@ def open_session(st,ident=None,name=None):
         c.execute("UPDATE named_session SET updated=? WHERE id=?",(time.time(),ident))
         cursor=c.execute("SELECT run,sha,row_index FROM selflearn_cursor WHERE session_id=?",(ident,)).fetchone()
         count=c.execute("SELECT COUNT(*) FROM selflearn_review WHERE session_id=? AND undone IS NULL",(ident,)).fetchone()[0]
-        return dict(row,cursor=dict(cursor) if cursor else None,reviewed=count)
+        pref=c.execute("SELECT v FROM meta WHERE k=?",("selflearn_view:"+ident,)).fetchone()
+        view=json.loads(pref["v"]) if pref else None
+        return dict(row,cursor=dict(cursor) if cursor else None,reviewed=count,view=view)
 
 def _cursor(c,sid,run,sha,index):
     if not c.execute("SELECT 1 FROM named_session WHERE id=?",(sid,)).fetchone():raise ValueError("Unknown session")

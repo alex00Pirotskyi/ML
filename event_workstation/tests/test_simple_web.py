@@ -150,3 +150,27 @@ def test_all_existing_tap_labels_visible_with_separate_scores():
     assert np.array_equal(covered,state==1)
     old=W.review_dots(state,human,acc,final,state,np.ones(len(state)))
     assert all(d["teacher_score"] is None for d in old)
+
+
+def test_view_preferences_survive_session_resume_and_do_not_change_labels(tmp_path,monkeypatch):
+    from event_workstation import selflearn_review as H
+    st=E.State(tmp_path)
+    monkeypatch.setattr(W.Jobs,"start",lambda *a:{"started":"selflearn"})
+    with TestClient(W.create_app(st,"",no_auth=True)) as c:
+        first=c.post("/api/start",json={"name":"Zoom test"}).json()["session"]
+        sid=first["id"]
+        assert first["view"] is None
+        old_revision=st.get("selflearn_review_revision",0)
+        for count in (64,1024,0,512):
+            r=c.post("/api/view",json={"session_id":sid,"visible_samples":count,"show_channels":True})
+            assert r.status_code==200,r.text
+            assert r.json()["visible_samples"]==count
+        assert c.post("/api/view",json={"session_id":sid,"visible_samples":17}).status_code==422
+        # Reopen State as if the server was restarted. No dependency on
+        # browser storage, cursor updates, model rounds or review history.
+        reopened=H.open_session(E.State(tmp_path),sid)
+        assert reopened["view"]=={"visible_samples":512,"show_channels":True}
+        assert c.post("/api/start",json={"session_id":sid}).json()["session"]["view"]==reopened["view"]
+        assert st.get("selflearn_review_revision",0)==old_revision
+        second=H.open_session(st,name="Other session")
+        assert second["view"] is None

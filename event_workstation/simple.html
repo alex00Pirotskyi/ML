@@ -39,14 +39,34 @@ const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
 let token='',connected=OPEN_ACCESS,loading=false,starting=false,run=null,listKey='',all=[],visible=[],wave=null,lo=0,hi=0,plotSeq=0,selected='',lastJob=null;
 let session=null,savedCursor=null,sessionKey='',target=null,reviewBusy=false,humanRevision=0,modelRevision=0,sessionChoice='',sessionInit=false,pendingUpdate=false,gateState={ready:false,pending:[]},latestRun=null,finalResult=null,serverFrozen=false;
-let viewCenter=0;
-try{
- token=sessionStorage.getItem('v10-token')||'';
- const saved=localStorage.getItem('v10-visible-samples');
- if(saved&&[...$('sampleCount').options].some(o=>o.value===saved))$('sampleCount').value=saved;
- $('showChannels').checked=localStorage.getItem('v10-individual-channels')==='1';
-}catch(e){}
-$('detail').classList.toggle('channels',$('showChannels').checked);
+let viewCenter=0,visibleSamples=160,individualChannels=false,viewSave=Promise.resolve();
+const VALID_SAMPLE_COUNTS=[0,32,64,128,160,256,512,1024,2048];
+function readStored(key){
+ for(const kind of ['localStorage','sessionStorage']){
+  try{const value=window[kind].getItem(key);if(value!==null)return value}catch(e){}
+ }
+ return null
+}
+function writeStored(key,value){
+ for(const kind of ['localStorage','sessionStorage']){
+  try{window[kind].setItem(key,String(value))}catch(e){}
+ }
+}
+function setViewPreference(count,channels){
+ // A single persistent in-memory value drives every redraw. Neither
+ // selecting another dot nor a shorter recording can reset this value.
+ const n=count===null||count===undefined||count===''?NaN:Number(count);
+ if(VALID_SAMPLE_COUNTS.includes(n))visibleSamples=n;
+ if(typeof channels==='boolean')individualChannels=channels;
+ syncViewControls()
+}
+function syncViewControls(){
+ $('sampleCount').value=String(visibleSamples);
+ $('showChannels').checked=individualChannels;
+ $('detail').classList.toggle('channels',individualChannels)
+}
+try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
+setViewPreference(readStored('v10-visible-samples'),readStored('v10-individual-channels')==='1');
 connected=connected||!!token;$('auth').hidden=connected;
 const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
 const num=v=>v==null?'—':Number(v).toLocaleString();
@@ -174,8 +194,15 @@ async function openSession(retrain=false){
  starting=true;$('start').disabled=true;$('start').textContent='Connecting…';err(null);
  $('sessionStatus').textContent=retrain?'Requesting model update…':'Opening session…';
  try{
+  await viewSave;
   const response=await api('start',{session_id:sid||null,name:name||null,retrain});
   session=response.session;savedCursor=session.cursor;sessionChoice=session.id;
+  // Resume the server-side display preference exactly once, never during
+  // periodic status refreshes or when a new recording is loaded.
+  if(session.view)setViewPreference(session.view.visible_samples,session.view.show_channels);
+  else persistView();
+  writeStored('v10-visible-samples',visibleSamples);
+  writeStored('v10-individual-channels',individualChannels?'1':'0');
   try{sessionStorage.setItem('v10-session',session.id)}catch(e){}
   $('sessionStatus').textContent=session.name+' · '+session.reviewed+' saved decisions'+(response.started?' · worker started':' · resumed');
   if(response.started){lastJob=response.job;$('stage').textContent='Worker started';$('logDetails').open=true}
@@ -254,7 +281,8 @@ function sampleWindow(n,center,requested){
 function setView(center){
  if(!wave)return;
  viewCenter=Math.max(0,Math.min(wave.t.length-1,Math.floor(center)));
- [lo,hi]=sampleWindow(wave.t.length,viewCenter,Number($('sampleCount').value));
+ syncViewControls();
+ [lo,hi]=sampleWindow(wave.t.length,viewCenter,visibleSamples);
  $('windowInfo').textContent=num(hi-lo+1)+' samples · '+Math.round(wave.t[hi]-wave.t[lo])+' ms'
 }
 function clearScore(){
@@ -272,14 +300,25 @@ function setTarget(dot){
  $('dotInfo').textContent=(t[dot.row]/1000).toFixed(3)+' s · Previous label: '+prev+' · '+(dot.hi-dot.lo+1)+' labeled/uncertain samples';
  draw();nav();cursor(dot.lo)
 }
-$('sampleCount').onchange=()=>{
- try{localStorage.setItem('v10-visible-samples',$('sampleCount').value)}catch(e){}
+function persistView(){
+ writeStored('v10-visible-samples',visibleSamples);
+ writeStored('v10-individual-channels',individualChannels?'1':'0');
+ if(!session)return;
+ const body={session_id:session.id,visible_samples:visibleSamples,show_channels:individualChannels};
+ // Serialize writes so rapidly changing the dropdown cannot cause an
+ // older request to overwrite the latest selection on the server.
+ viewSave=viewSave.then(()=>api('view',body)).catch(e=>err(e))
+}
+function changeSampleCount(){
+ const n=Number($('sampleCount').value);
+ if(!VALID_SAMPLE_COUNTS.includes(n)||n===visibleSamples)return;
+ setViewPreference(n,individualChannels);persistView();
  if(wave){setView(target?.row??viewCenter);draw()}
-};
+}
+$('sampleCount').oninput=changeSampleCount;
+$('sampleCount').onchange=changeSampleCount;
 $('showChannels').onchange=()=>{
- $('detail').classList.toggle('channels',$('showChannels').checked);
- try{localStorage.setItem('v10-individual-channels',$('showChannels').checked?'1':'0')}catch(e){}
- draw()
+ setViewPreference(visibleSamples,$('showChannels').checked);persistView();draw()
 };
 function chooseRegion(from=0,advance=false){
  if(!wave)return;
@@ -371,7 +410,7 @@ function draw(){
  label(oq,'Full file',14);signal(oq,wave.acc_max,19,oq.h-37,'ACC','#69cdb8');
  drawDots(oq,oq.h-24,19,oq.h-36,true);axis(oq);
  const h=q.h;
- if($('showChannels').checked){
+ if(individualChannels){
   const lanes=[...wave.acc,...wave.emg,wave.pointer],names=['ACC X','ACC Y','ACC Z','EMG 1','EMG 2','EMG 3','Pointer'];
   const colors=['#69cdb8','#6badd8','#bba1df','#e2c081','#dca073','#dca0b8','#b5bac3'];
   let am=.01,em=.01;

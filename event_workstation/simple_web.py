@@ -48,6 +48,10 @@ class Undo(BaseModel):
 class Train(Undo):
     run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
 
+class View(Undo):
+    visible_samples:Literal[0,32,64,128,160,256,512,1024,2048]
+    show_channels:bool=False
+
 def _folder(st,run):
     if not RUN_ID.fullmatch(run):raise ValueError("Invalid run ID")
     path=st.path/"selflearn"/run
@@ -191,6 +195,11 @@ def create_app(st,token,*,no_auth=False):
                     session["cursor"]=None
                 return dict(session=session,started=launched,job=jobs.status())
             except (RuntimeError,ValueError,OSError) as e:raise HTTPException(409,str(e)) from e
+
+    @app.post("/api/view",dependencies=protected)
+    def save_view(body:View):
+        try:return H.save_view(st,body.session_id,body.visible_samples,body.show_channels)
+        except ValueError as e:raise HTTPException(409,str(e)) from e
 
     def checked_record(body):
         latest=M.status(st)["latest"] or {}
