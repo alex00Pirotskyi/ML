@@ -79,6 +79,14 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-
 <p class="small">Gold review asks about new impacts, ambiguous scores and evidence conflicts. Automatic suggestions are limited to supported contacts and obvious releases. Click any automatic marker to correct it. Each answer is saved. Next recording unlocks when all mandatory questions are answered. TAP / SWIPE only; trusted negatives remain locked to zero. UNSURE stays unknown. Blind audits remain separate.</p>
 </section>
 <section id="trainPage" class="hidden">
+<div class="card">
+ <div class="bar"><h2 style="margin:0">V10 · automatic self-learning</h2><span id="selfLearnStage" class="small right">Ready</span></div>
+ <p class="small">Exact V10 baseline → mask model disagreements → refit on reliable original labels → resolve only stable, high-confidence regions. No manual review required. Negative folders remain locked; validation fold 4 keeps V10 labels.</p>
+ <div class="bar"><label>Rounds <select id="selfLearnRounds"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label><button id="selfLearnStart" class="primary">Run self-learning</button><button id="selfLearnTrain" disabled>Train 14 KiB F1 from cleaned labels</button></div>
+ <div class="metrics quality-grid" id="selfLearnMetrics" style="margin:12px 0"></div>
+ <div id="selfLearnValidation" class="small"></div><div id="selfLearnFolder" class="small" style="overflow-wrap:anywhere;margin-top:8px"></div>
+ <p class="small">Certainty is model score support, not verified ground truth. Original files and saved human corrections are untouched; this experiment does not use old human or teacher corrections.</p>
+</div>
 <div class="card teacher-quality">
  <div class="bar"><h2 style="margin:0">Teacher quality</h2><span id="qualityRound" class="small right">Waiting for teacher</span></div>
  <div class="metrics quality-grid" id="qualityMetrics" style="margin:18px 0"></div>
@@ -128,7 +136,7 @@ const $=id=>document.getElementById(id);
 let token='',event=null,revealed=false,evidenceVisible=true,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false,loading=false,resumePending=null;
 let checkpointWrites=Promise.resolve(),checkpointSeq=0,teacherRunning=false;
 let learningKey='',learningData=null,sessionId='',sessionInfo=null,sessionOpening=false;
-let qualityKey='',qualityData=null,qualityPending=false,lastJob=null;
+let qualityKey='',qualityData=null,qualityPending=false,lastJob=null,selfLearnData=null;
 let zonePlan=null,zoneWave=null,zoneIndex=0,zoneWindows=[],zoneAdding=false,zoneManualMode=false,zoneCenter=null,zoneLoading=false,zoneDrag=null,zonePage=true,zoneAllMode=false;
 const zoneVisible=()=>!$('zonePage').classList.contains('hidden');
 let studentRunChoice='',studentRunData=null,studentRunPending=false,studentRunGeneration=0,studentRunRenderKey='';
@@ -222,7 +230,7 @@ async function openSession(id,name){
   restoreSession(r.checkpoint);updateSessionInfo(r.session);
   $('newSessionName').value='';$('sessionPicker').classList.add('hidden');$('app').classList.remove('hidden');
   zonePlan=null;zoneWave=null;zoneWindows=[];zoneCenter=null;zoneAllMode=false;
-  $('connection').textContent='Connected · '+r.session.name;tab('zone');control();await status();await results()
+  $('connection').textContent='Connected · '+r.session.name;tab(true);control();await status();await results()
  }catch(e){sessionId='';sessionInfo=null;$('app').classList.add('hidden');$('sessionPicker').classList.remove('hidden');$('sessionError').textContent=e.message}
  finally{pickerBusy(false)}
 }
@@ -265,6 +273,8 @@ function control(){
  $('backQueue').classList.toggle('hidden',!inspection);
  $('undo').disabled=lock||!(sessionInfo?.reviewed>0);$('teacher').disabled=lock||teacherRunning||!stats.scan_complete;
  $('train').disabled=lock||teacherRunning||!stats.round;
+ $('selfLearnStart').disabled=lock||teacherRunning||!stats.scan_complete;
+ $('selfLearnTrain').disabled=lock||teacherRunning||!stats.round||!selfLearnData?.latest;
  $('ref64Refresh').disabled=lock||teacherRunning||!stats.round||auditActive();
  $('train').textContent=jobBusy&&lastJob?.action==='train'?'Training…':'Start training';
  $('simpleTrainStatus').textContent=jobBusy&&lastJob?.action==='train'?'Training in progress':teacherRunning?'Teacher updating':jobBusy?'Server job in progress':frozen?'Final evaluation frozen':lastJob?.action==='train'&&['failed','interrupted'].includes(lastJob.status)?'Training '+lastJob.status:stats.round?'Ready':'Waiting for teacher';
@@ -364,6 +374,24 @@ async function refreshLearning(){
  try{learningData=await api('learning');learningKey=key;renderLearning()}
  catch(e){$('learningSummary').textContent='Learning metrics unavailable; retrying'}
 }
+function renderSelfLearn(r){
+ selfLearnData=r;
+ const p=r?.progress,q=r?.latest,m=$('selfLearnMetrics');
+ $('selfLearnStage').textContent=p?.stage==='failed'?'Failed: '+p.error:p?.stage==='complete'?'Complete':
+  p?.stage?(p.stage.replaceAll('_',' ')+(p.fold?' · fold '+p.fold+'/3':'')+(p.round?' · round '+p.round+'/'+p.rounds:'')+(p.files?' · '+p.files+'/'+p.total_files+' files':'')):'Ready';
+ m.replaceChildren();
+ if(!q){$('selfLearnValidation').textContent='';$('selfLearnFolder').textContent='';return}
+ const t=q.totals;
+ m.append(metricLine('Recovered TAP rows',fmtNum(t.recovered_tap_rows),'Stable high scores'),
+  metricLine('Removed TAP rows',fmtNum(t.removed_tap_rows),'Entire low-scoring V10 contacts'),
+  metricLine('Uncertain rows',fmtNum(t.uncertain),'Excluded from training'),
+  metricLine('Final TAP rows',fmtNum(t.tap),fmtNum(t.original_tap)+' original'));
+ const v=q.validation,b=v.v10,c=v.selflearn;
+ const noise=Object.keys({...b.negative,...c.negative}).map(k=>k+': '+(b.negative[k]?.fp_min==null?'—':b.negative[k].fp_min.toFixed(2))+' → '+(c.negative[k]?.fp_min==null?'—':c.negative[k].fp_min.toFixed(2))+' false/min');
+ const soft=b.v10_event_proxy?.soft?.recall,soft2=c.v10_event_proxy?.soft?.recall;
+ $('selfLearnValidation').textContent='Unchanged fold 4 V10 proxy · row F1 '+fmtPct(b.rows.f1)+' → '+fmtPct(c.rows.f1)+' · soft recall '+fmtPct(soft)+' → '+fmtPct(soft2)+' · '+noise.join(' · ');
+ $('selfLearnFolder').textContent='Labels + certainty CSV.GZ / NPZ + models: '+q.folder;
+}
 function renderReference64(r){
  const p=r?.progress,q=r?.latest,m=$('ref64Metrics');
  $('ref64Refresh').disabled=!!jobBusy||!!teacherRunning||!!frozen||!stats.round||auditActive();
@@ -441,7 +469,7 @@ async function status(){
  if(!token||!sessionId||polling||busy)return;polling=true;control();
  try{
   const old=jobBusy,wasTeacher=teacherRunning,r=await api('status?session_id='+encodeURIComponent(sessionId));stats=r.stats;latest=r.latest;lastJob=r.job;
-  teacherRunning=r.job.status==='running'&&r.concurrent_review;jobBusy=r.job.status==='running'&&!teacherRunning;frozen=r.frozen;updateSessionInfo(r.session);renderReference64(r.reference64);
+  teacherRunning=r.job.status==='running'&&r.concurrent_review;jobBusy=r.job.status==='running'&&!teacherRunning;frozen=r.frozen;updateSessionInfo(r.session);renderReference64(r.reference64);renderSelfLearn(r.selflearn);
   auditRun=r.verification||null;
   if(auditOwner()&&!frozenMode()){tab(false);$('mode').value='frozen_audit';event=null;resumePending=null;render()}
   if(zoneVisible()){zoneControls();if(!zonePlan&&!zoneLoading&&!jobBusy&&!frozen&&!auditActive()&&r.reference64?.latest?.zone_run)await loadZone()}
@@ -453,13 +481,13 @@ async function status(){
   const interval=Number($('teacherInterval').value);
   // Do not retry a failed teacher job continuously. The user can retry manually.
   const failedTeacher=r.job.action==='teacher'&&['failed','interrupted'].includes(r.job.status);
-  if(interval>0&&!failedTeacher&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&!auditActive()&&$('mode').value!=='audit'&&!frozenMode()&&stats.fit_revision-stats.teacher_fit_revision>=interval){
+  if(!$('reviewPage').classList.contains('hidden')&&interval>0&&!failedTeacher&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&!auditActive()&&$('mode').value!=='audit'&&!frozenMode()&&stats.fit_revision-stats.teacher_fit_revision>=interval){
    autoStarting=true;try{await startJob('teacher')}finally{autoStarting=false}
-  }else if(!zoneVisible()&&!auditActive()&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.fit_revision===stats.teacher_fit_revision&&stats.review_revision>stats.acceptance_revision&&!(r.job.action==='verify'&&['failed','interrupted'].includes(r.job.status))){
+  }else if(!$('reviewPage').classList.contains('hidden')&&!zoneVisible()&&!auditActive()&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.fit_revision===stats.teacher_fit_revision&&stats.review_revision>stats.acceptance_revision&&!(r.job.action==='verify'&&['failed','interrupted'].includes(r.job.status))){
    autoStarting=true;try{await startJob('verify')}finally{autoStarting=false}
   }
   if(wasTeacher&&!teacherRunning&&!jobBusy&&!event&&goldReason==='no_high_value_tasks')goldReason='';
-  if(!zoneVisible()){
+  if(!$('reviewPage').classList.contains('hidden')){
    if(old&&!jobBusy){await restoreOrNext();await results()}
    else if(!event&&!jobBusy&&stats.round&&!busy&&(!frozenMode()||auditOwner())&&(!auditActive()||auditOwner())&&(!goldMode()||!['block_complete','no_high_value_tasks'].includes(goldReason)))await restoreOrNext();
   }
@@ -1055,6 +1083,8 @@ try{const saved=localStorage.getItem('eventTeacherInterval');if(['0','10','25','
 $('teacherInterval').onchange=()=>{try{localStorage.setItem('eventTeacherInterval',$('teacherInterval').value)}catch(e){}updateTeacherSchedule();saveCheckpoint();status()};
 updateTeacherSchedule();
 $('ref64Refresh').onclick=()=>startJob('reference64');
+$('selfLearnStart').onclick=()=>startJob('selflearn',{rounds:Number($('selfLearnRounds').value)});
+$('selfLearnTrain').onclick=()=>startJob('train',{confirm:true,selflearn:true}).then(()=>refreshStudentRuns());
 $('train').onclick=()=>{
  if($('train').disabled)return;
  if(batchDraft.size){error(new Error('Submit or clear batch selections before training.'));return}

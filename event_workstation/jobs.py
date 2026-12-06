@@ -68,17 +68,21 @@ def worker(st,action,settings):
             elif action=="reference64":
                 from .reference64 import refresh
                 refresh(st)
+            elif action=="selflearn":
+                from .selflearn import run
+                run(st,int(settings.get("rounds",3)))
             elif action=="verify":
                 if st.get("final_used"):raise RuntimeError("Final fold already opened")
                 refresh_acceptance(st)
             elif action=="train":
                 st.set("active_student",None)
                 from .binary_f1 import train
-                expand_impacts(st)
-                if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
-                    teacher(st)
-                elif st.get("review_revision",0)!=st.get("acceptance_revision",-1):
-                    refresh_acceptance(st)
+                if not settings.get("selflearn"):
+                    expand_impacts(st)
+                    if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
+                        teacher(st)
+                    elif st.get("review_revision",0)!=st.get("acceptance_revision",-1):
+                        refresh_acceptance(st)
                 train(st,settings)
             elif action=="final":
                 from .student import final_eval
@@ -94,7 +98,7 @@ def worker(st,action,settings):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--state",type=Path,required=True)
-    p.add_argument("action",choices=["initialize","teacher","verify","train","final","reference64"])
+    p.add_argument("action",choices=["initialize","teacher","verify","train","final","reference64","selflearn"])
     p.add_argument("--settings",default="{}")
     a=p.parse_args()
     worker(State(a.state),a.action,json.loads(a.settings))

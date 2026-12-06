@@ -252,26 +252,33 @@ def train(st,settings):
     try:
         stage("snapshot")
         client,records,corrections=canonical_records(st)
+        selflearn_run=None
+        if settings.get("selflearn"):
+            from .selflearn import copy_labels
+            stage("binary_labels")
+            selflearn_run,summaries=copy_labels(st,records,label_dir)
+            corrections={}
         # No row-level teacher from an older experiment (which may have
         # fitted on fold 0 or 4) is imported. Retain the corrections only.
         atomic_json(out/"events.json",{"policy":BINARY_POLICY,"review_revision":review_revision,
             "fit_revision":fit_revision,"records":[{"sha":r["sha"],"path":r["path"],"fold":r["fold"],"kind":r["kind"]} for _,r in records],
-            "corrections":dict(corrections)})
+            "corrections":dict(corrections),"selflearn_run":selflearn_run["run"] if selflearn_run else None})
         signature=digest((out/"events.json").read_bytes())
         workers=min(16,S.threads())
         stage("binary_labels",files=0,file_total=len(records))
-        jobs=[]
-        for rec,row in records:
-            rel=B._rel(rec)
-            path=label_dir/rec.category/(Path(rel).name+".npy")
-            jobs.append((rel,str(path),row["sha"],corrections.get(row["sha"],[])))
-        summaries=[]
-        with ProcessPoolExecutor(workers,mp_context=B._ctx()) as ex:
-            for i,result in enumerate(ex.map(label_one,jobs,chunksize=4),1):
-                summaries.append(result)
-                if i%50==0 or i==len(jobs):
-                    stage("binary_labels",files=i,file_total=len(jobs))
-                    print("BINARY LABELS",i,len(jobs),flush=True)
+        if selflearn_run is None:
+            jobs=[]
+            for rec,row in records:
+                rel=B._rel(rec)
+                path=label_dir/rec.category/(Path(rel).name+".npy")
+                jobs.append((rel,str(path),row["sha"],corrections.get(row["sha"],[])))
+            summaries=[]
+            with ProcessPoolExecutor(workers,mp_context=B._ctx()) as ex:
+                for i,result in enumerate(ex.map(label_one,jobs,chunksize=4),1):
+                    summaries.append(result)
+                    if i%50==0 or i==len(jobs):
+                        stage("binary_labels",files=i,file_total=len(jobs))
+                        print("BINARY LABELS",i,len(jobs),flush=True)
         atomic_json(out/"label_summary.json",summaries)
         # The original RFE sampler and CSV writer, exact defaults for
         # row share, weights, within-channel EMG, no absolute WL and aug.
@@ -375,7 +382,8 @@ def train(st,settings):
         if not selected:raise RuntimeError("No validated binary exports: "+str(errors[:3]))
         winner=selected[0]
         for name in ("TAP_EVENT.h","model.joblib","model_info.json"):shutil.copyfile(out/winner["folder"]/name,out/name)
-        report={"id":stamp,"pipeline":BINARY_POLICY,"winner":winner,"selected_models":selected,
+        report={"id":stamp,"pipeline":selflearn_run["policy"] if selflearn_run else BINARY_POLICY,
+            "selflearn_run":selflearn_run["run"] if selflearn_run else None,"winner":winner,"selected_models":selected,
             "trials":reports,"size_bytes":winner["size_bytes"],"export":winner["export"],"status":winner["status"],
             "caps":caps,"round":st.get("round"),"review_revision":review_revision,"fit_revision":fit_revision,
             "readiness":winner["readiness"],"snapshot_sha256":signature,
@@ -383,7 +391,8 @@ def train(st,settings):
                 "completed_trials":finished,"requested_models":S.TOP_MODELS,"exported_models":len(selected),
                 "export_errors":errors,"threshold_optimized":False},
             "validation_fold":S.VALID,"final_fold":S.FINAL,
-            "reference":"Original pressed binary labels with human and independently gated teacher corrections; fold 4 development validation; physical truth not independently established",
+            "reference":("V10 self-learning labels; original V10 fold 4 validation; physical truth not independently established" if selflearn_run else
+                         "Original pressed binary labels with human and independently gated teacher corrections; fold 4 development validation; physical truth not independently established"),
             "firmware":"Native binary TAP header and tap_* functions, not the experimental regression API"}
         atomic_json(out/"report.json",report)
         # Remove suggestions from the superseded regression student. Human

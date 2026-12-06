@@ -91,8 +91,12 @@ class FrozenAnswer(BaseModel):
 class FrozenAbort(BaseModel):
     session_id:str=Field(pattern="^[0-9a-f]{32}$")
 
+class SelfLearn(BaseModel):
+    rounds:int=Field(default=3,ge=2,le=5)
+
 class Train(BaseModel):
     confirm:bool=False
+    selflearn:bool=False
     finger:float=Field(default=1.,gt=0,le=60)
     fist:float=Field(default=1.,gt=0,le=60)
     hand:float=Field(default=1.,gt=0,le=60)
@@ -185,7 +189,8 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             if not rows:raise HTTPException(404,"Session not found")
             own=rows[0]
         from .reference64 import status as reference_status
-        return dict(job=jobs.status(),stats=stats(st),latest=st.get("latest_student"),reference64=reference_status(st),
+        from .selflearn import status as selflearn_status
+        return dict(job=jobs.status(),stats=stats(st),latest=st.get("latest_student"),reference64=reference_status(st),selflearn=selflearn_status(st),
                     frozen=bool(st.get("final_used")),session=own,concurrent_review=bool(concurrent_review()),
                     verification=verification.summary(st))
 
@@ -439,12 +444,22 @@ def create_app(st,token,autostart=True,*,no_auth=False):
             if not st.get("round"):raise HTTPException(409,"Train teacher first")
             return start("verify")
 
+    @app.post("/api/selflearn",dependencies=protected)
+    def run_selflearn(body:SelfLearn):
+        with mutex:
+            writable()
+            if not st.get("scan_complete"):raise HTTPException(409,"Initialize first")
+            return start("selflearn",body.model_dump())
+
     @app.post("/api/train",dependencies=protected)
     def run_train(body:Train):
         with mutex:
             writable()
             if not st.get("scan_complete") or not st.get("round"):raise HTTPException(409,"Initialize first")
             if not body.confirm:raise HTTPException(400,"Confirm that unresolved events remain excluded")
+            if body.selflearn:
+                from .selflearn import status as selflearn_status
+                if not selflearn_status(st)["latest"]:raise HTTPException(409,"Run self-learning first")
             # A baseline from the conservative seeds and locked negatives
             # is useful even before the first human correction.
             return start("train",body.model_dump(exclude={"confirm"}))

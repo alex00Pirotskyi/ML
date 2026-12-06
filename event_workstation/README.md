@@ -483,3 +483,31 @@ the budget and preserving all candidates. Explicitly added manual regions are
 also priority questions. Finished recordings are not sampled again within the
 same reference snapshot. The next fit and current human interval labels are
 unchanged.
+
+### V10 automatic self-learning (no manual questions)
+Open Training & results and click Run self-learning (default 3 rounds). The
+original repository V10 labeler is used unchanged, including its 3–13 row
+contact block. A development fold is never used to fit its own teachers:
+within the other two folds, cross-score and withhold disagreements, then fit
+on the remaining original labels. State 0 with p > .50 or state 1 with
+p <= .05 becomes uncertain. New corrections are assigned only at the end
+using two consecutive model rounds: stable >= .90 TAP, stable <= .05 NOT
+TAP. New TAP blocks must have 3–9 consecutive samples; broad activations
+remain unknown. Entire original TAP blocks may be removed only if all rows
+score <= .05 in both rounds. Hard-negative folders are never relabeled.
+Unresolved rows are -1. Certainty is the minimum support for the assigned
+class over the last two rounds, not calibrated ground truth; unknown rows
+have certainty 0 and hard negatives have certainty 1 by folder contract.
+
+Outputs: state/selflearn/<run>/labels/<source_sha>.npz and .csv.gz (row index,
+source timestamp, original/final state, previous/current probability, certainty
+and uncertainty); manifest.json maps each SHA to the source path/fold.
+The raw recordings and existing human reviews are untouched. Existing manual
+or event-teacher labels are intentionally not used in this clean experiment.
+The initial and final 64 KiB single models are evaluated on untouched fold 4
+using identical V10 proxy labels and negative-folder replay false clicks/min.
+Fold 0 is never read. The three outer folds use separate inner cleaning, so
+there is no indirect target-fold feedback during label generation. Final F1
+training is explicitly selected with Train 14 KiB F1 from cleaned labels;
+its validation labels remain V10 and the existing original F1 trainer is used.
+The ordinary legacy training button retains its original behavior.
