@@ -637,3 +637,9 @@ Scores are not calibrated guarantees of physical correctness, and a score
 at the marker does not prove that every row of a long uncertain run is TAP.
 No fixed width, AUC criterion, or threshold change to the self-learning
 algorithm is introduced.
+
+Left/right arrow keys (and the adjacent Dot buttons) navigate every marker in
+chronological order within the current recording, including green/red labels.
+They preserve zoom, do not change labels, and stop at the file boundaries.
+Next uncertain dot remains a separate action. Shortcuts are ignored while
+editing a text field or selecting a dropdown value.

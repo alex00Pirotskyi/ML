@@ -28,12 +28,12 @@
  <div class="bar"><input id="filter" class="grow" type="search" placeholder="Filter filename / gesture"><button id="prev" disabled>Previous</button><button id="next" disabled>Next</button></div>
  <select id="file" aria-label="Recording" disabled><option>Waiting for self-learning results</option></select>
  <p id="fileStats" class="small">Start a session to review the results.</p>
- <div class="bar view-controls"><label>Visible samples <select id="sampleCount" disabled><option value="32">32</option><option value="64">64</option><option value="128">128</option><option value="160" selected>160</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label><label><input id="showChannels" type="checkbox" disabled> Show individual channels</label><span id="windowInfo" class="small grow"></span><button id="nextDot" disabled>Next uncertain dot</button><button id="autoLabel" disabled title="Auto-label yellow dots in this file only if both TAP scores are strictly above 95%">Auto-label TAPs</button></div>
+ <div class="bar view-controls"><label>Visible samples <select id="sampleCount" disabled><option value="32">32</option><option value="64">64</option><option value="128">128</option><option value="160" selected>160</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label><label><input id="showChannels" type="checkbox" disabled> Show individual channels</label><span id="windowInfo" class="small grow"></span><button id="prevMarker" disabled title="Previous dot (Left arrow)">← Dot</button><button id="nextMarker" disabled title="Next dot (Right arrow)">Dot →</button><button id="nextDot" disabled>Next uncertain dot</button><button id="autoLabel" disabled title="Auto-label yellow dots in this file only if both TAP scores are strictly above 95%">Auto-label TAPs</button></div>
  <p id="autoStatus" class="small" aria-live="polite"></p>
  <div class="legend"><span><b style="color:#e3c076">●</b> Needs review</span><span><b style="color:#78d5ad">●</b> All labeled TAPs</span><span><b style="color:#78d5ad">◉</b> Human-confirmed TAP</span><span><b style="color:#f28d92">●</b> Rejected</span></div>
  <div class="plot-wrap"><canvas id="overview" aria-label="Recording overview with event dots"></canvas><canvas id="detail" aria-label="Selected event waveform"></canvas></div>
  <div class="bar" style="margin:12px 0"><div class="grow"><strong id="reviewTarget">Select a yellow dot</strong><div class="score-row"><div><span class="small">Teacher TAP score</span><strong id="teacherScore">—</strong></div><div><span class="small">Self-learning TAP score</span><strong id="selflearnScore" style="color:var(--blue)">—</strong></div></div><p id="dotInfo" class="dot-info small"></p></div><button id="tap" disabled style="background:#237c65">1 · TAP</button><button id="notTap" disabled style="background:#78383e">2 · NOT TAP</button><button id="undo" disabled>Undo Z</button></div>
- <p id="hover" class="small">Click any dot to inspect or correct it. Green ticks show the exact TAP-labeled samples. Scores are measured at the selected dot, not calibrated certainty. Zoom changes the view only.</p>
+ <p id="hover" class="small">Click any dot or use ← / → to inspect or correct it. Green ticks show the exact TAP-labeled samples. Scores are measured at the selected dot, not calibrated certainty. Zoom changes the view only.</p>
 </section>
 </main><script>
 'use strict';
@@ -278,6 +278,9 @@ function nav(){
  $('autoLabel').textContent='Auto-label TAPs'+(autoCount?' ('+autoCount+')':'');
  $('sampleCount').disabled=!wave;$('showChannels').disabled=!wave;
  $('nextDot').disabled=!session||reviewBusy||claimBusy||locked||!gateState.pending?.length;
+ const canNavigate=!!wave&&!!session&&!reviewBusy&&!claimBusy&&!locked;
+ $('prevMarker').disabled=!canNavigate||!adjacentDot(wave?.dots||[],target,viewCenter,-1);
+ $('nextMarker').disabled=!canNavigate||!adjacentDot(wave?.dots||[],target,viewCenter,1);
  $('undo').disabled=!session||reviewBusy||claimBusy||locked;
  renderGate(gateState);
 }
@@ -380,6 +383,24 @@ $('sampleCount').onchange=changeSampleCount;
 $('showChannels').onchange=()=>{
  setViewPreference(visibleSamples,$('showChannels').checked);persistView();draw()
 };
+function adjacentDot(dots,current,center,direction){
+ // All markers participate, including automatically accepted and
+ // human-confirmed labels. Navigation is chronological, never a label.
+ const ordered=[...dots].sort((a,b)=>a.row-b.row||a.lo-b.lo||a.hi-b.hi||a.label-b.label);
+ const index=current?ordered.findIndex(d=>d.lo===current.lo&&d.hi===current.hi&&d.label===current.label):-1;
+ if(index>=0)return ordered[index+direction]||null;
+ if(direction<0)return ordered.filter(d=>d.row<center).pop()||null;
+ return ordered.find(d=>d.row>center)||null;
+}
+function moveDot(direction){
+ if(!wave||!session||reviewBusy||claimBusy||starting||lastJob?.status==='running'||serverFrozen)return;
+ const dot=adjacentDot(wave.dots||[],target,viewCenter,direction);
+ if(!dot)return;
+ if(!ownLease()){loadPlot(selected,dot.lo,false);return}
+ setTarget(dot)
+}
+$('prevMarker').onclick=()=>moveDot(-1);
+$('nextMarker').onclick=()=>moveDot(1);
 function chooseRegion(from=0,advance=false){
  if(!wave){if(advance)loadPlot(null,null,true);return}
  const tasks=(wave.dots||[]).filter(d=>d.label===-1),task=tasks.find(d=>d.hi>=from)||tasks[0];
@@ -434,7 +455,7 @@ $('undo').onclick=async()=>{if(!session||reviewBusy)return;reviewBusy=true;nav()
  }catch(e){err(e)}finally{reviewBusy=false;nav();poll()}};
 document.addEventListener('keydown',e=>{
  if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
- const id=({'1':'tap','2':'notTap','z':'undo','Z':'undo'})[e.key];
+ const id=({'1':'tap','2':'notTap','z':'undo','Z':'undo','ArrowLeft':'prevMarker','ArrowRight':'nextMarker'})[e.key];
  if(id&&!$(id).disabled){e.preventDefault();$(id).click()}
 });
 const DOT_COLORS={'-1':'#e3c076','1':'#78d5ad','0':'#f28d92'};

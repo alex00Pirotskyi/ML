@@ -44,3 +44,18 @@ JSON.stringify([a,b,c,d])
 `);
 assert.deepEqual(JSON.parse(result),[[512,512,'512',true],[512,512,'512',true],[512,3,'512'],[512,512,'512']]);
 console.log('Persistent viewport preference passed');
+
+const dotStart=html.indexOf('function adjacentDot(');
+const dotEnd=html.indexOf('function moveDot(',dotStart);
+assert(dotStart>=0&&dotEnd>dotStart);
+const adjacent=vm.runInNewContext(html.slice(dotStart,dotEnd)+';adjacentDot');
+const dots=[{row:20,lo:18,hi:22,label:1},{row:7,lo:5,hi:9,label:-1},{row:40,lo:38,hi:41,label:0}];
+assert.equal(adjacent(dots,dots[1],7,1),dots[0]);
+assert.equal(adjacent(dots,dots[0],20,1),dots[2]);
+assert.equal(adjacent(dots,dots[2],40,-1),dots[0]);
+assert.equal(adjacent(dots,dots[1],7,-1),null);
+assert.equal(adjacent(dots,dots[2],40,1),null);
+assert.equal(adjacent(dots,null,15,-1),dots[1]);
+assert.equal(adjacent(dots,null,15,1),dots[0]);
+assert.equal(adjacent([],null,0,1),null);
+console.log('Chronological dot navigation passed');
