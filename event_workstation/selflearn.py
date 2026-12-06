@@ -94,18 +94,20 @@ def prepare(st,row,names,cache):
     y,info=BF.B.labels(df,row["kind"],Path(rel).name,"v10",src)
     y=np.asarray(y,np.int8)
     if len(y)!=len(df) or not np.isin(y,[0,1]).all():raise RuntimeError("V10 did not return binary labels")
-    t=df["Timestamp"].to_numpy(np.float64)
+    ts=df["Timestamp"].to_numpy(np.int64)
+    t=(ts-ts[0]).astype(np.float64)
     # Reuse the existing nominal/augmented 95-feature cache if available.
     key=E.digest(json.dumps([R.POLICY,BF.BINARY_POLICY,BF.B.AUG.VERSION,names],sort_keys=True).encode())[:20]
     old=st.path/"reference64"/"cache"/key/(sha+".features.npz")
-    path=old if old.is_file() else cache/(sha+".features.npz")
+    local=cache/key;local.mkdir(parents=True,exist_ok=True)
+    path=old if old.is_file() else local/(sha+".features.npz")
     if not path.exists():
         x=BF.feature_matrix(df,rel,names)
         aug=BF.feature_matrix(df,rel,names,BF.B.AUG.draw(Path(rel).name)) if row["fold"] in E.DEV else x
         R._atomic_npz(path,t=t,x=x,aug=aug)
     with np.load(path,allow_pickle=False) as z:
         if not np.array_equal(t,z["t"]):raise RuntimeError("Feature cache timestamp mismatch")
-    return dict(row=row,feature=path,y=y,t=t,info=info)
+    return dict(row=row,feature=path,y=y,t=t,ts=ts,info=info)
 
 def training_pool(items):
     xs=[];nominal=[];ys=[];ws=[];locked=[]
@@ -162,13 +164,13 @@ def _sum(rows):
 def save_labels(folder,it,state,certainty,previous,current,ever,validation=False):
     row=it["row"];sha=row["sha"];y=it["y"]
     target=folder/"labels"/(sha+".npz")
-    R._atomic_npz(target,t=it["t"],original=y,state=state,certainty=certainty,
+    R._atomic_npz(target,t=it["t"],timestamp=it["ts"],original=y,state=state,certainty=certainty,
                   ml_prob=current,ml_prob_prev=previous,disagreed=ever)
     # Portable per-row diagnostics, keyed by the immutable source SHA and
     # original row index. No copying millions of raw sensor feature columns.
     csv=folder/"labels"/(sha+".csv.gz")
     tmp=csv.with_suffix(".tmp")
-    pd.DataFrame(dict(row=np.arange(len(y)),timestamp=it["t"],state_original=y,
+    pd.DataFrame(dict(row=np.arange(len(y)),timestamp=it["ts"],state_original=y,
         state=state,ml_prob=current,ml_prob_prev=previous,label_certainty=certainty,
         label_uncertain=(state<0).astype(np.int8),label_disagreed=ever.astype(np.int8))).to_csv(
         tmp,index=False,compression="gzip",float_format="%.7g")
@@ -215,6 +217,10 @@ def run(st,rounds=ROUNDS):
             dev[row["fold"]].append(prepare(st,row,names,cache))
             if i%25==0 or i==len(development):progress("v10_baseline",files=i,total_files=len(development))
         pools={fold:training_pool(dev[fold]) for fold in E.DEV}
+        # Previously saved human labels are an evaluation-only diagnostic.
+        # They are never used to choose masks, thresholds or pseudo-labels.
+        _,human_revision,_,_,_,reviewed=R.snapshot(st)
+        audit=defaultdict(lambda:defaultdict(lambda:dict(tp=0,tn=0,fp=0,fn=0)))
         manifests=[];summaries=[];sizes=[]
         for fold in E.DEV:
             other=[pools[f] for f in E.DEV if f!=fold]
@@ -232,6 +238,10 @@ def run(st,rounds=ROUNDS):
                     predictions[sha]=p
                     uncertain[sha]|=disagreement(y,p,row["kind"] in E.NEG)
                     R.add_counts(conf,R.confusion(y,p>=S.FIRE))
+                    if reviewed.get(sha) and row["kind"] in E.POS:
+                        c=R.reviewed_event_confusion(it["t"],S.replay(it["t"],p),reviewed[sha])
+                        R.add_counts(audit[step]["all"],c)
+                        R.add_counts(audit[step][row["subtype"]],c)
                 summary=dict(fold=fold,round=step,bytes=size,agreement_with_v10=R.summarize(conf),
                     uncertain_rows=sum(int(v.sum()) for v in uncertain.values()),
                     training_rows=sum(int(m.sum()) for m in masks))
@@ -244,6 +254,7 @@ def run(st,rounds=ROUNDS):
                 row=it["row"];sha=row["sha"]
                 state,certainty=resolve(it["y"],previous[sha],predictions[sha],uncertain[sha],row["kind"] in E.NEG)
                 manifests.append(save_labels(folder,it,state,certainty,previous[sha],predictions[sha],uncertain[sha]))
+        del other,masks,model
         # Train one baseline and one cleaned reference model using all
         # development folds. Validation 4 is opened only after both are fixed.
         progress("validation_models")
@@ -275,6 +286,8 @@ def run(st,rounds=ROUNDS):
         totals=_sum([{k:m[k] for k in count_keys} for m in manifests if m["fold"] in E.DEV])
         report=dict(policy=POLICY,run=stamp,folder=str(folder),rounds=rounds,files=len(manifests),
             totals=totals,folds=summaries,validation=comparison,feature_count=len(names),
+            human_revision=human_revision,
+            human_audit={str(step):{k:R.summarize(v) for k,v in kinds.items()} for step,kinds in audit.items()},
             v10_signature=BF.B.label_signature("v10"),budget_bytes=BUDGET,
             duration_s=time.time()-started,note="Development scores compare against imperfect V10 labels, not physical truth. Validation fold 4 is never relabeled or fitted. Certainty is stable model score support, not a calibrated probability of correctness.")
         E.atomic_json(folder/"manifest.json",manifests)

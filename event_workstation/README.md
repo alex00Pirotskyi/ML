@@ -511,3 +511,9 @@ there is no indirect target-fold feedback during label generation. Final F1
 training is explicitly selected with Train 14 KiB F1 from cleaned labels;
 its validation labels remain V10 and the existing original F1 trainer is used.
 The ordinary legacy training button retains its original behavior.
+
+Saved human reviews are also measured against the outer-fold teacher replay
+before and after disagreement cleaning, strictly for evaluation. The reviewed
+sample is selected, so this is a diagnostic rather than unbiased real-world
+accuracy. Exported timestamps are original raw timestamps (not replay-relative
+milliseconds); the NPZ includes both.

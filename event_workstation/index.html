@@ -387,6 +387,11 @@ function renderSelfLearn(r){
   metricLine('Uncertain rows',fmtNum(t.uncertain),'Excluded from training'),
   metricLine('Final TAP rows',fmtNum(t.tap),fmtNum(t.original_tap)+' original'));
  const v=q.validation,b=v.v10,c=v.selflearn;
+ const first=q.human_audit?.['1'],last=q.human_audit?.[String(q.rounds)];
+ if(first?.all&&last?.all){
+  m.append(metricLine('Human event F1',fmtPct(last.all.f1),fmtPct(first.all.f1)+' before cleaning · '+fmtNum(last.all.n)+' decisions'),
+   metricLine('Human soft recall',fmtPct(last.soft?.recall),fmtPct(first.soft?.recall)+' before cleaning'));
+ }
  const noise=Object.keys({...b.negative,...c.negative}).map(k=>k+': '+(b.negative[k]?.fp_min==null?'—':b.negative[k].fp_min.toFixed(2))+' → '+(c.negative[k]?.fp_min==null?'—':c.negative[k].fp_min.toFixed(2))+' false/min');
  const soft=b.v10_event_proxy?.soft?.recall,soft2=c.v10_event_proxy?.soft?.recall;
  $('selfLearnValidation').textContent='Unchanged fold 4 V10 proxy · row F1 '+fmtPct(b.rows.f1)+' → '+fmtPct(c.rows.f1)+' · soft recall '+fmtPct(soft)+' → '+fmtPct(soft2)+' · '+noise.join(' · ');
