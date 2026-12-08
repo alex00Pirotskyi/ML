@@ -196,6 +196,10 @@ def create_app(st,token,*,no_auth=False):
             raise HTTPException(401,"Invalid access token")
     protected=[Depends(auth)]
 
+    # Independent FIT CHECK page; no TAP state or review migrations.
+    from .fit_web import register as register_fit_check
+    register_fit_check(app, st, protected, no_auth)
+
     @app.middleware("http")
     async def headers(request,call_next):
         response=await call_next(request)

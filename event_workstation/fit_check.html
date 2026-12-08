@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FIT CHECK</title><style>
+:root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--amber:#e3c076;--red:#f28d92}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:7px 0;color:var(--muted)}nav{display:flex;gap:16px;margin:0 0 24px;border-bottom:1px solid var(--line)}nav a{padding:10px 0;color:var(--muted);text-decoration:none;font-weight:600}nav a[aria-current]{color:var(--green);border-bottom:2px solid var(--green)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1}
+button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:10px 14px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}.primary{background:#237c65;border-color:#459b81;font-weight:700}select{width:100%;min-width:0}progress{width:100%;height:12px;accent-color:var(--green)}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:10px 0}.metric{padding:12px;background:#252b31;border-radius:8px}.metric b{display:block;font-size:22px}.metric span,.small{font-size:12px;color:var(--muted)}
+.channel{display:grid;grid-template-columns:44px 1fr 75px;gap:10px;align-items:center;margin:14px 0}.track{height:10px;background:#363d44;border-radius:10px;overflow:hidden}.fill{height:100%;background:var(--green);border-radius:10px}.value{text-align:right;font-variant-numeric:tabular-nums}.error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:220px;overflow:auto;font-size:12px}code{overflow-wrap:anywhere}
+[hidden]{display:none!important}@media(max-width:600px){main{padding:12px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style></head><body><main>
+<nav aria-label="Workstation"><a href="/">TAP</a><a href="/fit-check" aria-current="page">FIT CHECK</a></nav>
+<header><h1>FIT CHECK training</h1><p>Relaxed, stationary hand · Three-channel contact regression</p></header>
+<section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
+<div class="error" id="error" role="alert"></div>
+<section class="card"><div class="bar"><button id="label" class="primary" disabled>Auto-label</button><button id="train" class="primary" disabled>Train model</button><span id="stage" class="grow">Ready</span></div>
+<progress id="progress" max="1" value="0"></progress><p id="jobInfo"></p><details><summary class="small">Server log</summary><pre id="log"></pre></details></section>
+<section id="data" class="card" hidden><h2>Automatic labels</h2><div id="counts" class="metrics"></div><p class="small">Teacher-derived targets from 0 to 1. Uncertain or active samples are excluded. Held-out recordings are not available for inspection.</p>
+<select id="recording" aria-label="Development recording"></select><p id="recordInfo"></p><div id="channels"></div><details id="skips"><summary>Skipped or duplicate recordings</summary><pre id="skipList"></pre></details></section>
+<section id="model" class="card" hidden><h2>Trained FIT CHECK model</h2><div class="metrics" id="metrics"></div>
+<p id="features"></p><p id="validation"></p><p class="small">Regression error measures agreement with silver labels, not independently measured electrode-contact accuracy. Model size is the C constant arrays; actual linked ARM flash is not measured here.</p>
+<div class="bar"><button id="header" class="primary">Download FIT_3CH.h</button><button id="report">Download report.json</button><button id="modelFile">Download model.txt</button></div><p class="small">Output folder: <code id="folder"></code></p></section>
+</main><script>
+'use strict';
+const OPEN_ACCESS = false;
+const $=id=>document.getElementById(id);
+let token='',connected=OPEN_ACCESS,waiting=false,latest=null,labelRun=null,records=[];
+try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
+connected=connected||!!token;$('auth').hidden=connected;
+function error(e){$('error').textContent=e?(e.message||String(e)):''}
+async function request(path,opt={}){
+ const r=await fetch('/api/fit-check/'+path,{...opt,headers:{Authorization:'Bearer '+token}});
+ if(r.status===401){connected=false;$('auth').hidden=false;throw Error('Enter the server access token')}
+ if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.detail||r.statusText)}
+ return r
+}
+function metric(label,value){
+ const div=document.createElement('div');div.className='metric';
+ const s=document.createElement('span');s.textContent=label;
+ const b=document.createElement('b');b.textContent=value;div.append(s,b);return div
+}
+const count=n=>Number(n||0).toLocaleString();
+const pct=n=>n==null?'Unknown':(100*n).toFixed(1)+'%';
+const fixed=n=>n==null?'—':Number(n).toFixed(4);
+function inspect(){
+ const r=records.find(v=>v.sha===$('recording').value);$('channels').replaceChildren();
+ $('recordInfo').textContent=r?r.kind+' · '+count(r.rows)+' source rows':'No development recordings';
+ if(!r)return;
+ for(let c=0;c<3;c++){
+  const row=document.createElement('div');row.className='channel';
+  const label=document.createElement('b');label.textContent='CH '+(c+1);
+  const track=document.createElement('div');track.className='track';
+  const fill=document.createElement('div');fill.className='fill';
+  const v=r.quality[c];fill.style.width=(v==null?0:Math.max(0,Math.min(100,v*100)))+'%';
+  fill.style.background=v==null?'#a6afb9':v<.5?'#f28d92':v<.8?'#e3c076':'#78d5ad';
+  track.append(fill);const val=document.createElement('div');val.className='value';val.textContent=pct(v);
+  row.append(label,track,val);$('channels').append(row);
+  const coverage=document.createElement('p');coverage.className='small';coverage.textContent='CH '+(c+1)+' usable labels: '+pct(r.coverage[c]);$('channels').append(coverage)
+ }
+}
+function draw(d){
+ const j=d.job||{},a=d.labels,m=d.model,busy=j.status==='running';
+ $('label').disabled=busy||waiting||!connected;$('train').disabled=busy||waiting||!a||!connected;
+ $('stage').textContent=j.stage||j.status||'Ready';
+ $('progress').max=j.total||1;$('progress').value=j.status==='complete'?$('progress').max:(j.current||0);
+ $('jobInfo').textContent=[j.action,j.status,j.total?j.current+' / '+j.total:'',j.file,j.error].filter(Boolean).join(' · ');
+ $('log').textContent=j.log||'';
+ $('data').hidden=!a;
+ if(a&&labelRun!==a.run){
+  labelRun=a.run;records=a.recordings;
+  $('counts').replaceChildren(metric('Source files',count(a.source_files)),metric('Unique recordings',count(a.total_recordings)),metric('Labeled channel rows',count(a.labeled)),metric('Held-out recordings',count(a.heldout_recordings)));
+  $('recording').replaceChildren();
+  for(const r of records){const op=document.createElement('option');op.value=r.sha;op.textContent=r.path;$('recording').append(op)}
+  $('skipList').textContent=JSON.stringify({failed:a.failed,duplicates:a.duplicates},null,2);
+  $('skips').hidden=!(a.failed.length||a.duplicates.length);inspect()
+ }
+ $('model').hidden=!m;latest=m;
+ if(m){
+  $('metrics').replaceChildren(metric('Model data',count(m.model_bytes)+' B'),metric('CV RMSE',fixed(m.cv_rmse)),metric('Held-out MAE',fixed(m.holdout.mae)),metric('Held-out RMSE',fixed(m.holdout.rmse)));
+  $('features').textContent='Features: '+m.features.join(', ');
+  $('validation').textContent='Recording-level holdout: '+m.heldout_recordings+' recordings · C parity: '+m.c_parity.status+' · WL baseline RMSE: '+fixed(m.wl_baseline?.rmse);
+  $('folder').textContent=m.folder
+ }
+}
+async function poll(){if(!connected)return;try{draw(await (await request('status')).json());error(null)}catch(e){error(e);$('label').disabled=true;$('train').disabled=true}}
+async function start(action){
+ if(waiting)return;waiting=true;$('label').disabled=true;$('train').disabled=true;
+ try{await request(action,{method:'POST'});error(null)}catch(e){error(e)}
+ finally{waiting=false;await poll()}
+}
+async function download(name){
+ if(!latest)return;
+ try{const r=await request('models/'+latest.run+'/'+name);const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){error(e)}
+}
+$('login').onsubmit=e=>{e.preventDefault();token=$('token').value;connected=true;try{sessionStorage.setItem('v10-token',token)}catch(e){}$('auth').hidden=true;poll()};
+$('label').onclick=()=>start('label');$('train').onclick=()=>start('train');$('recording').onchange=inspect;
+$('header').onclick=()=>download('FIT_3CH.h');$('report').onclick=()=>download('report.json');$('modelFile').onclick=()=>download('model.txt');
+poll();setInterval(poll,2000);
+</script></body></html>
