@@ -686,3 +686,24 @@ A model can be trained and device-tested now, then improved after further
 review. Incomplete or biased labels may still miss weak taps; coverage
 does not establish real-world performance. Both classes must remain
 available for every fitting/validation split.
+
+### Score-driven TAP boundary refinement
+An established green TAP with both model scores strictly above 0.95 can
+seed automatic refinement. Follow each side only while BOTH scores are
+non-increasing; a new rise in either model stops association so another
+possible contact remains reviewable. Stop at the joint low-score background
+(0.05). There is no sample-count or time window. Contiguous unknown rows
+with both scores strictly above 0.95 become TAP. Other associated unknown
+rows stay -1 and are gray, excluded from the ordinary review queue and
+from training. No existing binary label is changed; human corrections
+(including explicit unsure) stop refinement and are never overwritten.
+Gray dots remain clickable for optional correction. Automatic buttons
+skip gray dots. Counts distinguish total unknown from manual event
+uncertainty; training on resolved labels remains available. The same
+derived labels are used in the plot, review queue, next learning round
+and final training snapshot. Old rounds work immediately with their saved
+teacher/final scores; missing evidence disables refinement. No recording
+or review history is rewritten. The method is a conservative score-shape
+heuristic, not proof of physical event identity; two contacts without a
+separate rise in either score may still be ambiguous. Measure the actual
+workload reduction and device behavior before claiming an improvement.

@@ -94,9 +94,11 @@ def completed_round(st,latest=None):
         raise RuntimeError("Invalid recording manifest")
     return latest,folder,rows
 
-def automatic_labels(folder,row):
-    with np.load(folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
-        y=z["automatic_state"] if "automatic_state" in z.files else z["state"]
+def automatic_labels(folder,row,data=None):
+    if data is None:
+        with np.load(folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
+            return automatic_labels(folder,row,z)
+    y=data["automatic_state"] if "automatic_state" in data else data["state"]
     if y.shape!=(row["rows"],) or not np.isin(y,[-1,0,1]).all():
         raise RuntimeError("Invalid saved labels: "+row["path"])
     if row["kind"] in E.NEG and np.any(y!=0):
@@ -114,24 +116,46 @@ def review_state(st,cache=None):
     latest,folder,rows=completed_round(st,latest)
     if cache.get("run")!=run_id:
         cache.clear()
-        cache["arrays"]={r["sha"]:automatic_labels(folder,r) for r in rows}
+        cache["arrays"]={};cache["file_stats"]={}
+        for row in rows:
+            if row["fold"] not in E.DEV:continue
+            with np.load(folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
+                auto=automatic_labels(folder,row,z)
+                teacher=z["ml_prob_initial"] if row["kind"] in E.POS and "ml_prob_initial" in z else None
+                final=z["ml_prob"] if teacher is not None and "ml_prob" in z else None
+                cache["arrays"][row["sha"]]=(auto,teacher,final)
         cache["run"]=run_id
     revision,reviews=H.snapshot(st,run_id)
-    pending=[];total=0;regions=0;reviewed=0;dev_rows=0;tap_rows=0;not_tap_rows=0
+    pending=[];total=0;regions=0;unknown_files=0;reviewed=0;dev_rows=0;tap_rows=0;not_tap_rows=0
+    review_rows=0;review_regions=0;boundary_rows=0;boundary_regions=0;boundary_promoted=0
     for row in rows:
         if row["fold"] not in E.DEV:continue
-        auto=cache["arrays"][row["sha"]]
-        y,human=H.apply(auto,reviews.get(row["sha"],[])) if row["kind"] in E.POS else (auto,np.zeros(len(auto),bool))
-        dev_rows+=len(y);tap_rows+=int((y==1).sum());not_tap_rows+=int((y==0).sum())
-        mask=y<0
-        count=int(mask.sum())
-        reviewed+=int((human&~mask).sum())
-        if count:
-            blocks=list(runs(mask));regions+=len(blocks);total+=count
-            pending.append(dict(sha=row["sha"],first=int(blocks[0][0]),rows=count,regions=len(blocks)))
+        sha=row["sha"];history=reviews.get(sha,[]) if row["kind"] in E.POS else []
+        # Unchanged recordings need not be reprocessed after each click.
+        key=tuple(z["seq"] for z in history)
+        saved=cache["file_stats"].get(sha)
+        if saved is None or saved[0]!=key:
+            auto,teacher,final=cache["arrays"][sha]
+            y,human,ignored,promoted=H.effective_labels(auto,history,teacher,final)
+            mask=y<0;actionable=mask&~ignored
+            blocks=list(runs(actionable));all_blocks=list(runs(mask))
+            stats=dict(rows=len(y),tap=int((y==1).sum()),negative=int((y==0).sum()),
+                unknown=int(mask.sum()),unknown_regions=len(all_blocks),
+                human=int((human&~mask).sum()),boundary=int(ignored.sum()),
+                boundary_regions=len(list(runs(ignored))),promoted=int(promoted.sum()),
+                pending=dict(sha=sha,first=int(blocks[0][0]),rows=int(actionable.sum()),regions=len(blocks)) if blocks else None)
+            cache["file_stats"][sha]=(key,stats)
+        else:stats=saved[1]
+        dev_rows+=stats["rows"];tap_rows+=stats["tap"];not_tap_rows+=stats["negative"]
+        total+=stats["unknown"];regions+=stats["unknown_regions"];unknown_files+=bool(stats["unknown"])
+        reviewed+=stats["human"];boundary_rows+=stats["boundary"];boundary_regions+=stats["boundary_regions"];boundary_promoted+=stats["promoted"]
+        if stats["pending"]:
+            pending.append(stats["pending"]);review_rows+=stats["pending"]["rows"];review_regions+=stats["pending"]["regions"]
     pending.sort(key=lambda p:(-p["rows"],p["sha"]))
-    result=dict(run=run_id,cycle=int(latest.get("cycle",1)),ready=total==0,
-        uncertain_rows=total,uncertain_regions=regions,uncertain_files=len(pending),
+    result=dict(run=run_id,cycle=int(latest.get("cycle",1)),ready=total==0,manual_ready=review_rows==0,
+        uncertain_rows=total,uncertain_regions=regions,uncertain_files=unknown_files,
+        review_rows=review_rows,review_regions=review_regions,review_files=len(pending),
+        boundary_rows=boundary_rows,boundary_regions=boundary_regions,boundary_promoted_rows=boundary_promoted,
         reviewed_rows=reviewed,revision=revision,pending=pending,
         development_rows=dev_rows,resolved_rows=tap_rows+not_tap_rows,
         resolved_tap_rows=tap_rows,resolved_not_tap_rows=not_tap_rows)
@@ -353,12 +377,15 @@ def run(st,rounds=ROUNDS):
                 with np.load(previous_folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
                     original=z["original"]
                     old_timestamp=z["timestamp"]
+                    prior_teacher=z["ml_prob_initial"] if "ml_prob_initial" in z else None
+                    prior_final=z["ml_prob"] if prior_teacher is not None and "ml_prob" in z else None
                 it=prepare(st,row,names,cache,baseline=original)
                 if not np.array_equal(old_timestamp,it["ts"]):raise RuntimeError("Recording timestamps changed")
                 automatic=automatic_labels(previous_folder,old)
             else:
                 it=prepare(st,row,names,cache)
                 automatic=it["y"].copy()
+                prior_teacher=prior_final=None
             it["original"]=it["y"].copy()
             reviews=human_reviews.get(row["sha"],[]) if row["kind"] in E.POS else []
             # Previous cycle auto accepts enter the new teacher as ordinary
@@ -367,6 +394,9 @@ def run(st,rounds=ROUNDS):
             it["auto_input"],_=H.apply(automatic,[z for z in reviews if z.get("auto_batch")])
             it["human"]=[z for z in reviews if not z.get("auto_batch")]
             it["y"],it["human_mask"]=H.apply(it["auto_input"],it["human"])
+            if row["kind"] in E.POS:
+                it["y"],it["boundary_ignored"],_=H.refine_boundaries(it["y"],it["human_mask"],prior_teacher,prior_final)
+            else:it["boundary_ignored"]=np.zeros(len(it["y"]),bool)
             if not np.isin(it["y"],[-1,0,1]).all():raise RuntimeError("Invalid carried label state")
             dev[row["fold"]].append(it)
             if i%25==0 or i==len(development):progress("previous_labels" if parent else "v10_baseline",files=i,total_files=len(development))
@@ -409,6 +439,10 @@ def run(st,rounds=ROUNDS):
             for i,it in enumerate(dev[fold],1):
                 row=it["row"];sha=row["sha"]
                 state,certainty=resolve(it["y"],previous[sha],predictions[sha],uncertain[sha],row["kind"] in E.NEG)
+                # Re-evaluate ignored shoulders using the new pair of scores.
+                # They may reappear in the manual queue if the topology changes.
+                state[it["boundary_ignored"]]=-1
+                certainty[it["boundary_ignored"]]=0
                 # Never bake a human decision into its automatic fallback.
                 # Undo can still expose the previous automatic label.
                 automatic_state=state.copy()
@@ -491,12 +525,15 @@ def copy_labels(st,records,label_dir,*,allow_unresolved=False):
         if E.digest(E.raw(E.data_path(row["path"])))!=row["sha"]:raise RuntimeError("Recording content changed; rerun self-learning")
         with np.load(folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
             y=z["automatic_state"] if "automatic_state" in z.files else z["state"];original=z["original"]
+            teacher=z["ml_prob_initial"] if "ml_prob_initial" in z else None
+            final=z["ml_prob"] if teacher is not None and "ml_prob" in z else None
         if not np.isin(y,[-1,0,1]).all() or y.shape!=(m["rows"],):raise RuntimeError("Invalid self-learned labels")
         if row["fold"]==S.VALID and (not m["validation_original"] or not np.array_equal(y,original) or np.any(y<0)):
             raise RuntimeError("Validation labels must remain binary V10")
         if row["kind"] in E.NEG and np.any(y!=0):raise RuntimeError("Hard negative relabeled")
-        human=np.zeros(len(y),bool)
-        if row["fold"] in E.DEV and row["kind"] in E.POS:y,human=H.apply(y,human_reviews.get(row["sha"],[]))
+        human=np.zeros(len(y),bool);ignored=human.copy();promoted=human.copy()
+        if row["fold"] in E.DEV and row["kind"] in E.POS:
+            y,human,ignored,promoted=H.effective_labels(y,human_reviews.get(row["sha"],[]),teacher,final)
         if np.any(y<0) and not (allow_unresolved and row["fold"] in E.DEV and row["kind"] in E.POS):
             raise RuntimeError("Uncertain labels remain: "+row["path"])
         rel=BF.B._rel(rec);path=label_dir/rec.category/(Path(rel).name+".npy")
@@ -506,7 +543,8 @@ def copy_labels(st,records,label_dir,*,allow_unresolved=False):
         human&=(y>=0)
         if human.any():np.save(path.with_suffix(".zone.npy"),human,allow_pickle=False)
         summaries.append(dict(rel=rel,**(m|dict(tap=int((y==1).sum()),not_tap=int((y==0).sum()),
-            uncertain=int((y<0).sum()),human_resolved=int(human.sum())))))
+            uncertain=int((y<0).sum()),human_resolved=int(human.sum()),
+            boundary_ignored=int(ignored.sum()),boundary_promoted=int(promoted.sum())))))
     return dict(latest,label_revision=revision),summaries
 
 def training_records(st,*,allow_unresolved=False):

@@ -192,3 +192,40 @@ def test_partial_export_preserves_unknown_and_human_labels(tmp_path,monkeypatch)
     assert M.review_state(st)["uncertain_rows"]==5
     with np.load(folder/"labels"/(rows[0]["sha"]+".npz")) as z:
         assert z["state"].tolist()==[0,1,-1,-1,0]
+
+
+def test_boundary_refinement_only_consensus_shoulders_and_no_fixed_width():
+    from event_workstation import selflearn_review as H
+    # Two score lobes; the right-hand rise remains a possible separate TAP.
+    y=np.array([0,-1,-1,1,-1,-1,0,-1,-1,-1,0],np.int8)
+    a=np.array([.01,.7,.97,.99,.98,.8,.6,.5,.8,.99,.01])
+    b=np.array([.01,.6,.96,.99,.97,.7,.5,.4,.7,.98,.01])
+    human=np.zeros(len(y),bool)
+    out,ignored,promoted=H.refine_boundaries(y,human,a,b)
+    assert out.tolist()==[0,-1,1,1,1,-1,0,-1,-1,-1,0]
+    assert np.flatnonzero(ignored).tolist()==[1,5,7]
+    assert np.flatnonzero(promoted).tolist()==[2,4]
+    assert y[2]==-1 and y[4]==-1
+    human[5]=True
+    out,ignored,promoted=H.refine_boundaries(y,human,a,b)
+    assert not ignored[5] and not ignored[7] and out[5]==-1
+    out,ignored,promoted=H.refine_boundaries(y,human,None,b)
+    assert np.array_equal(out,y) and not ignored.any() and not promoted.any()
+    # No fixed duration: a descending score lobe can have arbitrary width.
+    n=80;z=np.full(n,-1,np.int8);z[0]=1
+    p=np.linspace(.999,.1,n)
+    out,ignored,promoted=H.refine_boundaries(z,np.zeros(n,bool),p,p)
+    assert np.array_equal(out[1:]==1,p[1:]>.95)
+    assert ignored.sum()+promoted.sum()==n-1
+
+def test_boundary_refinement_does_not_cross_human_or_separate_model_peak():
+    from event_workstation import selflearn_review as H
+    y=np.array([1,-1,-1,-1,-1,-1],np.int8)
+    a=np.array([.99,.98,.9,.8,.7,.6]);b=np.array([.99,.97,.85,.86,.7,.6])
+    h=np.zeros(len(y),bool)
+    out,ignored,promoted=H.refine_boundaries(y,h,a,b)
+    assert promoted.tolist()==[False,True,False,False,False,False]
+    assert ignored.tolist()==[False,False,True,False,False,False]
+    h[1]=True
+    out,ignored,promoted=H.refine_boundaries(y,h,a,b)
+    assert not ignored.any() and not promoted.any()

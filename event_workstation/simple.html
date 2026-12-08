@@ -30,7 +30,7 @@
  <p id="fileStats" class="small">Start a session to review the results.</p>
  <div class="bar view-controls"><label>Visible samples <select id="sampleCount" disabled><option value="32">32</option><option value="64">64</option><option value="128">128</option><option value="160" selected>160</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label><label><input id="showChannels" type="checkbox" disabled> Show individual channels</label><span id="windowInfo" class="small grow"></span><button id="prevMarker" disabled title="Previous dot (Left arrow)">← Dot</button><button id="nextMarker" disabled title="Next dot (Right arrow)">Dot →</button><button id="nextDot" disabled>Next uncertain dot</button><button id="autoLabel" disabled title="Auto-label yellow dots in this file only if both TAP scores are strictly above 95%">Auto-label TAPs</button><button id="autoNotTap" disabled title="Auto-label yellow dots in this file only if both TAP scores are strictly below 50%">Auto-label NOT TAPs</button></div>
  <p id="autoStatus" class="small" aria-live="polite"></p>
- <div class="legend"><span><b style="color:#e3c076">●</b> Needs review</span><span><b style="color:#78d5ad">●</b> All labeled TAPs</span><span><b style="color:#78d5ad">◉</b> Human-confirmed TAP</span><span><b style="color:#f28d92">●</b> Rejected</span></div>
+ <div class="legend"><span><b style="color:#e3c076">●</b> Needs review</span><span><b style="color:#9aa4ad">●</b> Ignored TAP boundary (-1)</span><span><b style="color:#78d5ad">●</b> All labeled TAPs</span><span><b style="color:#78d5ad">◉</b> Human-confirmed TAP</span><span><b style="color:#f28d92">●</b> Rejected</span></div>
  <div class="plot-wrap"><canvas id="overview" aria-label="Recording overview with event dots"></canvas><canvas id="detail" aria-label="Selected event waveform"></canvas></div>
  <div class="bar" style="margin:12px 0"><div class="grow"><strong id="reviewTarget">Select a yellow dot</strong><div class="score-row"><div><span class="small">Teacher TAP score</span><strong id="teacherScore">—</strong></div><div><span class="small">Self-learning TAP score</span><strong id="selflearnScore" style="color:var(--blue)">—</strong></div></div><p id="dotInfo" class="dot-info small"></p></div><button id="tap" disabled style="background:#237c65">1 · TAP</button><button id="notTap" disabled style="background:#78383e">2 · NOT TAP</button><button id="undo" disabled>Undo Z</button></div>
  <p id="hover" class="small">Click any dot or use ← / → to inspect or correct it. Green ticks show the exact TAP-labeled samples. Scores are measured at the selected dot, not calibrated certainty. Zoom changes the view only.</p>
@@ -167,7 +167,7 @@ async function poll(){
   if(finalTraining&&p?.stage==='optuna'&&p.total){progress.max=p.total;progress.value=p.completed}
   else if(finalTraining&&p?.file_total){progress.max=p.file_total;progress.value=p.files||0}
   else if(busy&&p?.files&&p.total_files){progress.max=p.total_files;progress.value=p.files}else if(busy){progress.removeAttribute('value')}else{progress.max=1;progress.value=p?.stage==='complete'?1:0}
-  $('summary').textContent=q.job.error||p?.error||(busy?'Worker running: '+q.job.action+'. Review is locked until the new result is complete.':q.latest?'Train on resolved labels now, or run another learning round. Uncertain samples are excluded, not treated as NOT TAP.':'Enter a name and press Start to launch V10 self-learning.');
+  $('summary').textContent=q.job.error||p?.error||(busy?'Worker running: '+q.job.action+'. Review is locked until the new result is complete.':q.latest?'Confident TAP shoulders are automatically refined. Gray boundaries stay -1 and are skipped; only yellow events need review.':'Enter a name and press Start to launch V10 self-learning.');
   if(q.job.error)err(new Error(q.job.error));
   $('log').textContent=q.job.log||'';renderResults(q.latest);
   if(session&&q.plot_run&&q.available){
@@ -192,7 +192,7 @@ let finalBudget=100;
 function renderGate(g){
  gateState=g||{ready:false,pending:[]};
  const coverage=g?.development_rows? ' · '+pct(g.resolved_rows/g.development_rows)+' resolved (before thinning)':'';
- $('gateStatus').textContent=g?.error?g.error:g?.run?'Cycle '+g.cycle+' · '+num(g.uncertain_rows)+' uncertain samples · '+num(g.uncertain_regions)+' dots · '+num(g.uncertain_files)+' files'+coverage+(g.ready?' · Ready for final training':' · Uncertain samples will be excluded if you train now'):'Complete the first learning round.';
+ $('gateStatus').textContent=g?.error?g.error:g?.run?'Cycle '+g.cycle+' · '+num(g.review_regions??g.uncertain_regions)+' dots to review in '+num(g.review_files??g.uncertain_files)+' files · '+num(g.boundary_rows||0)+' boundary samples ignored · '+num(g.boundary_promoted_rows||0)+' samples auto TAP'+coverage+(g.manual_ready?' · Manual review complete':''):'Complete the first learning round.';
  const busy=lastJob?.status==='running'||starting||reviewBusy||claimBusy||serverFrozen;
  $('update').disabled=busy||!session||!g?.run||!!g?.error;
  const resolvedEnough=!!g?.resolved_tap_rows&&!!g?.resolved_not_tap_rows;
@@ -264,7 +264,7 @@ function filterFiles(){
  visible=all.filter(r=>r.path.toLowerCase().includes(text)||r.kind.toLowerCase().includes(text));
  $('available').textContent=num(visible.length)+' / '+num(all.length)+' available recordings';
  const select=$('file');select.replaceChildren();
- for(const r of visible){const o=document.createElement('option');o.value=r.sha;o.dataset.base=r.path+' · '+num(gateState.pending?.find(p=>p.sha===r.sha)?.rows??0)+' uncertain samples';o.textContent=o.dataset.base;o.disabled=takenByOther(r.sha);select.append(o)}
+ for(const r of visible){const o=document.createElement('option');o.value=r.sha;o.dataset.base=r.path+' · '+num(gateState.pending?.find(p=>p.sha===r.sha)?.rows??0)+' samples to review';o.textContent=o.dataset.base;o.disabled=takenByOther(r.sha);select.append(o)}
  select.disabled=!visible.length;
  if(!visible.length){releaseFile().then(()=>nav());selected='';wave=null;target=null;clearScore();draw();$('fileStats').textContent='No matching recording';nav();return}
  const found=visible.find(r=>r.sha===selected);
@@ -312,7 +312,7 @@ async function loadPlot(sha,resume=null,automatic=false){
    if(!sha)reserved=null;
    waitingForFile=!!gateState.pending?.length;
    if(!ownLease()){selected='';wave=null;target=null;clearScore();draw()}
-   $('reviewTarget').textContent=waitingForFile?'Remaining recordings are being reviewed on other devices.':'All uncertainty resolved.';
+   $('reviewTarget').textContent=waitingForFile?'Remaining recordings are being reviewed on other devices.':'No events need manual review.';
    return
   }
   sha=claim.assignment.sha;resume=claim.assignment.row_index;
@@ -330,8 +330,8 @@ async function loadPlot(sha,resume=null,automatic=false){
   // Explicit file navigation must not skip files with only green labels.
   const dots=v.dots||[];
   const restored=resume==null?null:dots.find(d=>d.lo<=resume&&d.hi>=resume);
-  const pending=dots.find(d=>d.label===-1&&(resume==null||d.hi>=resume))||dots.find(d=>d.label===-1);
-  const first=restored||pending||dots[0];
+  const pending=dots.find(d=>d.label===-1&&!d.boundary_ignored&&(resume==null||d.hi>=resume))||dots.find(d=>d.label===-1&&!d.boundary_ignored);
+  const first=(automatic&&restored?.boundary_ignored?null:restored)||pending||dots.find(d=>!d.boundary_ignored)||dots[0];
   if(first)setTarget(first);else{target=null;clearScore();$('reviewTarget').textContent='No labeled events in this recording';setView(resume??0);draw()}
   nav()
  }catch(e){if(seq===plotSeq){$('file').value=selected;err(e)}}
@@ -344,8 +344,8 @@ function cursor(row){
 function refreshFileStats(){
  if(!wave)return;
  const dots=wave.dots||[];
- const remaining=dots.filter(d=>d.label===-1).length,green=dots.filter(d=>d.label===1).length;
- $('fileStats').textContent=wave.record.path.split('/').pop()+' · '+remaining+' dots to review · '+green+' labeled TAPs';
+ const remaining=dots.filter(d=>d.label===-1&&!d.boundary_ignored).length,green=dots.filter(d=>d.label===1).length,ignored=dots.filter(d=>d.boundary_ignored).length;
+ $('fileStats').textContent=wave.record.path.split('/').pop()+' · '+remaining+' dots to review · '+green+' labeled TAPs · '+ignored+' ignored boundaries';
 }
 function sampleWindow(n,center,requested){
  if(n<=0)return [0,0];
@@ -369,7 +369,7 @@ function setTarget(dot){
  target=dot;setView(dot.row);
  const t=wave.t;
  const source=dot.source==='human'?'human-confirmed':dot.source==='mixed'?'human + automatic':dot.source==='auto-accepted'?(dot.label===1?'auto-accepted (>95% both)':'auto-rejected'):'automatic';
- $('reviewTarget').textContent=dot.label===-1?'Is this a TAP?':dot.label===1?'TAP · '+source:'NOT TAP · '+source;
+ $('reviewTarget').textContent=dot.boundary_ignored?'Ignored boundary · state -1 (optional correction)':dot.label===-1?'Is this a TAP?':dot.label===1?'TAP · '+source:'NOT TAP · '+source;
  $('teacherScore').textContent=pct(dot.teacher_score);
  $('selflearnScore').textContent=pct(dot.selflearn_score??dot.score);
  const prev=dot.previous===1?'TAP':dot.previous===0?'NOT TAP':'unknown';
@@ -399,7 +399,7 @@ $('showChannels').onchange=()=>{
 function adjacentDot(dots,current,center,direction){
  // All markers participate, including automatically accepted and
  // human-confirmed labels. Navigation is chronological, never a label.
- const ordered=[...dots].sort((a,b)=>a.row-b.row||a.lo-b.lo||a.hi-b.hi||a.label-b.label);
+ const ordered=[...dots].filter(d=>!d.boundary_ignored||(current&&d.lo===current.lo&&d.hi===current.hi&&d.label===current.label)).sort((a,b)=>a.row-b.row||a.lo-b.lo||a.hi-b.hi||a.label-b.label);
  const index=current?ordered.findIndex(d=>d.lo===current.lo&&d.hi===current.hi&&d.label===current.label):-1;
  if(index>=0)return ordered[index+direction]||null;
  if(direction<0)return ordered.filter(d=>d.row<center).pop()||null;
@@ -416,15 +416,15 @@ $('prevMarker').onclick=()=>moveDot(-1);
 $('nextMarker').onclick=()=>moveDot(1);
 function chooseRegion(from=0,advance=false){
  if(!wave){if(advance)loadPlot(null,null,true);return}
- const tasks=(wave.dots||[]).filter(d=>d.label===-1),task=tasks.find(d=>d.hi>=from)||tasks[0];
+ const tasks=(wave.dots||[]).filter(d=>d.label===-1&&!d.boundary_ignored),task=tasks.find(d=>d.hi>=from)||tasks[0];
  if(task){setTarget(task);return}
  target=null;
- $('reviewTarget').textContent='No uncertain dots in this recording';
+ $('reviewTarget').textContent='No events need manual review in this recording';
  clearScore();draw();nav();
  if(advance){
   const pending=gateState.pending||[],other=pending.find(p=>p.sha!==selected);
   if(other){$('filter').value='';loadPlot(null,null,true)}
-  else{releaseFile().then(()=>nav());$('reviewTarget').textContent=gateState.ready?'All uncertainty resolved. Choose Next learning round or Train final.':'No remaining dots in this file.'}
+  else{releaseFile().then(()=>nav());$('reviewTarget').textContent=gateState.manual_ready?'Manual review complete. Choose Next learning round or Train resolved labels.':'No remaining events in this file.'}
  }
 }
 async function saveReview(decision){
@@ -502,7 +502,7 @@ function drawDots(q,y,top,bottom,overview){
  const c=q.c;
  for(const d of wave.dots||[]){
   if(d.row<q.a||d.row>q.b)continue;
-  const x=q.x(d.row),chosen=selectedDot(d),color=DOT_COLORS[d.label];
+  const x=q.x(d.row),chosen=selectedDot(d),color=d.boundary_ignored?'#9aa4ad':DOT_COLORS[d.label];
   if(chosen&&!overview){
    c.strokeStyle=color;c.lineWidth=1.2;c.setLineDash([3,4]);c.beginPath();c.moveTo(x,top);c.lineTo(x,bottom);c.stroke();c.setLineDash([])
   }

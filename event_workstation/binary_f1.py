@@ -272,14 +272,16 @@ def train(st,settings):
             by_fold={}
             for fold in (1,2,3,4):
                 group=[v for v in summaries if v["fold"]==fold]
-                by_fold[str(fold)]={key:sum(int(v[key]) for v in group) for key in ("rows","tap","not_tap","uncertain","human_resolved")}
+                by_fold[str(fold)]={key:sum(int(v[key]) for v in group) for key in ("rows","tap","not_tap","uncertain","human_resolved","boundary_ignored","boundary_promoted")}
             dev=[v for v in summaries if v["fold"] in (1,2,3)]
             label_snapshot=dict(revision=selflearn_run["label_revision"],allow_unresolved=allow_unresolved,
                 development_rows=sum(int(v["rows"]) for v in dev),
                 excluded_uncertain_rows=sum(int(v["uncertain"]) for v in dev),
                 resolved_tap_rows=sum(int(v["tap"]) for v in dev),
                 resolved_not_tap_rows=sum(int(v["not_tap"]) for v in dev),
-                human_resolved_rows=sum(int(v["human_resolved"]) for v in dev),by_fold=by_fold)
+                human_resolved_rows=sum(int(v["human_resolved"]) for v in dev),
+                boundary_ignored_rows=sum(int(v["boundary_ignored"]) for v in dev),
+                boundary_promoted_rows=sum(int(v["boundary_promoted"]) for v in dev),by_fold=by_fold)
             print("F1 LABEL SNAPSHOT",json.dumps(label_snapshot),flush=True)
             corrections={}
         else:client,records,corrections=canonical_records(st)

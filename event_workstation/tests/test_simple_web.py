@@ -378,3 +378,38 @@ def test_final_training_progress_uses_real_trial_count(tmp_path,monkeypatch):
         E.atomic_json(folder/"training_status.json",dict(stage="optuna",updated=101,completed=13,total=BF.TOTAL_TRIALS,family="LightGBM",best_cv=.95))
         p=c.get("/api/status").json()["final_progress"]
         assert p["completed"]==13 and p["total"]==BF.TOTAL_TRIALS and p["best_cv"]==.95
+
+
+def test_boundary_review_queue_uses_same_effective_labels_as_plot(tmp_path,monkeypatch):
+    from event_workstation import selflearn_review as H
+    st=E.State(tmp_path);run="20261208-101000-1";folder=st.path/"selflearn"/run
+    (folder/"labels").mkdir(parents=True)
+    sha="e"*64
+    y=np.array([0,-1,-1,1,-1,-1,0,-1,-1,-1,0],np.int8)
+    a=np.array([.01,.7,.97,.99,.98,.8,.6,.5,.8,.99,.01])
+    b=np.array([.01,.6,.96,.99,.97,.7,.5,.4,.7,.98,.01])
+    ts=np.arange(len(y))*4+100
+    row=dict(sha=sha,path="DATA_TAP/TAP/boundary.csv",fold=1,kind="TAP",rows=len(y))
+    np.savez(folder/"labels"/(sha+".npz"),t=(ts-ts[0]).astype(float),timestamp=ts,
+        original=np.maximum(y,0),state=y,automatic_state=y,certainty=np.zeros(len(y)),
+        ml_prob_initial=a,ml_prob=b,ml_prob_prev=b,disagreed=y<0)
+    E.atomic_json(folder/"manifest.json",[row]);E.atomic_json(st.path/"selflearn"/"latest.json",dict(run=run,policy=W.M.POLICY))
+    monkeypatch.setattr(W.E,"data_path",lambda rel:tmp_path/rel)
+    monkeypatch.setattr(W.E,"read_df",lambda path,sha:(pd.DataFrame({"Timestamp":ts}),sha))
+    with TestClient(W.create_app(st,"",no_auth=True)) as c:
+        gate=c.get("/api/status").json()["gate"]
+        assert gate["boundary_rows"]==3 and gate["boundary_promoted_rows"]==2
+        assert gate["review_rows"]==2 and gate["review_regions"]==1 and gate["uncertain_rows"]==5
+        assert gate["pending"][0]["first"]==8
+        plot=c.get("/api/plot/"+sha,params={"run":run}).json()
+        assert plot["tasks"]==[dict(lo=8,hi=9)]
+        assert plot["state"]==[0,-1,1,1,1,-1,0,-1,-1,-1,0]
+        assert [(d["lo"],d["hi"]) for d in plot["dots"] if d["boundary_ignored"]]==[(1,1),(5,5),(7,7)]
+        assert not any(d["auto_eligible"] or d["auto_not_tap_eligible"] for d in plot["dots"] if d["boundary_ignored"])
+        sid=c.post("/api/start",json={"name":"Boundary"}).json()["session"]["id"]
+        body=dict(session_id=sid,run=run,sha=sha,row_index=5,lo=5,hi=5,decision=0,request="boundary-manual")
+        after=c.post("/api/review",json=body).json()["gate"]
+        assert after["boundary_rows"]==1 and after["review_rows"]==3
+        assert c.post("/api/undo",json={"session_id":sid}).json()["gate"]["boundary_rows"]==3
+        assert not H.snapshot(st)[1]
+    with np.load(folder/"labels"/(sha+".npz")) as z:assert np.array_equal(z["state"],y)

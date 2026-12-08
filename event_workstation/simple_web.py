@@ -85,7 +85,7 @@ def manifest(st,run):
     # Inspection never exposes the held-out validation or final fold.
     return [r for r in json.loads(source.read_text()) if r["fold"] in E.DEV]
 
-def review_dots(state,human,acc,prob,input_state,certainty,teacher=None,auto_accepted=None):
+def review_dots(state,human,acc,prob,input_state,certainty,teacher=None,auto_accepted=None,boundary_ignored=None):
     """Unresolved runs, all effective positive runs, and human rejections.
 
     Green markers include V10, self-learning and human TAPs. Ordinary
@@ -98,8 +98,11 @@ def review_dots(state,human,acc,prob,input_state,certainty,teacher=None,auto_acc
         raise ValueError("Dot arrays must align with recording")
     auto_accepted=np.zeros(n,bool) if auto_accepted is None else np.asarray(auto_accepted,bool)
     if auto_accepted.shape!=(n,):raise ValueError("Automatic decisions must align with recording")
+    boundary_ignored=np.zeros(n,bool) if boundary_ignored is None else np.asarray(boundary_ignored,bool)
+    if boundary_ignored.shape!=(n,):raise ValueError("Boundary mask must align with recording")
     out=[]
-    for value,mask in ((-1,state<0),(1,state==1),(0,(human|auto_accepted)&(state==0))):
+    for value,mask,ignored in ((-1,(state<0)&~boundary_ignored,False),(-1,(state<0)&boundary_ignored,True),
+                               (1,state==1,False),(0,(human|auto_accepted)&(state==0),False)):
         for a,b in M.runs(mask):
             a,b=int(a),int(b)
             peak=a+int(np.argmax(strength[a:b+1]))
@@ -108,6 +111,7 @@ def review_dots(state,human,acc,prob,input_state,certainty,teacher=None,auto_acc
             accepted=bool(value in (0,1) and np.any(auto_accepted[a:b+1]&~h))
             if accepted and source=="automatic":source="auto-accepted"
             dot=dict(lo=a,hi=b,row=peak,label=value,source=source,auto_accepted=accepted,
+                boundary_ignored=ignored,review_required=bool(value==-1 and not ignored),
                 score=float(prob[peak]),selflearn_score=float(prob[peak]),
                 teacher_score=float(teacher[peak]) if teacher is not None else None,
                 certainty=float(certainty[peak]),previous=int(input_state[peak]))
@@ -138,19 +142,25 @@ def plot_record(st,run,sha):
     _,reviews=H.snapshot(st,run)
     automatic=data.get("automatic_state",data["state"])
     history=reviews.get(sha,[])
-    state,human=H.apply(automatic,history)
-    auto_accepted=np.zeros(n,bool)
+    if row["kind"] in E.POS:
+        state,human,boundary_ignored,boundary_promoted=H.effective_labels(automatic,history,data.get("ml_prob_initial"),data["ml_prob"])
+    else:
+        state,human=H.apply(automatic,history)
+        boundary_ignored=np.zeros(n,bool);boundary_promoted=boundary_ignored.copy()
+    auto_accepted=boundary_promoted.copy()
     for z in history:
         if z.get("auto_batch"):auto_accepted[z["lo"]:z["hi"]+1]=True
     auto_accepted&=(state>=0)&~human
     # UNSURE is not a binary answer, even if a human already inspected it.
-    pending=(state<0) if row["kind"] in E.POS else np.zeros(n,bool)
+    pending=((state<0)&~boundary_ignored) if row["kind"] in E.POS else np.zeros(n,bool)
     tasks=[dict(lo=int(a),hi=int(b)) for a,b in M.runs(pending)]
-    dots=review_dots(state,human,acc,data["ml_prob"],data.get("input_state",data["original"]),data["certainty"],data.get("ml_prob_initial"),auto_accepted) if row["kind"] in E.POS else []
+    dots=review_dots(state,human,acc,data["ml_prob"],data.get("input_state",data["original"]),data["certainty"],data.get("ml_prob_initial"),auto_accepted,boundary_ignored) if row["kind"] in E.POS else []
     def series(a):return np.round(np.nan_to_num(a,nan=0.,posinf=0.,neginf=0.),5).tolist()
     return dict(record=row,t=t.tolist(),acc=series(acc),emg=series(emg),
         pointer=s["ptr"].tolist(),original=data["original"].tolist(),state=state.tolist(),
         automatic_state=automatic.tolist(),human=human.astype(int).tolist(),tasks=tasks,dots=dots,
+        boundary_ignored=boundary_ignored.astype(int).tolist(),boundary_promoted=boundary_promoted.astype(int).tolist(),
+        boundary_ignored_rows=int(boundary_ignored.sum()),boundary_promoted_rows=int(boundary_promoted.sum()),
         auto_eligible=sum(d["auto_eligible"] for d in dots),auto_threshold=H.AUTO_TAP_THRESHOLD,
         auto_not_tap_eligible=sum(d["auto_not_tap_eligible"] for d in dots),auto_not_tap_threshold=H.AUTO_NOT_TAP_THRESHOLD,
         acc_max=series(acc.max(axis=0)),emg_max=series(emg.max(axis=0)),

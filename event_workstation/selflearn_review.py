@@ -141,9 +141,52 @@ def apply(y,reviews):
         for a,b in z["positive"]:result[a:b+1]=1
     return result,mask
 
+BOUNDARY_NEGATIVE_SUPPORT=.05
+
+def refine_boundaries(state,human,teacher=None,selflearn=None):
+    """Derive boundary labels from both score curves, not a time window.
+
+    Follow the non-rising shoulders of an established confident TAP.
+    A renewed rise in either model can be a separate contact. Existing
+    binary labels and explicit human decisions never change. This is a
+    conservative score-topology heuristic, not independent event truth.
+    """
+    y=np.asarray(state,np.int8).copy();h=np.asarray(human,bool)
+    ignored=np.zeros(len(y),bool);promoted=ignored.copy()
+    if teacher is None or selflearn is None:return y,ignored,promoted
+    a=np.asarray(teacher,float);b=np.asarray(selflearn,float)
+    if y.ndim!=1 or not(y.shape==h.shape==a.shape==b.shape):return y,ignored,promoted
+    valid=np.isfinite(a)&np.isfinite(b)&(a>=0)&(a<=1)&(b>=0)&(b<=1)
+    high=valid&(a>AUTO_TAP_THRESHOLD)&(b>AUTO_TAP_THRESHOLD)
+    if not np.any((y==1)&high) or not np.any((y<0)&~h):return y,ignored,promoted
+    original=y.copy()
+    edges=np.flatnonzero(np.diff(np.r_[False,original==1,False]))
+    for lo,stop in zip(edges[::2],edges[1::2]):
+        if not high[lo:stop].any():continue
+        for start,step in ((lo,-1),(stop-1,1)):
+            prev=int(start);i=prev+step;connected=True
+            while 0<=i<len(y):
+                if original[i]==1 or h[i] or not(valid[prev] and valid[i]):break
+                if a[i]>a[prev] or b[i]>b[prev]:break
+                if original[i]==0:connected=False
+                elif original[i]<0:
+                    if connected and high[i]:promoted[i]=True
+                    else:ignored[i]=True;connected=False
+                # Stop at the joint low-score background, not a radius.
+                if max(a[i],b[i])<=BOUNDARY_NEGATIVE_SUPPORT:break
+                prev=i;i+=step
+    promoted&=~ignored
+    y[promoted]=1
+    return y,ignored,promoted
+
+def effective_labels(automatic,reviews,teacher=None,selflearn=None):
+    state,human=apply(automatic,reviews)
+    state,ignored,promoted=refine_boundaries(state,human,teacher,selflearn)
+    return state,human,ignored,promoted
+
 def eligible_dot(dot,decision=1):
     a,b=dot.get("teacher_score"),dot.get("selflearn_score")
-    if not (dot["label"]==-1 and dot.get("source")=="automatic"
+    if not (dot["label"]==-1 and not dot.get("boundary_ignored") and dot.get("source")=="automatic"
             and a is not None and b is not None
             and np.isfinite(a) and np.isfinite(b)
             and 0<=a<=1 and 0<=b<=1):
