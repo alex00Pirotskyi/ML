@@ -2,7 +2,7 @@ name: Tap event workstation smoke
 on:
   push:
     branches: [tap-event-workstation]
-    paths: ['event_workstation/**', 'train_event_regression.py', '.github/workflows/tap-event-workstation.yml']
+    paths: ['event_workstation/**', 'train_event_regression.py', 'train_regression.py', 'select_tap_f1_features.py', 'tap_f1_features.py', 'export_plus.py', '.github/workflows/tap-event-workstation.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,11 +27,13 @@ jobs:
             /tap_f1_augment.py
             /research/gesture/*.py
             /train_event_regression.py
+            /train_regression.py
+            /research/gesture/legacy_tap_f1_features.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install -r event_workstation/requirements.txt
-      - run: python -m compileall -q event_workstation train_event_regression.py
+      - run: python -m compileall -q event_workstation train_event_regression.py train_regression.py select_tap_f1_features.py export_plus.py
       - run: python -m pytest -q event_workstation/tests
       - name: Check browser JavaScript syntax
         run: |
@@ -41,3 +43,8 @@ jobs:
           python -c "from pathlib import Path; s=Path('event_workstation/simple.html').read_text(); Path('/tmp/simple.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])"
           node --check /tmp/simple.js
           node event_workstation/tests/simple_view.cjs
+
+      - name: Check FIT CHECK browser JavaScript syntax
+        run: |
+          python -c "from pathlib import Path; s=Path('event_workstation/fit_check.html').read_text(); Path('/tmp/fit-check.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])"
+          node --check /tmp/fit-check.js

@@ -136,31 +136,47 @@ def _fit_score(X, y, train, val, threads):
             gain / max(gain.sum(), 1e-12))
 
 
-def rfe(X, y, fold, names, threads, log=print):
-    """every training fold validates once per round; returns (chosen round, all rounds, validation folds)"""
+def rfe(X, y, fold, names, threads, log=print, *, scorer=None,
+        min_keep=MIN_KEEP, max_keep=MAX_KEEP, tolerance=TOL, regression=False):
+    """Shared fold-aware recursive elimination. Binary behavior is unchanged.
+
+    Regression scorers return (negative RMSE, secondary metric, normalized
+    gain/importances). Only caller-provided development folds enter this step.
+    """
     vals = sorted(set(int(f) for f in np.unique(fold)))
     splits = ([(np.flatnonzero(fold != v), np.flatnonzero(fold == v)) for v in vals] if len(vals) > 1
               else [(np.arange(len(y)), np.arange(len(y)))])
     alive = list(range(X.shape[1]))
     rounds = []
+    fit = scorer or _fit_score
     while True:
         t1 = time.time()
-        res = [_fit_score(X[:, alive], y, tr, va, threads) for tr, va in splits]
-        aps = np.array([r[0] for r in res])
-        ap = float(aps.mean()); se = float(aps.std(ddof=1) / np.sqrt(len(aps))) if len(aps) > 1 else 0.0
-        f1 = float(np.mean([r[1] for r in res]))
+        res = [fit(X[:, alive], y, tr, va, threads) for tr, va in splits]
+        scores = np.array([r[0] for r in res])
+        score = float(scores.mean()); se = float(scores.std(ddof=1) / np.sqrt(len(scores))) if len(scores) > 1 else 0.0
+        secondary = float(np.mean([r[1] for r in res]))
         gain = np.mean([r[2] for r in res], axis=0)
-        rounds.append(dict(n=len(alive), ap=ap, se=se, f1=f1, ap_per_split=aps.tolist(), inputs=[names[i] for i in alive]))
-        log(f"[rfe] {len(alive):4d} inputs: average precision {ap:.4f} +- {se:.4f}, F1 at 0.85 {f1:.4f} "
-            f"({time.time() - t1:.0f} s)")
-        if len(alive) <= MIN_KEEP:
+        if regression:
+            rounds.append(dict(n=len(alive), rmse=-score, se=se, mae=secondary,
+                               rmse_per_split=(-scores).tolist(), inputs=[names[i] for i in alive]))
+            log(f"[rfe] {len(alive):4d} inputs: RMSE {-score:.4f} +- {se:.4f}, MAE {secondary:.4f} ({time.time()-t1:.0f} s)")
+        else:
+            rounds.append(dict(n=len(alive), ap=score, se=se, f1=secondary, ap_per_split=scores.tolist(), inputs=[names[i] for i in alive]))
+            log(f"[rfe] {len(alive):4d} inputs: average precision {score:.4f} +- {se:.4f}, F1 at 0.85 {secondary:.4f} "
+                f"({time.time() - t1:.0f} s)")
+        if len(alive) <= min_keep:
             break
         drop = max(1, int(len(alive) * (0.33 if len(alive) > 200 else 0.20 if len(alive) > 120 else 0.10)))
-        drop = min(drop, len(alive) - MIN_KEEP)
-        order = np.argsort(gain, kind="stable")                # weakest first
+        drop = min(drop, len(alive) - min_keep)
+        order = np.argsort(gain, kind="stable")
         gone = set(order[:drop].tolist())
         alive = [a for k, a in enumerate(alive) if k not in gone]
-    return choose(rounds), rounds, vals
+    if not regression:
+        return choose(rounds), rounds, vals
+    eligible = [r for r in rounds if r["n"] <= max_keep] or [rounds[-1]]
+    best = min(eligible, key=lambda r:r["rmse"])
+    ceiling = best["rmse"] + max(tolerance, best["se"])
+    return min((r for r in eligible if r["rmse"] <= ceiling), key=lambda r:r["n"]), rounds, vals
 
 
 def choose(rounds):
@@ -247,3 +263,74 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+
+def select_regression(base, y, fold, base_cols, candidates, weights, *, threads=2, log=print):
+    """Standard screening -> twin removal -> RFE for continuous multi-output y.
+
+    All raw columns plus all standard generated candidates participate. F-test
+    and quantile-binned mutual information are averaged across output channels;
+    the recursive selection uses native multi-output RF with weighted RMSE.
+    """
+    from sklearn.feature_selection import f_regression
+    from sklearn.metrics import mutual_info_score
+    from sklearn.ensemble import RandomForestRegressor
+    base=np.asarray(base,np.float32); y=np.asarray(y,np.float32)
+    fold=np.asarray(fold); weights=np.asarray(weights,np.float64)
+    if y.ndim!=2 or len(y)!=len(base) or len(set(fold.tolist()))<2 or (fold==0).any():
+        raise ValueError("Regression RFE requires multi-output targets and development folds only")
+    if not np.isfinite(y).all() or np.any(y<0) or not np.isfinite(base).all():
+        raise ValueError("Unknown/nonfinite values must be excluded before RFE")
+    rng=np.random.default_rng(0)
+    sub=np.sort(rng.choice(len(y),min(len(y),3000),replace=False))
+    def bins(x):
+        edges=np.unique(np.quantile(x,np.linspace(0,1,MI_BINS+1)[1:-1]))
+        return np.searchsorted(edges,x,side="right")
+    ybins=[bins(y[sub,c]) for c in range(y.shape[1])]
+    base_ids=[i for i,n in enumerate(candidates) if n in base_cols]
+    derived=[i for i,n in enumerate(candidates) if n not in base_cols]
+    mi=[]; fs=[]; sd=[]
+    for k in range(0,len(derived),BLOCK):
+        ids=derived[k:k+BLOCK]
+        X=F.FeatureMaker(base_cols,[candidates[i] for i in ids])(base)
+        sd.extend(X.std(0))
+        with np.errstate(all="ignore"):
+            f=np.mean([np.nan_to_num(f_regression(X,y[:,c])[0],nan=0.,posinf=0.)
+                       for c in range(y.shape[1])],axis=0)
+        fs.extend(f)
+        mi.extend(float(np.mean([mutual_info_score(bins(X[sub,j]),b) for b in ybins]))
+                  for j in range(X.shape[1]))
+    score=-(_ranks(np.asarray(mi))+_ranks(np.asarray(fs)))/2
+    score[np.asarray(sd)<=0]=-np.inf
+    order=base_ids+[derived[i] for i in np.argsort(-score,kind="stable")
+                    if np.isfinite(score[i])][:N_SCREEN]
+    if not order:
+        raise ValueError("No usable feature candidates")
+    names=[candidates[i] for i in order]
+    X=F.FeatureMaker(base_cols,names)(base)
+    keep=np.flatnonzero(X.std(0)>0)
+    X=X[:,keep]; names=[names[i] for i in keep]
+    if not names:
+        raise ValueError("All feature candidates are constant")
+    keep=drop_twins(X,sub)
+    X=X[:,keep]; names=[names[i] for i in keep]
+    log(f"[rfe] regression: {len(candidates)} candidates, {len(order)} screened, {len(names)} after twin removal")
+    def scorer(X,y,tr,va,threads):
+        # Compact model during RFE, rather than a large unrelated teacher.
+        model=RandomForestRegressor(n_estimators=8,max_leaf_nodes=20,max_depth=8,
+                                    min_samples_leaf=4,max_features=1.0,random_state=42,n_jobs=threads)
+        model.fit(X[tr],y[tr],sample_weight=weights[tr])
+        d=model.predict(X[va])-y[va]
+        rmse=float(np.sqrt(np.average(np.mean(d*d,axis=1),weights=weights[va])))
+        mae=float(np.average(np.mean(np.abs(d),axis=1),weights=weights[va]))
+        return -rmse,mae,model.feature_importances_
+    chosen,rounds,vals=rfe(X,y,fold,names,threads,log,scorer=scorer,min_keep=min(4,len(names)),
+                           max_keep=254,tolerance=.005,regression=True)
+    pos={n:i for i,n in enumerate(candidates)}
+    for row in rounds:
+        row["inputs"]=sorted(row["inputs"],key=pos.__getitem__)
+    report=dict(task="multioutput_regression",n_candidates=len(candidates),n_screened=len(order),
+                n_after_twins=len(names),validation_folds=vals,chosen_n=chosen["n"],
+                chosen_rmse=chosen["rmse"],rounds=rounds,selected=chosen["inputs"])
+    return chosen["inputs"],report

@@ -3812,7 +3812,7 @@ def _multioutput_runtime_affine_code(
 
 def _multioutput_regressor_array_code(
     context: ExportContext, payload: Mapping[str, Any], preprocessor: Any = None,
-    *, runtime_affine: bool = False,
+    *, runtime_affine: bool = False, core_return_void: bool = False,
 ) -> str:
     g, m = context.group_var, context.group_macro
     outputs, trees = int(payload["output_count"]), int(payload["tree_count"])
@@ -3857,6 +3857,10 @@ def _multioutput_regressor_array_code(
     const float normalization_factor = denominator >= {minimum_norm} ? 1.0f / denominator : 1.0f;"""
     else:
         raise AssertionError(mode)
+    core_type = "void" if core_return_void else "int"
+    core_null = (f"{{ (void){g}_predict_probabilities_array(0, probabilities); return; }}"
+                 if core_return_void else f"return {g}_predict_probabilities_array(0, probabilities);")
+    core_return = "(void)" if core_return_void else "return "
     return f"""
 /**
  * Input: selected RAW features, in the exact model-local order documented above.
@@ -3903,16 +3907,16 @@ def _multioutput_regressor_array_code(
 
 #ifndef {m}_ARRAY_ONLY
 /** Optional firmware t_core adapter.  Array-only users define {m}_ARRAY_ONLY. */
-{m}_FORCE_INLINE int {g}_predict_probabilities(
+{m}_FORCE_INLINE {core_type} {g}_predict_probabilities(
     const t_core* p_core, float probabilities[{m}_NUM_OUTPUTS])
 {{
-    if (p_core == 0) return {g}_predict_probabilities_array(0, probabilities);
+    if (p_core == 0) {core_null}
     {g}_feature_cache_t cache = {{0}};
     float features[{m}_NUM_FEATURES];
     for (uint16_t j = 0u; j < {m}_NUM_FEATURES; ++j) {{
         features[j] = {g}_get_raw_model_feature(p_core, j, &cache);
     }}
-    return {g}_predict_probabilities_array(features, probabilities);
+    {core_return}{g}_predict_probabilities_array(features, probabilities);
 }}
 #endif
 """
@@ -4106,7 +4110,8 @@ def _export_multioutput_regressor(
         "", _compiler_optimization_code(context).strip(), "",
         f"#ifndef {group_macro}_ARRAY_ONLY", _feature_accessor_code(context).rstrip(), "#endif", "",
         storage.rstrip(), "", _multioutput_regressor_array_code(
-            context, payload, preprocessor, runtime_affine=runtime_affine
+            context, payload, preprocessor, runtime_affine=runtime_affine,
+            core_return_void=bool(trial_info.get("core_return_void", False))
         ).strip(), "",
         f"#endif /* {guard} */", "",
     ]

@@ -1,29 +1,38 @@
-# FIT CHECK workstation
+# FIT CHECK workstation — standard regression pipeline
 
-Open the FIT CHECK tab in the default TAP workstation. The existing TAP
-review/training behavior and database are unchanged.
+Open FIT CHECK from the default TAP workstation. No TAP label, review,
+binary trainer configuration, or state database is changed.
 
-1. Auto-label reads only DATA/DATA_LONG_PRESS/{CONNECTED,DISCONNECTED,LOOSE,TABLE}.
-   It uses the existing out-of-person contact teacher and REST/OFF evidence;
-   uncertain, active and contradictory channel labels are excluded (-1).
-   The teacher score is continuous silver supervision, not calibrated physical
-   contact quality. Mixed-contact files are never blanket-labeled.
-2. Train model uses one shared LightGBM regression model on per-channel raw
-   firmware fields, weighted MSE and 100 Optuna trials across development
-   recording folds. Fold 0 is held out from optimization. Candidate feature
-   subsets reduce the input footprint; the smallest near-best model is favored.
-3. Download FIT_3CH.h, report.json and model.txt. The C header uses one model
-   three times with the required fit_3ch_predict_probabilities interface.
-   The 4 KiB limit applies to model constant arrays, not total linked ARM flash.
-   The training job compiles the actual C header and checks Python/C parity
-   when a host compiler is available. Measure linked firmware flash and
-   validate live electrode-contact behavior before production use.
+1. **Auto-label**: reads the four dedicated contact-protocol folders in
+   DATA/DATA_LONG_PRESS. Existing contact teacher supplies continuous
+   per-channel silver targets; uncertain, active and contradictory labels
+   are masked. Mixed-contact recordings are never blanket-labeled.
+2. **Standard feature extraction**: build_tap_f1_dataset.base_fields,
+   tap_f1_features.candidates and FeatureMaker use all common logged firmware
+   inputs, full EMG/ACC diff and ratio candidates, absolute WL/RMS and
+   standard Lean-lite if available. No new feature arithmetic. Missing fields
+   are excluded via the common raw schema. Do not use gesture-specific
+   amplitude/placement augmentation: it can change physical contact.
+3. **Standard RFE**: select_tap_f1_features shares the same recursive
+   elimination and twin removal; continuous F-statistic and mutual information
+   replace binary screening. Four development recording folds, RMSE/MAE
+   and multi-output RF importances. No held-out targets used for selection.
+4. **Train**: train_regression.py reuses train_tap_f1 preprocessing, Optuna
+   sampler, budget estimator and export_plus. The latter supports a native
+   three-output RandomForestRegressor, with its standard compact format.
+   1300 trials by default, configurable FIT_CHECK_TRIALS; FIT_CHECK_THREADS
+   defaults to min(8, CPU count). One model predicts all three outputs.
+   Native RF requires complete target rows; partial rows are not fabricated.
+   Held-out metrics mask unknown targets. The maximum static data size is
+   exactly 4096 bytes, using export_plus. The actual linked firmware flash
+   includes inference/accessor code and is not measured by the trainer.
+5. **Export**: FIT_3CH.h, model.pkl, model_info.json, feature_schema.json,
+   rfe_report.json and report.json, with standard export_plus representation
+   validation and compiled array-interface parity. The FIT_3CH t_core
+   adapter is void, with the standard array function retaining status.
 
-State is stored under the existing --state directory in fit_check/.
-The job is explicit, persistent across server restarts, and independent of TAP
-jobs. Existing authentication is reused. No source recordings are modified.
-The pre-existing claude_research_lp/models/contact_fold*.txt files and the
-PSD-mean logging columns are required for offline labeling; the deployed
-student does not require PSD mean. Skipped files and duplicate paths are
-reported. The evaluation measures teacher agreement, not physical ground
-truth. An independent per-electrode disconnect protocol is still needed.
+After upgrading from version 1, press Auto-label again. Old label/model
+artifacts are preserved but the old hand-picked feature cache is not used.
+Results remain under the existing --state directory in fit_check/.
+The reserved fold measures recording-level teacher agreement, not
+independently measured electrode contact or unseen-person performance.

@@ -11,16 +11,16 @@ button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px
 [hidden]{display:none!important}@media(max-width:600px){main{padding:12px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body><main>
 <nav aria-label="Workstation"><a href="/">TAP</a><a href="/fit-check" aria-current="page">FIT CHECK</a></nav>
-<header><h1>FIT CHECK training</h1><p>Relaxed, stationary hand · Three-channel contact regression</p></header>
+<header><h1>FIT CHECK training</h1><p>Relaxed, stationary hand · Standard feature extraction / RFE / regression</p></header>
 <section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
 <div class="error" id="error" role="alert"></div>
 <section class="card"><div class="bar"><button id="label" class="primary" disabled>Auto-label</button><button id="train" class="primary" disabled>Train model</button><span id="stage" class="grow">Ready</span></div>
 <progress id="progress" max="1" value="0"></progress><p id="jobInfo"></p><details><summary class="small">Server log</summary><pre id="log"></pre></details></section>
-<section id="data" class="card" hidden><h2>Automatic labels</h2><div id="counts" class="metrics"></div><p class="small">Teacher-derived targets from 0 to 1. Uncertain or active samples are excluded. Held-out recordings are not available for inspection.</p>
+<section id="data" class="card" hidden><h2>Automatic labels</h2><div id="counts" class="metrics"></div><p class="small">Teacher-derived targets from 0 to 1. Uncertain or active samples are masked. Native three-output RF trains on complete targets; partial targets remain available for evaluation. Held-out recordings are not shown.</p>
 <select id="recording" aria-label="Development recording"></select><p id="recordInfo"></p><div id="channels"></div><details id="skips"><summary>Skipped or duplicate recordings</summary><pre id="skipList"></pre></details></section>
 <section id="model" class="card" hidden><h2>Trained FIT CHECK model</h2><div class="metrics" id="metrics"></div>
 <p id="features"></p><p id="validation"></p><p class="small">Regression error measures agreement with silver labels, not independently measured electrode-contact accuracy. Model size is the C constant arrays; actual linked ARM flash is not measured here.</p>
-<div class="bar"><button id="header" class="primary">Download FIT_3CH.h</button><button id="report">Download report.json</button><button id="modelFile">Download model.txt</button></div><p class="small">Output folder: <code id="folder"></code></p></section>
+<div class="bar"><button id="header" class="primary">Download FIT_3CH.h</button><button id="report">Download report.json</button><button id="modelFile">Download model.pkl</button><button id="rfeFile">RFE report</button><button id="schemaFile">Feature schema</button><button id="infoFile">Model info</button></div><p class="small">Output folder: <code id="folder"></code></p></section>
 </main><script>
 'use strict';
 const OPEN_ACCESS = false;
@@ -77,9 +77,9 @@ function draw(d){
  }
  $('model').hidden=!m;latest=m;
  if(m){
-  $('metrics').replaceChildren(metric('Model data',count(m.model_bytes)+' B'),metric('CV RMSE',fixed(m.cv_rmse)),metric('Held-out MAE',fixed(m.holdout.mae)),metric('Held-out RMSE',fixed(m.holdout.rmse)));
+  $('metrics').replaceChildren(metric('Model data',count(m.model_bytes)+' B'),metric('CV RMSE',fixed(m.cv_rmse)),metric('Held-out MAE',fixed(m.holdout?.mae)),metric('Held-out RMSE',fixed(m.holdout?.rmse)));
   $('features').textContent='Features: '+m.features.join(', ');
-  $('validation').textContent='Recording-level holdout: '+m.heldout_recordings+' recordings · C parity: '+m.c_parity.status+' · WL baseline RMSE: '+fixed(m.wl_baseline?.rmse);
+  $('validation').textContent='Recording-level holdout: '+m.heldout_recordings+' recordings · C parity: '+m.c_parity.status+' · Constant baseline RMSE: '+fixed(m.constant_baseline?.rmse)+' · '+count(m.n_candidates)+' candidates → '+count(m.features.length)+' selected · '+count(m.training_rows)+' training rows';
   $('folder').textContent=m.folder
  }
 }
@@ -95,6 +95,6 @@ async function download(name){
 }
 $('login').onsubmit=e=>{e.preventDefault();token=$('token').value;connected=true;try{sessionStorage.setItem('v10-token',token)}catch(e){}$('auth').hidden=true;poll()};
 $('label').onclick=()=>start('label');$('train').onclick=()=>start('train');$('recording').onchange=inspect;
-$('header').onclick=()=>download('FIT_3CH.h');$('report').onclick=()=>download('report.json');$('modelFile').onclick=()=>download('model.txt');
+$('header').onclick=()=>download('FIT_3CH.h');$('report').onclick=()=>download('report.json');$('modelFile').onclick=()=>download('model.pkl');$('rfeFile').onclick=()=>download('rfe_report.json');$('schemaFile').onclick=()=>download('feature_schema.json');$('infoFile').onclick=()=>download('model_info.json');
 poll();setInterval(poll,2000);
 </script></body></html>

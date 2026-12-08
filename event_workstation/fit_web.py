@@ -49,13 +49,15 @@ class FitJobs:
                 job["log"] = f.read().decode("utf-8", errors="replace")
         labels = F.read_json(self.path/"latest_labels.json")
         model = F.read_json(self.path/"latest_model.json")
+        if labels and labels.get("version")!=F.LABEL_VERSION:
+            labels=None
         if labels:
             # Do not expose held-out per-recording labels before selection.
             records = labels["recordings"]
             labels = dict(labels, total_recordings=len(records),
                           heldout_recordings=sum(r["fold"]==0 for r in records),
                           recordings=[r for r in records if r["fold"]!=0])
-        if model and (not labels or model["label_run"] != labels["run"]):
+        if model and (not labels or model.get("label_version")!=F.LABEL_VERSION or model["label_run"] != labels["run"]):
             model = None
         return dict(job=job, labels=labels, model=model)
 
@@ -67,8 +69,10 @@ class FitJobs:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as e:
                 raise RuntimeError("A FIT CHECK job is already running") from e
-            if action=="train" and not (self.path/"latest_labels.json").is_file():
-                raise RuntimeError("Run Auto-label first")
+            if action=="train":
+                labels=F.read_json(self.path/"latest_labels.json",{})
+                if labels.get("version")!=F.LABEL_VERSION:
+                    raise RuntimeError("Run Auto-label first (standard feature schema required)")
             F.atomic_json(self.status_file,dict(status="running",action=action,started=time.time(),stage="Starting"))
             try:
                 # The child inherits the locked descriptor; the lock survives a
@@ -85,7 +89,7 @@ class FitJobs:
             return dict(started=action)
 
     def artifact(self, run, name):
-        if not RUN_ID.fullmatch(run) or name not in ("FIT_3CH.h","report.json","model.txt"):
+        if not RUN_ID.fullmatch(run) or name not in ("FIT_3CH.h","report.json","model.pkl","model_info.json","feature_schema.json","rfe_report.json"):
             raise ValueError("Unknown FIT CHECK artifact")
         path = self.path/"models"/run
         if not (path/"report.json").is_file() or not (path/name).is_file():

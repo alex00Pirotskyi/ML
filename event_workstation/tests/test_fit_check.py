@@ -29,12 +29,19 @@ def test_per_channel_regression_targets():
     assert yc[0,1]==-1 and yt[0,0]==-1
 
 
-def test_features_match_c_semantics():
+def test_features_match_standard_extraction():
+    import tap_f1_features as S
+    from train_regression import candidate_names
     df=source_df()
-    x=F.features(df)
-    assert x.shape==(300,3,12) and x.dtype==np.float32
-    np.testing.assert_allclose(x[...,8],x[...,1]/(1+x[...,2]))
-    np.testing.assert_allclose(x[...,9],x[...,3]-x[...,4])
+    x,cols=F.features(df)
+    assert x.shape==(300,len(cols)) and x.dtype==np.float32
+    assert "p_core->wl[CH1]" in cols
+    names=candidate_names(cols)
+    assert "p_core->wl[CH1]" in names
+    assert "p_core->ratio(p_core->wl_head[CH1], p_core->wl_tail[CH1])" in names
+    assert any("emg_psd" in n and "diff(" in n for n in names)
+    z=S.FeatureMaker(cols,names[:10])(x)
+    assert z.shape==(300,10)
     bad=df.copy();bad.iloc[0,1]=np.nan
     with pytest.raises(ValueError):F.features(bad)
 
@@ -54,8 +61,8 @@ def test_auto_label_dedup_and_training(tmp_path,monkeypatch):
         LW_DEAD=2.2
         @staticmethod
         def channel_features(df):
-            x=F.features(df);t=df.Timestamp.to_numpy(float)
-            return {"lw":np.log10(x[...,0]+1)},t,t
+            x=df[[f"p_core->wl[CH{c}]" for c in (1,2,3)]].to_numpy();t=df.Timestamp.to_numpy(float)
+            return {"lw":np.log10(x+1)},t,t
         @staticmethod
         def channel_labels(f,cm,name):
             lw=f["lw"]
@@ -70,16 +77,21 @@ def test_auto_label_dedup_and_training(tmp_path,monkeypatch):
     (data/"LOOSE"/"duplicate.csv").write_bytes((data/"LOOSE"/"00.csv").read_bytes())
     labels=F.auto_label(state,data)
     assert labels["source_files"]==13 and len(labels["recordings"])==12 and len(labels["duplicates"])==1
-    x,y,w,fold,rec,ch=F.dataset(state,labels)
+    x,y,w,fold,rec,cols=F.dataset(state,labels)
     for r in set(rec):
         assert len(set(fold[rec==r]))==1
-    assert (y>=0).all() and (y<=1).all() and (w>0).all()
+    assert y.shape[1]==3 and (y>=0).all() and (y<=1).all() and (w>0).all()
     result=F.train(state,trials=3)
     assert 0<result["model_bytes"]<=F.MAX_BYTES
     assert result["heldout_recordings"]>0 and result["development_recordings"]>0
     assert result["c_parity"]["status"] in ("passed","not_run")
     header=(state/"models"/result["run"]/"FIT_3CH.h").read_text()
-    assert "fit_3ch_predict_probabilities(const t_core* p_core, float probabilities[FIT_3CH_NUM_OUTPUTS])" in header
+    assert "FIT_3CH_FORCE_INLINE void fit_3ch_predict_probabilities(" in header
+    assert "FIT_3CH_STATIC_MODEL_BYTES" in header
+    assert result["export"]["total_static_data_bytes"]==result["model_bytes"]
+    assert result["n_candidates"]>12
+    for name in ("model.pkl","model_info.json","feature_schema.json","rfe_report.json"):
+        assert (state/"models"/result["run"]/name).is_file()
 
 
 def test_fit_routes_and_auth(tmp_path,monkeypatch):
