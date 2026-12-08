@@ -111,3 +111,50 @@ def test_fit_routes_and_auth(tmp_path,monkeypatch):
     with TestClient(W.create_app(st,"",no_auth=True)) as c:
         assert "const OPEN_ACCESS = true;" in c.get("/fit-check").text
         assert c.get("/api/fit-check/status").status_code==200
+
+
+def test_download_rejects_legacy_and_stale_headers(tmp_path):
+    st=E.State(tmp_path)
+    root=st.path/"fit_check"
+    run="20261208-120000-aaaaaaaaaaaa"
+    label_run="20261208-115000-bbbbbbbbbbbb"
+    path=root/"models"/run
+    path.mkdir(parents=True)
+    legacy=dict(run=run,label_run=label_run,model_bytes=1581)
+    F.atomic_json(root/"latest_labels.json",dict(run=label_run,version=F.LABEL_VERSION,recordings=[]))
+    F.atomic_json(root/"latest_model.json",legacy)
+    F.atomic_json(path/"report.json",legacy)
+    header=path/"FIT_3CH.h"
+    header.write_text("/* Auto-generated FIT CHECK silver-label regression. Include after t_core. */")
+    old_url=f"/api/fit-check/models/{run}/FIT_3CH.h"
+    new_url=f"/api/fit-check/export-plus/{run}/FIT_3CH.h"
+    with TestClient(W.create_app(st,"",no_auth=True)) as c:
+        status=c.get("/api/fit-check/status").json()
+        assert status["pipeline"]=="export_plus-v2" and status["model"] is None
+        assert status["notice"]
+        assert c.get(old_url).status_code==404
+        assert c.get(new_url).status_code==404
+
+        valid=dict(run=run,label_run=label_run,label_version=F.LABEL_VERSION,model_bytes=2048,
+                   export=dict(task="MULTI_OUTPUT_REGRESSOR",output_count=3,total_static_data_bytes=2048))
+        F.atomic_json(root/"latest_model.json",valid)
+        F.atomic_json(path/"report.json",valid)
+        for name in ("model.pkl","model_info.json","feature_schema.json","rfe_report.json"):
+            (path/name).write_text("test")
+        # Valid metadata alone must not allow a legacy header to be served.
+        assert c.get(new_url).status_code==404
+        header.write_text("\n".join([
+            "/* Task: MULTI_OUTPUT_REGRESSOR */",
+            "#define FIT_3CH_STATIC_MODEL_BYTES 2048u",
+            "#define FIT_3CH_NUM_OUTPUTS 3u",
+            "int fit_3ch_predict_probabilities_array(",
+            "FIT_3CH_FORCE_INLINE void fit_3ch_predict_probabilities(",
+        ]))
+        response=c.get(new_url)
+        assert response.status_code==200
+        assert response.headers["x-fit-check-pipeline"]=="export_plus-v2"
+        assert c.get("/api/fit-check/status").json()["model"]["run"]==run
+        # The preceding label run is no longer downloadable after re-labeling.
+        F.atomic_json(root/"latest_labels.json",dict(run="new",version=F.LABEL_VERSION,recordings=[]))
+        assert c.get(old_url).status_code==404
+        assert c.get(new_url).status_code==404

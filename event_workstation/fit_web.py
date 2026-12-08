@@ -17,6 +17,8 @@ from . import fit_check as F
 
 WEB = Path(__file__).with_name("fit_check.html")
 RUN_ID = re.compile(r"\d{8}-\d{6}-[a-f0-9]{12}")
+PIPELINE = "export_plus-v2"
+ARTIFACTS = ("FIT_3CH.h","report.json","model.pkl","model_info.json","feature_schema.json","rfe_report.json")
 
 
 class FitJobs:
@@ -49,17 +51,25 @@ class FitJobs:
                 job["log"] = f.read().decode("utf-8", errors="replace")
         labels = F.read_json(self.path/"latest_labels.json")
         model = F.read_json(self.path/"latest_model.json")
+        notice = None
         if labels and labels.get("version")!=F.LABEL_VERSION:
             labels=None
+            notice="Old feature cache detected. Run Auto-label again, then Train model."
         if labels:
             # Do not expose held-out per-recording labels before selection.
             records = labels["recordings"]
             labels = dict(labels, total_recordings=len(records),
                           heldout_recordings=sum(r["fold"]==0 for r in records),
                           recordings=[r for r in records if r["fold"]!=0])
-        if model and (not labels or model.get("label_version")!=F.LABEL_VERSION or model["label_run"] != labels["run"]):
-            model = None
-        return dict(job=job, labels=labels, model=model)
+        if model:
+            try:
+                self.validate_model(model, labels)
+            except (ValueError,OSError,TypeError,KeyError) as e:
+                model=None
+                notice=notice or str(e)
+        if job.get("status")=="running":
+            model=None
+        return dict(job=job, labels=labels, model=model, pipeline=PIPELINE, notice=notice)
 
     def start(self, action):
         if action not in ("label","train"):
@@ -88,13 +98,49 @@ class FitJobs:
                 raise
             return dict(started=action)
 
+    def validate_model(self, model, labels):
+        """Fail closed even if an old UI retains a run ID or a file was replaced."""
+        error = "Legacy or invalid FIT CHECK model. Auto-label and train with export_plus."
+        if not isinstance(model,dict) or not isinstance(labels,dict):
+            raise ValueError(error)
+        run=model.get("run","")
+        if (not RUN_ID.fullmatch(run) or labels.get("version")!=F.LABEL_VERSION
+                or model.get("label_version")!=F.LABEL_VERSION
+                or model.get("label_run")!=labels.get("run")):
+            raise ValueError(error)
+        path=self.path/"models"/run
+        if any(not (path/name).is_file() for name in ARTIFACTS):
+            raise ValueError(error)
+        report=F.read_json(path/"report.json",{})
+        export=report.get("export") or {}
+        size=export.get("total_static_data_bytes")
+        if (report.get("run")!=run or report.get("label_run")!=labels.get("run")
+                or report.get("label_version")!=F.LABEL_VERSION
+                or export.get("task")!="MULTI_OUTPUT_REGRESSOR"
+                or export.get("output_count")!=3
+                or not isinstance(size,int) or not 0<size<=F.MAX_BYTES
+                or report.get("model_bytes")!=size):
+            raise ValueError(error)
+        header=(path/"FIT_3CH.h").read_text(encoding="utf-8")
+        if ("Task: MULTI_OUTPUT_REGRESSOR" not in header
+                or not re.search(r"(?m)^#define FIT_3CH_STATIC_MODEL_BYTES\s+"+str(size)+r"u?\s*$",header)
+                or not re.search(r"(?m)^#define FIT_3CH_NUM_OUTPUTS\s+3u?\s*$",header)
+                or "fit_3ch_predict_probabilities_array(" not in header
+                or "FIT_3CH_FORCE_INLINE void fit_3ch_predict_probabilities(" not in header
+                or "Auto-generated FIT CHECK silver-label regression" in header):
+            raise ValueError(error)
+        return path
+
     def artifact(self, run, name):
-        if not RUN_ID.fullmatch(run) or name not in ("FIT_3CH.h","report.json","model.pkl","model_info.json","feature_schema.json","rfe_report.json"):
+        if not RUN_ID.fullmatch(run) or name not in ARTIFACTS:
             raise ValueError("Unknown FIT CHECK artifact")
-        path = self.path/"models"/run
-        if not (path/"report.json").is_file() or not (path/name).is_file():
-            raise ValueError("FIT CHECK model not complete")
-        return path/name
+        if self.busy():
+            raise ValueError("FIT CHECK training or labeling is running; no model download yet")
+        model=F.read_json(self.path/"latest_model.json")
+        labels=F.read_json(self.path/"latest_labels.json")
+        if not model or model.get("run")!=run:
+            raise ValueError("This is not the current FIT CHECK model. Refresh the page.")
+        return self.validate_model(model,labels)/name
 
 
 def register(app, st, protected, no_auth):
@@ -125,11 +171,12 @@ def register(app, st, protected, no_auth):
         except (RuntimeError, OSError, ValueError) as e:
             raise HTTPException(409,str(e)) from e
 
+    @app.get("/api/fit-check/export-plus/{run}/{name}", dependencies=protected)
     @app.get("/api/fit-check/models/{run}/{name}", dependencies=protected)
     def fit_download(run: str, name: str):
         try:
             path = jobs.artifact(run,name)
-            return FileResponse(path,filename=name)
+            return FileResponse(path,filename=name,headers={"Cache-Control":"no-store","X-Fit-Check-Pipeline":PIPELINE})
         except (ValueError,OSError) as e:
             raise HTTPException(404,str(e)) from e
 

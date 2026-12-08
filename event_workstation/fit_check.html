@@ -11,9 +11,9 @@ button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px
 [hidden]{display:none!important}@media(max-width:600px){main{padding:12px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body><main>
 <nav aria-label="Workstation"><a href="/">TAP</a><a href="/fit-check" aria-current="page">FIT CHECK</a></nav>
-<header><h1>FIT CHECK training</h1><p>Relaxed, stationary hand · Standard feature extraction / RFE / regression</p></header>
+<header><h1>FIT CHECK training</h1><p>Relaxed, stationary hand · Standard feature extraction / RFE / regression · export_plus v2</p></header>
 <section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
-<div class="error" id="error" role="alert"></div>
+<div class="error" id="error" role="alert"></div><p id="pipelineNotice" role="status"></p>
 <section class="card"><div class="bar"><button id="label" class="primary" disabled>Auto-label</button><button id="train" class="primary" disabled>Train model</button><span id="stage" class="grow">Ready</span></div>
 <progress id="progress" max="1" value="0"></progress><p id="jobInfo"></p><details><summary class="small">Server log</summary><pre id="log"></pre></details></section>
 <section id="data" class="card" hidden><h2>Automatic labels</h2><div id="counts" class="metrics"></div><p class="small">Teacher-derived targets from 0 to 1. Uncertain or active samples are masked. Native three-output RF trains on complete targets; partial targets remain available for evaluation. Held-out recordings are not shown.</p>
@@ -30,7 +30,7 @@ try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
 connected=connected||!!token;$('auth').hidden=connected;
 function error(e){$('error').textContent=e?(e.message||String(e)):''}
 async function request(path,opt={}){
- const r=await fetch('/api/fit-check/'+path,{...opt,headers:{Authorization:'Bearer '+token}});
+ const r=await fetch('/api/fit-check/'+path,{...opt,cache:'no-store',headers:{Authorization:'Bearer '+token}});
  if(r.status===401){connected=false;$('auth').hidden=false;throw Error('Enter the server access token')}
  if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.detail||r.statusText)}
  return r
@@ -60,6 +60,8 @@ function inspect(){
  }
 }
 function draw(d){
+ if(d.pipeline!=='export_plus-v2'){latest=null;$('model').hidden=true;throw Error('Old FIT CHECK server. Pull the latest branch and restart Uvicorn.')} 
+ $('pipelineNotice').textContent=d.notice||'';
  const j=d.job||{},a=d.labels,m=d.model,busy=j.status==='running';
  $('label').disabled=busy||waiting||!connected;$('train').disabled=busy||waiting||!a||!connected;
  $('stage').textContent=j.stage||j.status||'Ready';
@@ -91,7 +93,7 @@ async function start(action){
 }
 async function download(name){
  if(!latest)return;
- try{const r=await request('models/'+latest.run+'/'+name);const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){error(e)}
+ try{const r=await request('export-plus/'+latest.run+'/'+name);if(r.headers.get('X-Fit-Check-Pipeline')!=='export_plus-v2')throw Error('Unexpected exporter version. Restart the server.');const blob=await r.blob();if(name==='FIT_3CH.h'&&!(await blob.text()).includes('Task: MULTI_OUTPUT_REGRESSOR'))throw Error('Legacy header blocked. Train a new export_plus model.');const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){error(e)}
 }
 $('login').onsubmit=e=>{e.preventDefault();token=$('token').value;connected=true;try{sessionStorage.setItem('v10-token',token)}catch(e){}$('auth').hidden=true;poll()};
 $('label').onclick=()=>start('label');$('train').onclick=()=>start('train');$('recording').onchange=inspect;
