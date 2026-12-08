@@ -142,14 +142,22 @@ def apply(y,reviews):
     return result,mask
 
 BOUNDARY_NEGATIVE_SUPPORT=.05
+BOUNDARY_SINGLE_REBOUND=.15
+BOUNDARY_JOINT_REBOUND=.10
+BOUNDARY_ANCHOR_SUPPORT=.50
+BOUNDARY_STRONG_ANCHOR=.85
 
 def refine_boundaries(state,human,teacher=None,selflearn=None):
-    """Derive boundary labels from both score curves, not a time window.
+    """Associate unknown shoulders with existing TAP score lobes.
 
-    Follow the non-rising shoulders of an established confident TAP.
-    A renewed rise in either model can be a separate contact. Existing
-    binary labels and explicit human decisions never change. This is a
-    conservative score-topology heuristic, not independent event truth.
+    Allow small score fluctuations. A substantial rebound from a valley
+    in either model, or concordant smaller rebounds, can signal another
+    contact. Rewind to the valley so the rising part of that contact is
+    not swallowed. No fixed sample-count, distance, or time window.
+    Only contiguous unknown rows with BOTH scores > .95 become TAP;
+    all other associated unknowns remain -1. Existing binary labels and
+    human corrections are immutable. This is a score-shape heuristic,
+    not physical event truth.
     """
     y=np.asarray(state,np.int8).copy();h=np.asarray(human,bool)
     ignored=np.zeros(len(y),bool);promoted=ignored.copy()
@@ -158,23 +166,57 @@ def refine_boundaries(state,human,teacher=None,selflearn=None):
     if y.ndim!=1 or not(y.shape==h.shape==a.shape==b.shape):return y,ignored,promoted
     valid=np.isfinite(a)&np.isfinite(b)&(a>=0)&(a<=1)&(b>=0)&(b<=1)
     high=valid&(a>AUTO_TAP_THRESHOLD)&(b>AUTO_TAP_THRESHOLD)
-    if not np.any((y==1)&high) or not np.any((y<0)&~h):return y,ignored,promoted
+    if not np.any(y==1) or not np.any((y<0)&~h):return y,ignored,promoted
     original=y.copy()
     edges=np.flatnonzero(np.diff(np.r_[False,original==1,False]))
     for lo,stop in zip(edges[::2],edges[1::2]):
-        if not high[lo:stop].any():continue
+        evidence=valid[lo:stop]
+        if not evidence.any():continue
+        peak_a=float(a[lo:stop][evidence].max())
+        peak_b=float(b[lo:stop][evidence].max())
+        # A previously labeled positive event is an anchor even if the
+        # two classifiers peak at different rows. Human-confirmed TAPs
+        # are also anchors. This does NOT relax new positive labeling.
+        if not (h[lo:stop].any()
+                or min(peak_a,peak_b)>=BOUNDARY_ANCHOR_SUPPORT
+                or max(peak_a,peak_b)>=BOUNDARY_STRONG_ANCHOR):continue
         for start,step in ((lo,-1),(stop-1,1)):
-            prev=int(start);i=prev+step;connected=True
+            start=int(start)
+            if not valid[start] or max(a[start],b[start])<=BOUNDARY_NEGATIVE_SUPPORT:continue
+            min_a=float(a[start]);min_b=float(b[start])
+            valley_a=valley_b=-1
+            shoulder=[]
+            i=start+step
             while 0<=i<len(y):
-                if original[i]==1 or h[i] or not(valid[prev] and valid[i]):break
-                if a[i]>a[prev] or b[i]>b[prev]:break
-                if original[i]==0:connected=False
+                if original[i]==1 or h[i] or not valid[i]:break
+                k=len(shoulder)
+                pa,pb=float(a[i]),float(b[i])
+                rise_a=pa-min_a;rise_b=pb-min_b
+                # Compare against the trough, not the preceding row.
+                # A second event can start through several small rises.
+                single_a=rise_a>=BOUNDARY_SINGLE_REBOUND
+                single_b=rise_b>=BOUNDARY_SINGLE_REBOUND
+                joint=min(rise_a,rise_b)>=BOUNDARY_JOINT_REBOUND
+                if single_a or single_b or joint:
+                    cuts=[]
+                    if single_a or joint:cuts.append(valley_a+1)
+                    if single_b or joint:cuts.append(valley_b+1)
+                    shoulder=shoulder[:min(cuts)]
+                    break
+                shoulder.append(i)
+                if pa<=min_a:min_a=pa;valley_a=k
+                if pb<=min_b:min_b=pb;valley_b=k
+                # Do not cross the jointly low-score resting background.
+                if max(pa,pb)<=BOUNDARY_NEGATIVE_SUPPORT:break
+                i+=step
+            connected=True
+            for i in shoulder:
+                if original[i]==0:
+                    connected=False
                 elif original[i]<0:
                     if connected and high[i]:promoted[i]=True
                     else:ignored[i]=True;connected=False
-                # Stop at the joint low-score background, not a radius.
-                if max(a[i],b[i])<=BOUNDARY_NEGATIVE_SUPPORT:break
-                prev=i;i+=step
+    # A disagreement between two anchors stays uncertain.
     promoted&=~ignored
     y[promoted]=1
     return y,ignored,promoted

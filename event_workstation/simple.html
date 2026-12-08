@@ -192,7 +192,7 @@ let finalBudget=100;
 function renderGate(g){
  gateState=g||{ready:false,pending:[]};
  const coverage=g?.development_rows? ' · '+pct(g.resolved_rows/g.development_rows)+' resolved (before thinning)':'';
- $('gateStatus').textContent=g?.error?g.error:g?.run?'Cycle '+g.cycle+' · '+num(g.review_regions??g.uncertain_regions)+' dots to review in '+num(g.review_files??g.uncertain_files)+' files · '+num(g.boundary_rows||0)+' boundary samples ignored · '+num(g.boundary_promoted_rows||0)+' samples auto TAP'+coverage+(g.manual_ready?' · Manual review complete':''):'Complete the first learning round.';
+ $('gateStatus').textContent=g?.error?g.error:g?.run?'Cycle '+g.cycle+' · '+num(g.review_regions??g.uncertain_regions)+' dots to review in '+num(g.review_files??g.uncertain_files)+' files · '+num(g.boundary_rows||0)+' boundary samples ignored ('+num(g.boundary_regions||0)+' gray dots) · '+num(g.boundary_promoted_rows||0)+' samples auto TAP'+coverage+(g.manual_ready?' · Manual review complete':''):'Complete the first learning round.';
  const busy=lastJob?.status==='running'||starting||reviewBusy||claimBusy||serverFrozen;
  $('update').disabled=busy||!session||!g?.run||!!g?.error;
  const resolvedEnough=!!g?.resolved_tap_rows&&!!g?.resolved_not_tap_rows;

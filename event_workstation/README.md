@@ -688,11 +688,15 @@ does not establish real-world performance. Both classes must remain
 available for every fitting/validation split.
 
 ### Score-driven TAP boundary refinement
-An established green TAP with both model scores strictly above 0.95 can
-seed automatic refinement. Follow each side only while BOTH scores are
-non-increasing; a new rise in either model stops association so another
-possible contact remains reviewable. Stop at the joint low-score background
-(0.05). There is no sample-count or time window. Contiguous unknown rows
+An established green TAP seeds automatic refinement if human-confirmed,
+if both model scores reach 0.50 somewhere in its positive block, or if
+either reaches 0.85. The two model peaks need not occur at the same row.
+Follow each score lobe through small fluctuations until either model
+rebounds by 0.15 from its running trough or both rebound by 0.10. Rewind
+to the triggering trough so the rising part of a possible second TAP
+remains in the manual queue. Stop at the joint low-score background
+(0.05). These are score-domain heuristic thresholds, not time limits.
+There is no sample-count or time window. Only contiguous unknown rows
 with both scores strictly above 0.95 become TAP. Other associated unknown
 rows stay -1 and are gray, excluded from the ordinary review queue and
 from training. No existing binary label is changed; human corrections

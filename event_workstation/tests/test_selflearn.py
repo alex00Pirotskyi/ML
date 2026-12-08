@@ -225,7 +225,62 @@ def test_boundary_refinement_does_not_cross_human_or_separate_model_peak():
     h=np.zeros(len(y),bool)
     out,ignored,promoted=H.refine_boundaries(y,h,a,b)
     assert promoted.tolist()==[False,True,False,False,False,False]
-    assert ignored.tolist()==[False,False,True,False,False,False]
+    # A one-percentage-point rise is ordinary score jitter, not a new TAP.
+    assert ignored.tolist()==[False,False,True,True,True,True]
     h[1]=True
     out,ignored,promoted=H.refine_boundaries(y,h,a,b)
+    assert not ignored.any() and not promoted.any()
+
+
+
+def test_boundary_refinement_handles_jitter_and_offset_model_peaks():
+    from event_workstation import selflearn_review as H
+    # The two models never both exceed .95 on the established TAP,
+    # but support it at different rows. All its noisy shoulders can
+    # be skipped without declaring them positive or negative.
+    y=np.array([0,-1,0,-1,1,1,-1,-1,0,-1,0,-1],np.int8)
+    a=np.array([.01,.40,.50,.48,.94,.65,.60,.62,.45,.25,.04,.70])
+    b=np.array([.01,.42,.49,.54,.66,.93,.73,.76,.50,.28,.04,.75])
+    out,ignored,promoted=H.refine_boundaries(y,np.zeros(len(y),bool),a,b)
+    assert np.array_equal(out,y)
+    assert np.flatnonzero(ignored).tolist()==[1,3,6,7,9]
+    assert not promoted.any()
+    # The next lobe after low-score background stays actionable.
+    assert not ignored[11]
+
+
+def test_boundary_refinement_rewinds_gradual_second_peak_in_both_directions():
+    from event_workstation import selflearn_review as H
+    y=np.array([1,-1,-1,0,-1,-1,-1,-1,-1],np.int8)
+    a=np.array([.99,.9,.7,.35,.30,.34,.40,.49,.95])
+    b=np.array([.99,.91,.73,.38,.31,.35,.42,.50,.97])
+    for reverse in (False,True):
+        idx=slice(None,None,-1 if reverse else 1)
+        out,ignored,promoted=H.refine_boundaries(y[idx],np.zeros(len(y),bool),a[idx],b[idx])
+        assert np.array_equal(out[idx],y)
+        # The .34/.35 sample begins the new rise, even though it
+        # was below the rebound threshold when first encountered.
+        assert np.flatnonzero(ignored[idx]).tolist()==[1,2,4]
+        assert not promoted.any()
+
+
+def test_boundary_refinement_preserves_one_model_second_peak_and_human_deferral():
+    from event_workstation import selflearn_review as H
+    y=np.array([1,-1,-1,-1,-1,-1,-1],np.int8)
+    a=np.array([.99,.97,.80,.40,.45,.57,.65])
+    b=np.array([.99,.98,.83,.45,.42,.40,.38])
+    h=np.zeros(len(y),bool)
+    out,ignored,promoted=H.refine_boundaries(y,h,a,b)
+    assert np.flatnonzero(promoted).tolist()==[1]
+    assert np.flatnonzero(ignored).tolist()==[2,3]
+    assert out[4:].tolist()==[-1,-1,-1]
+    h[2]=True
+    out,ignored,promoted=H.refine_boundaries(y,h,a,b)
+    assert promoted[1] and not ignored.any() and out[2]==-1
+    # A human-confirmed green event can also anchor uncertain shoulders
+    # when both models are weak; they still cannot promote such rows.
+    y=np.array([1,-1,-1],np.int8);p=np.array([.45,.35,.25])
+    out,ignored,promoted=H.refine_boundaries(y,np.array([True,False,False]),p,p)
+    assert ignored.tolist()==[False,True,True] and not promoted.any()
+    out,ignored,promoted=H.refine_boundaries(y,np.zeros(3,bool),p,p)
     assert not ignored.any() and not promoted.any()
