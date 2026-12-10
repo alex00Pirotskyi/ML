@@ -94,3 +94,92 @@ def test_red_green_review_persistence_and_undo(tmp_path):
         assert q2["revision"]!=q["revision"] and max(q2["tap_score"])==0
     with TestClient(W.create_app(st,"secret")) as c:
         assert c.get("/api/v11/status").status_code==401
+
+
+def _session_fixture(tmp_path):
+    st=E.State(tmp_path);V.init(st)
+    run="20261210-120000-aaaaaaaaaaaa";sha="c"*64
+    folder=V.root(st)/"runs"/run/"labels";folder.mkdir(parents=True)
+    score=np.array([.45]*4+[.8]*4+[.45]*4,dtype=np.float32)
+    row=dict(sha=sha,path="DATA_TAP/TAP/session.csv.gz",group="TAP",kind="TAP",
+             policy="sensitive",subtype="normal",fold=1,rows=len(score),positive=4,reviewed=0)
+    np.savez(folder/(sha+".npz"),automatic_score=score,tap_score=score,
+             human=np.full(len(score),-2,np.int8),v10=np.zeros(len(score),np.int8),
+             acc=np.zeros(len(score),np.float32),emg=np.zeros((len(score),3),np.float32),
+             t=np.arange(len(score),dtype=np.float32)*4.4,
+             timestamp=np.arange(len(score),dtype=np.int64))
+    manifest=dict(policy=V.POLICY,run=run,records=[row],review_revision=0)
+    E.atomic_json(V.root(st)/"runs"/run/"manifest.json",manifest)
+    E.atomic_json(V.root(st)/"latest.json",manifest)
+    return st,run,sha,score
+
+
+def test_session_score_adjustments_region_window_resume_and_undo(tmp_path):
+    st,run,sha,base=_session_fixture(tmp_path)
+    first=V.create_session(st,"Experiment region")
+    assert first["run"]==run and first["adjustments"]==0
+    view=V.view(st,run,sha,session_id=first["id"])
+    red=next(a for a in view["areas"] if a["lo"]==0)
+    V.apply_adjustment(st,first["id"],sha,view["revision"],"region",.05,
+                       red["lo"],red["hi"],"regionup01")
+    view=V.view(st,run,sha,session_id=first["id"])
+    np.testing.assert_allclose(view["tap_score"][:4],.50)
+    assert view["areas"][0]["adjusted"] is True
+    # Repeated increments accumulate and cross the single 0.5 threshold.
+    red=next(a for a in view["areas"] if a["lo"]==0)
+    V.apply_adjustment(st,first["id"],sha,view["revision"],"region",.05,
+                       red["lo"],red["hi"],"regionup02")
+    view=V.view(st,run,sha,session_id=first["id"])
+    np.testing.assert_allclose(view["tap_score"][:4],.55)
+    assert next(a for a in view["areas"] if a["lo"]==0)["label"]==1
+    # Visible-window adjustment applies to every row in that zoom window,
+    # including multiple red/green regions, but leaves rows outside untouched.
+    rev=view["revision"]
+    V.apply_adjustment(st,first["id"],sha,rev,"window",-.05,0,7,"windowdn01")
+    view=V.view(st,run,sha,session_id=first["id"])
+    np.testing.assert_allclose(view["tap_score"][:4],.50)
+    np.testing.assert_allclose(view["tap_score"][4:8],.75)
+    np.testing.assert_allclose(view["tap_score"][8:],base[8:])
+    assert view["adjusted"][:8].all() and not view["adjusted"][8:].any()
+    # A new session starts from the frozen automatic scores, not another
+    # session's adjustments. Resuming the first restores every operation.
+    second=V.create_session(st,"Experiment window")
+    clean=V.view(st,run,sha,session_id=second["id"])
+    np.testing.assert_array_equal(clean["tap_score"],base)
+    resumed=V.view(st,run,sha,session_id=first["id"])
+    np.testing.assert_allclose(resumed["tap_score"],view["tap_score"])
+    assert V.session_info(st,first["id"])["adjustments"]==3
+    V.undo_adjustment(st,first["id"],sha)
+    undone=V.view(st,run,sha,session_id=first["id"])
+    np.testing.assert_allclose(undone["tap_score"][:4],.55)
+    np.testing.assert_allclose(undone["tap_score"][4:8],base[4:8])
+    np.testing.assert_array_equal(V.view(st,run,sha,session_id=second["id"])["tap_score"],base)
+    assert len(V.list_sessions(st))==2
+
+
+def test_v11_session_api_and_scope_switch(tmp_path):
+    st,run,sha,base=_session_fixture(tmp_path)
+    with TestClient(W.create_app(st,"",no_auth=True)) as c:
+        assert "Selected red/green region" in c.get("/v11").text
+        created=c.post("/api/v11/sessions",json={"name":"API experiment"})
+        assert created.status_code==200,created.text
+        sid=created.json()["id"]
+        status=c.get("/api/v11/status",params={"session_id":sid}).json()
+        assert status["session"]["id"]==sid and status["run"]==run
+        p=c.get("/api/v11/plot/"+sha,params={"session_id":sid}).json()
+        red=next(a for a in p["areas"] if a["lo"]==0)
+        body=dict(session_id=sid,sha=sha,revision=p["revision"],scope="region",
+                  delta=.05,lo=red["lo"],hi=red["hi"],request="api-region-01")
+        r=c.post("/api/v11/adjust",json=body)
+        assert r.status_code==200,r.text
+        p=c.get("/api/v11/plot/"+sha,params={"session_id":sid}).json()
+        np.testing.assert_allclose(p["tap_score"][:4],.50)
+        r=c.post("/api/v11/adjust",json=dict(body,revision=p["revision"],scope="window",
+                    lo=0,hi=7,delta=-.05,request="api-window-01"))
+        assert r.status_code==200,r.text
+        p=c.get("/api/v11/plot/"+sha,params={"session_id":sid}).json()
+        np.testing.assert_allclose(p["tap_score"][:4],.45)
+        np.testing.assert_allclose(p["tap_score"][4:8],.75)
+        assert c.post("/api/v11/undo",json={"session_id":sid,"sha":sha}).status_code==200
+        sessions=c.get("/api/v11/status").json()["sessions"]
+        assert any(x["id"]==sid and x["adjustments"]==1 for x in sessions)

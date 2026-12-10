@@ -83,7 +83,7 @@ def worker(st,action,settings):
             elif action=="v11_train":
                 st.set("active_student",None)
                 from .binary_f1 import train
-                train(st,dict(v11=True))
+                train(st,dict(v11=True,v11_session=settings.get("session_id")))
             elif action=="verify":
                 if st.get("final_used"):raise RuntimeError("Final fold already opened")
                 refresh_acceptance(st)

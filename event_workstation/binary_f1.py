@@ -247,7 +247,9 @@ def train(st,settings):
     allow_unresolved=bool(settings.get("selflearn") and settings.get("allow_unresolved"))
     if v11:
         from . import v11 as V
-        if not V.latest(st):raise RuntimeError("Generate V11 scores first")
+        session_id=settings.get("v11_session")
+        if not session_id:raise RuntimeError("Select or start a V11 review session first")
+        V.session_info(st,session_id)
     elif settings.get("selflearn"):
         from .selflearn import training_gate
         training_gate(st,allow_unresolved=allow_unresolved)
@@ -270,10 +272,10 @@ def train(st,settings):
         selflearn_run=None;label_snapshot=None
         if v11 or settings.get("selflearn"):
             if v11:
-                client,records,corrections=V.training_records(st)
+                client,records,corrections=V.training_records(st,session_id)
                 os.environ["TAP_V11_SOURCE_MANIFEST"]=str(V.root(st)/"dataset.json")
                 stage("binary_labels")
-                selflearn_run,summaries=V.copy_labels(st,records,label_dir)
+                selflearn_run,summaries=V.copy_labels(st,records,label_dir,session_id)
             else:
                 from .selflearn import copy_labels,training_records
                 client,records,corrections=training_records(st,allow_unresolved=allow_unresolved)
@@ -282,7 +284,7 @@ def train(st,settings):
             by_fold={}
             for fold in (1,2,3,4):
                 group=[v for v in summaries if v["fold"]==fold]
-                by_fold[str(fold)]={key:sum(int(v[key]) for v in group) for key in ("rows","tap","not_tap","uncertain","human_resolved","boundary_ignored","boundary_promoted")}
+                by_fold[str(fold)]={key:sum(int(v[key]) for v in group) for key in ("rows","tap","not_tap","uncertain","human_resolved","score_adjusted","boundary_ignored","boundary_promoted")}
             dev=[v for v in summaries if v["fold"] in (1,2,3)]
             label_snapshot=dict(revision=selflearn_run["label_revision"],allow_unresolved=allow_unresolved,
                 development_rows=sum(int(v["rows"]) for v in dev),
@@ -290,6 +292,7 @@ def train(st,settings):
                 resolved_tap_rows=sum(int(v["tap"]) for v in dev),
                 resolved_not_tap_rows=sum(int(v["not_tap"]) for v in dev),
                 human_resolved_rows=sum(int(v["human_resolved"]) for v in dev),
+                score_adjusted_rows=sum(int(v.get("score_adjusted",0)) for v in dev),
                 boundary_ignored_rows=sum(int(v["boundary_ignored"]) for v in dev),
                 boundary_promoted_rows=sum(int(v["boundary_promoted"]) for v in dev),by_fold=by_fold)
             print("F1 LABEL SNAPSHOT",json.dumps(label_snapshot),flush=True)
@@ -429,7 +432,11 @@ def train(st,settings):
         winner=selected[0]
         for name in ("TAP_EVENT.h","model.joblib","model_info.json"):shutil.copyfile(out/winner["folder"]/name,out/name)
         report={"id":stamp,"pipeline":selflearn_run["policy"] if selflearn_run else BINARY_POLICY,
-            "selflearn_run":selflearn_run["run"] if selflearn_run else None,"winner":winner,"selected_models":selected,
+            "selflearn_run":selflearn_run["run"] if selflearn_run else None,
+            "v11_session_id":session_id if v11 else None,
+            "v11_session_name":selflearn_run.get("session_name") if v11 else None,
+            "v11_adjustments":selflearn_run.get("adjustments",0) if v11 else None,
+            "winner":winner,"selected_models":selected,
             "trials":reports,"size_bytes":winner["size_bytes"],"export":winner["export"],"status":winner["status"],
             "label_snapshot":label_snapshot,
             "caps":caps,"round":st.get("round"),"review_revision":review_revision,"fit_revision":fit_revision,

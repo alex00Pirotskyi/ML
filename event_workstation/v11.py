@@ -37,6 +37,18 @@ REVIEW_SQL="""CREATE TABLE IF NOT EXISTS v11_review(
  seq INTEGER PRIMARY KEY AUTOINCREMENT, sha TEXT NOT NULL, run TEXT NOT NULL,
  lo INTEGER NOT NULL, hi INTEGER NOT NULL, label INTEGER NOT NULL,
  request TEXT NOT NULL UNIQUE, created REAL NOT NULL, undone REAL)"""
+SESSION_SQL="""CREATE TABLE IF NOT EXISTS v11_session(
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, run TEXT NOT NULL,
+ created REAL NOT NULL, updated REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS v11_session_updated ON v11_session(updated);
+CREATE TABLE IF NOT EXISTS v11_adjustment(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,
+ session_id TEXT NOT NULL REFERENCES v11_session(id),
+ sha TEXT NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL,
+ delta REAL NOT NULL CHECK(delta BETWEEN -0.050001 AND -0.049999 OR delta BETWEEN 0.049999 AND 0.050001),
+ scope TEXT NOT NULL CHECK(scope IN('region','window')),
+ request TEXT NOT NULL UNIQUE, created REAL NOT NULL, undone REAL);
+CREATE INDEX IF NOT EXISTS v11_adjustment_session_file ON v11_adjustment(session_id,sha,seq);"""
 def root(st):return st.path/"v11"
 def read(path,default=None):
     try:return json.loads(Path(path).read_text())
@@ -44,7 +56,9 @@ def read(path,default=None):
 def stamp():return time.strftime("%Y%m%d-%H%M%S")+"-"+uuid.uuid4().hex[:12]
 def init(st):
     root(st).mkdir(parents=True,exist_ok=True)
-    with st.connect() as c:c.execute(REVIEW_SQL)
+    with st.connect() as c:
+        c.execute(REVIEW_SQL)
+        c.executescript(SESSION_SQL)
 def progress(st,stage,**kw):E.atomic_json(root(st)/"progress.json",dict(stage=stage,**kw))
 def normalized(name):return re.sub(r"[^a-z0-9]","",name.lower())
 def group(kind,name):
@@ -459,47 +473,161 @@ def run(st):
     return report
 def latest(st):
     return read(root(st)/"latest.json")
-def revision_key(c,sha):
+def manifest_for_run(st,run):
+    if not isinstance(run,str) or not ID.fullmatch(run):
+        raise ValueError("Invalid score run")
+    info=read(root(st)/"runs"/run/"manifest.json")
+    if info is None:
+        info=latest(st)
+    if not info or info.get("run")!=run:
+        raise ValueError("Score run not found")
+    return info
+
+def create_session(st,name=None,run=None):
+    init(st)
+    info=manifest_for_run(st,run) if run else latest(st)
+    if not info:raise ValueError("Generate TAP scores before starting a session")
+    run=info["run"]
+    sid=stamp();now=time.time()
+    with st.connect() as c:
+        count=c.execute("SELECT COUNT(*) FROM v11_session").fetchone()[0]+1
+        label=(str(name).strip()[:80] if name and str(name).strip() else f"Session {count}")
+        c.execute("INSERT INTO v11_session(id,name,run,created,updated) VALUES(?,?,?,?,?)",
+                  (sid,label,run,now,now))
+    return session_info(st,sid)
+
+def session_info(st,session_id):
+    if not isinstance(session_id,str) or not ID.fullmatch(session_id):
+        raise ValueError("Invalid session")
+    with st.connect() as c:
+        row=c.execute("SELECT * FROM v11_session WHERE id=?",(session_id,)).fetchone()
+        if row is None:raise ValueError("Session not found")
+        counts=c.execute("""SELECT COUNT(*),COUNT(DISTINCT sha) FROM v11_adjustment
+            WHERE session_id=? AND undone IS NULL""",(session_id,)).fetchone()
+    info=manifest_for_run(st,row["run"])
+    return dict(id=row["id"],name=row["name"],run=row["run"],created=row["created"],
+                updated=row["updated"],adjustments=int(counts[0]),recordings=int(counts[1]),
+                score_run=info["run"])
+
+def list_sessions(st):
+    init(st)
+    with st.connect() as c:
+        rows=[dict(r) for r in c.execute("""SELECT s.*,
+            (SELECT COUNT(*) FROM v11_adjustment a WHERE a.session_id=s.id AND a.undone IS NULL) adjustments,
+            (SELECT COUNT(DISTINCT sha) FROM v11_adjustment a WHERE a.session_id=s.id AND a.undone IS NULL) recordings
+            FROM v11_session s ORDER BY s.updated DESC,s.created DESC""")]
+    out=[]
+    for r in rows:
+        try:
+            manifest_for_run(st,r["run"])
+            out.append({k:r[k] for k in ("id","name","run","created","updated","adjustments","recordings")})
+        except ValueError:
+            out.append({k:r[k] for k in ("id","name","run","created","updated","adjustments","recordings")}|{"stale":True})
+    return out
+
+def revision_key(c,sha,session_id=None):
     r=c.execute("SELECT COALESCE(MAX(seq),0),COUNT(undone) FROM v11_review WHERE sha=?",(sha,)).fetchone()
-    return f"{r[0]}:{r[1]}"
-def locate(st,run,sha,review=True):
-    info=latest(st)
-    if not info or run!=info["run"] or not ID.fullmatch(run) or not SHA.fullmatch(sha):
-        raise ValueError("Stale score version or unknown recording")
+    if session_id:
+        a=c.execute("""SELECT COALESCE(MAX(seq),0),COUNT(undone) FROM v11_adjustment
+            WHERE session_id=? AND sha=?""",(session_id,sha)).fetchone()
+    else:a=(0,0)
+    return f"{r[0]}:{r[1]}:{a[0]}:{a[1]}"
+
+def locate(st,run,sha,review=True,session_id=None):
+    if session_id:
+        session=session_info(st,session_id)
+        if session["run"]!=run:raise ValueError("Session belongs to a different score run")
+        info=manifest_for_run(st,run)
+    else:
+        info=latest(st)
+        if not info or run!=info["run"]:raise ValueError("Stale score version; create or resume a session")
+    if not info or not ID.fullmatch(run) or not SHA.fullmatch(sha):
+        raise ValueError("Unknown score run or recording")
     row=next((r for r in info["records"] if r["sha"]==sha),None)
     if row is None or (review and (row["fold"] not in DEV or row["policy"]=="negative")):
         raise ValueError("Recording is not editable development TAP/SWIPE")
     path=root(st)/"runs"/run/"labels"/(sha+".npz")
     with np.load(path,allow_pickle=False) as z:d={k:z[k] for k in z.files}
     h=d["human"].copy()
-    # Frozen snapshot includes previous reviews; overlay all active V11 rows
-    # newer than the snapshot, not old teacher scores.
+    # Legacy binary decisions are retained as immutable overrides.
     with st.connect() as c:
-        for q in c.execute("SELECT * FROM v11_review WHERE sha=? AND undone IS NULL AND seq>? ORDER BY seq",
-                           (sha,info["review_revision"])):
+        for q in c.execute("""SELECT * FROM v11_review WHERE sha=? AND run=?
+            AND undone IS NULL AND seq>? ORDER BY seq""",(sha,run,info["review_revision"])):
             h[q["lo"]:q["hi"]+1]=q["label"]
-        revision=revision_key(c,sha)
+        revision=revision_key(c,sha,session_id)
+        ops=(list(c.execute("""SELECT lo,hi,delta FROM v11_adjustment
+            WHERE session_id=? AND sha=? AND undone IS NULL ORDER BY seq""",(session_id,sha)))
+            if session_id else [])
     score,y=effective(d["automatic_score"],h)
+    adjusted=np.zeros(len(score),bool)
+    # Replay deltas in click order. Sequential clipping matters at 0 and 1.
+    for op in ops:
+        lo,hi=int(op["lo"]),int(op["hi"])
+        if not 0<=lo<=hi<len(score):raise ValueError("Saved adjustment outside recording")
+        score[lo:hi+1]=np.clip(score[lo:hi+1]+float(op["delta"]),0,1)
+        adjusted[lo:hi+1]=True
+    d["adjusted"]=adjusted
     return info,row,d,h,score,y,revision
-def regions(score,h,acc):
+
+def regions(score,h,acc,adjusted=None):
     out=[]
+    adjusted=np.zeros(len(score),bool) if adjusted is None else np.asarray(adjusted,bool)
     for val in (False,True):
         for lo,hi in runs((score>.5)==val):
             for reviewed in (False,True):
-                for a,b in runs((h[lo:hi+1]>=0)==reviewed):
-                    a+=lo;b+=lo
-                    spans=[(a,b)]
-                    if not val and not reviewed and b>a:
-                        peaks=find_peaks(acc[a:b+1],prominence=.15)[0]+a
-                        if len(peaks)>1:
-                            cuts=[int(x+np.argmin(acc[x:z+1])) for x,z in zip(peaks[:-1],peaks[1:])]
-                            edges=[a,*[k+1 for k in sorted(set(cuts)) if a<=k<b],b+1]
-                            spans=[(x,z-1) for x,z in zip(edges[:-1],edges[1:])]
-                    for x,z in spans:
-                        k=x+int(np.argmax(score[x:z+1] if val else acc[x:z+1]))
-                        out.append(dict(lo=x,hi=z,label=int(val),reviewed=reviewed,peak=k,
-                                        priority=float(score[x:z+1].max()) if val else float(acc[x:z+1].max())))
+                for is_adjusted in (False,True):
+                    mask=((h[lo:hi+1]>=0)==reviewed)&(adjusted[lo:hi+1]==is_adjusted)
+                    for a,b in runs(mask):
+                        a+=lo;b+=lo
+                        spans=[(a,b)]
+                        if not val and not reviewed and b>a:
+                            peaks=find_peaks(acc[a:b+1],prominence=.15)[0]+a
+                            if len(peaks)>1:
+                                cuts=[int(x+np.argmin(acc[x:z+1])) for x,z in zip(peaks[:-1],peaks[1:])]
+                                edges=[a,*[k+1 for k in sorted(set(cuts)) if a<=k<b],b+1]
+                                spans=[(x,z-1) for x,z in zip(edges[:-1],edges[1:])]
+                        for x,z in spans:
+                            k=x+int(np.argmax(score[x:z+1] if val else acc[x:z+1]))
+                            out.append(dict(lo=x,hi=z,label=int(val),reviewed=reviewed,
+                                            adjusted=is_adjusted,peak=k,
+                                            priority=float(score[x:z+1].max()) if val else float(acc[x:z+1].max())))
     return sorted(out,key=lambda r:r["lo"])
+
+def apply_adjustment(st,session_id,sha,revision,scope,delta,lo,hi,request):
+    if scope not in ("region","window"):raise ValueError("Unknown adjustment scope")
+    if float(delta) not in (-.05,.05):raise ValueError("Adjustment must be exactly +/-0.05")
+    if not isinstance(request,str) or len(request)<8 or len(request)>128:raise ValueError("Invalid request id")
+    session=session_info(st,session_id)
+    _,row,d,h,score,y,current=locate(st,session["run"],sha,session_id=session_id)
+    if current!=revision:raise ValueError("Recording changed; reload")
+    n=len(score)
+    if not 0<=lo<=hi<n:raise ValueError("Adjustment window outside recording")
+    if scope=="region":
+        area=next((r for r in regions(score,h,d["acc"],d["adjusted"]) if r["lo"]==lo and r["hi"]==hi),None)
+        if area is None:raise ValueError("Selected region changed; reload")
+    else:
+        if hi-lo+1>max(n,1):raise ValueError("Invalid visible window")
+    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute("SELECT 1 FROM v11_adjustment WHERE request=?",(request,)).fetchone():
+            return dict(saved=True)
+        if revision_key(c,sha,session_id)!=revision:raise ValueError("Recording changed; reload")
+        c.execute("""INSERT INTO v11_adjustment(session_id,sha,lo,hi,delta,scope,request,created)
+            VALUES(?,?,?,?,?,?,?,?)""",(session_id,sha,lo,hi,float(delta),scope,request,time.time()))
+        c.execute("UPDATE v11_session SET updated=? WHERE id=?",(time.time(),session_id))
+    return dict(saved=True,lo=lo,hi=hi,delta=float(delta),scope=scope)
+
+def undo_adjustment(st,session_id,sha):
+    session=session_info(st,session_id)
+    with st.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        r=c.execute("""SELECT seq FROM v11_adjustment WHERE session_id=? AND sha=?
+            AND undone IS NULL ORDER BY seq DESC LIMIT 1""",(session_id,sha)).fetchone()
+        if not r:raise ValueError("No adjustment to undo")
+        c.execute("UPDATE v11_adjustment SET undone=? WHERE seq=?",(time.time(),r["seq"]))
+        c.execute("UPDATE v11_session SET updated=? WHERE id=?",(time.time(),session_id))
+    return dict(undone=True)
+
 def proposal(score,acc,lo,hi,point):
     if not lo<=point<=hi:raise ValueError("Select a point within the red region")
     # Choose the nearest actual local ACC peak inside the clicked red region.
@@ -509,11 +637,12 @@ def proposal(score,acc,lo,hi,point):
     # Sensor topology provides a bounded proposal even for flat zero scores.
     a,b=local_bounds(acc,k,lo,hi)
     return [a,b]
-def view(st,run,sha):
-    _,row,d,h,score,y,revision=locate(st,run,sha)
+def view(st,run,sha,session_id=None):
+    _,row,d,h,score,y,revision=locate(st,run,sha,session_id=session_id)
     return dict(record=row,revision=revision,t=d["t"].tolist(),tap_score=score.tolist(),
                 acc=d["acc"].tolist(),emg=d["emg"].tolist(),human=h.tolist(),
-                areas=regions(score,h,d["acc"]))
+                adjusted=d["adjusted"].tolist(),areas=regions(score,h,d["acc"],d["adjusted"]),
+                session=session_info(st,session_id) if session_id else None)
 def answer(st,run,sha,revision,lo,hi,correct,point,request):
     with st.connect() as c:
         if c.execute("SELECT 1 FROM v11_review WHERE request=?",(request,)).fetchone():
@@ -542,8 +671,9 @@ def undo(st,run,sha):
         # A separate tombstone row would confuse score overlays. Revision uses
         # max seq plus undone count so stale clients cannot submit on undo.
     return {"undone":True}
-def training_records(st):
-    info=latest(st);doc=read(root(st)/"dataset.json")
+def training_records(st,session_id):
+    session=session_info(st,session_id)
+    info=manifest_for_run(st,session["run"]);doc=read(root(st)/"dataset.json")
     if not info or not doc or info["policy"]!=POLICY:raise RuntimeError("Generate V11 scores first")
     client=E.load_roadmap(E.ROOT/"DATA"/"fold_roadmap_files.json",E.ROOT/"DATA")
     by={BF.B._rel(rec):rec for rec in client.get_records("DATA_TAP")}
@@ -558,15 +688,21 @@ def training_records(st):
             raise RuntimeError("WL-free duplicate changed")
         pairs.append((rec,r))
     return client,pairs,{}
-def copy_labels(st,records,label_dir):
-    info=latest(st);summaries=[]
+def copy_labels(st,records,label_dir,session_id):
+    session=session_info(st,session_id);info=manifest_for_run(st,session["run"]);summaries=[]
     for rec,row in records:
-        _,_,d,h,score,y,_=locate(st,info["run"],row["sha"],review=False)
-        if row["fold"]==E.VALID:y=d["v10"].copy();h=np.full(len(y),-2,np.int8)
-        if row["policy"]=="negative":y[:]=0;h[:]=-2
+        _,_,d,h,score,y,_=locate(st,info["run"],row["sha"],review=False,session_id=session_id)
+        if row["fold"]==E.VALID:
+            y=d["v10"].copy();h=np.full(len(y),-2,np.int8);d["adjusted"][:]=False
+        else:
+            y=(score>.5).astype(np.int8);y[(h==-1)&~d["adjusted"]]=-1
+        if row["policy"]=="negative":y[:]=0;h[:]=-2;d["adjusted"][:]=False
         path=label_dir/rec.category/(Path(BF.B._rel(rec)).name+".npy")
         path.parent.mkdir(parents=True,exist_ok=True);np.save(path,y,allow_pickle=False)
-        if (h>=0).any():np.save(path.with_suffix(".zone.npy"),h>=0,allow_pickle=False)
+        protected=(h>=0)|d["adjusted"]
+        if protected.any():np.save(path.with_suffix(".zone.npy"),protected,allow_pickle=False)
         summaries.append(dict(row,tap=int((y==1).sum()),not_tap=int((y==0).sum()),uncertain=int((y<0).sum()),
-                              human_resolved=int((h>=0).sum()),boundary_ignored=0,boundary_promoted=0))
-    return dict(info,label_revision=history(st)[-1]),summaries
+                              human_resolved=int((h>=0).sum()),score_adjusted=int(d["adjusted"].sum()),
+                              boundary_ignored=0,boundary_promoted=0))
+    return dict(info,label_revision=history(st)[-1],session_id=session_id,
+                session_name=session["name"],adjustments=session["adjustments"]),summaries
