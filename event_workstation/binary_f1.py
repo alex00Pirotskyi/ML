@@ -243,8 +243,12 @@ def configure_trainer():
     os.environ["TAP_F1_COMPUTE_FRAMES"]="1"
 
 def train(st,settings):
+    v11=bool(settings.get("v11"))
     allow_unresolved=bool(settings.get("selflearn") and settings.get("allow_unresolved"))
-    if settings.get("selflearn"):
+    if v11:
+        from . import v11 as V
+        if not V.latest(st):raise RuntimeError("Generate V11 scores first")
+    elif settings.get("selflearn"):
         from .selflearn import training_gate
         training_gate(st,allow_unresolved=allow_unresolved)
     elif not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Initialize first")
@@ -264,11 +268,17 @@ def train(st,settings):
     try:
         stage("snapshot")
         selflearn_run=None;label_snapshot=None
-        if settings.get("selflearn"):
-            from .selflearn import copy_labels,training_records
-            client,records,corrections=training_records(st,allow_unresolved=allow_unresolved)
-            stage("binary_labels")
-            selflearn_run,summaries=copy_labels(st,records,label_dir,allow_unresolved=allow_unresolved)
+        if v11 or settings.get("selflearn"):
+            if v11:
+                client,records,corrections=V.training_records(st)
+                os.environ["TAP_V11_SOURCE_MANIFEST"]=str(V.root(st)/"dataset.json")
+                stage("binary_labels")
+                selflearn_run,summaries=V.copy_labels(st,records,label_dir)
+            else:
+                from .selflearn import copy_labels,training_records
+                client,records,corrections=training_records(st,allow_unresolved=allow_unresolved)
+                stage("binary_labels")
+                selflearn_run,summaries=copy_labels(st,records,label_dir,allow_unresolved=allow_unresolved)
             by_fold={}
             for fold in (1,2,3,4):
                 group=[v for v in summaries if v["fold"]==fold]
@@ -311,11 +321,12 @@ def train(st,settings):
         # The original RFE sampler and CSV writer, exact defaults for
         # row share, weights, within-channel EMG, no absolute WL and aug.
         recs=[rec for rec,_ in records]
-        raw_cols=[c for c in pd.read_csv(B._source(B._rel(recs[0])),nrows=0).columns if c.startswith("p_core->")]
+        raw_cols=V.read(V.root(st)/"dataset.json")["raw_cols"] if v11 else [c for c in pd.read_csv(B._source(B._rel(recs[0])),nrows=0).columns if c.startswith("p_core->")]
         stage("features")
-        names=B.select_inputs(recs,label_dir,meta,B.DEFAULT_TAP_ROW_SHARE,False,True,
+        names=B.select_inputs(recs,label_dir,meta,B.DEFAULT_TAP_ROW_SHARE,False,not v11,
             B.DEFAULT_RFE_ROWS,workers,raw_cols,{"signature":signature},client.data_fingerprint,print,
             emg=B.F.DEFAULT_EMG,aug=True,threads=S.threads())
+        if v11:V.assert_names(names)
         shutil.copyfile(meta/"selected_features.json",out/"selected_features.json")
         schema=out/"feature_schema.json"
         atomic_json(schema,{"feature_names":names,"feature_count":len(names),
@@ -371,6 +382,7 @@ def train(st,settings):
         schema_doc=json.loads(Path(original_schema).read_text())
         atomic_json(schema,schema_doc)
         names=schema_doc["feature_names"]
+        if v11:V.assert_names(names)
         # Preserve the original F1 ordering. Event replay is a diagnostic,
         # not a caps-first objective that prefers a non-responsive model.
         candidates=sorted(zip(models,infos),key=lambda x:(-float(x[1]["cv_f1_score"]),int(x[1]["model_size_bytes"])))
@@ -428,24 +440,26 @@ def train(st,settings):
                 "requested_models":S.TOP_MODELS,"exported_models":len(selected),
                 "export_errors":errors,"threshold_optimized":False},
             "validation_fold":S.VALID,"final_fold":S.FINAL,
-            "reference":("V10 self-learning labels; original V10 fold 4 validation; physical truth not independently established" if selflearn_run else
+            "reference":("V11 WL-free score and explicit corrections; frozen V10 fold 4 silver reference" if v11 else "V10 self-learning labels; original V10 fold 4 validation; physical truth not independently established" if selflearn_run else
                          "Original pressed binary labels with human and independently gated teacher corrections; fold 4 development validation; physical truth not independently established"),
             "firmware":"Native binary TAP header and tap_* functions, not the experimental regression API"}
         atomic_json(out/"report.json",report)
         # Remove suggestions from the superseded regression student. Human
         # answers, current teacher and acceptance gates are not modified.
-        with st.connect() as c:
-            c.execute("DELETE FROM gold_mining")
-            c.execute("DELETE FROM gold_hard_negative")
+        if not v11:
+            with st.connect() as c:
+                c.execute("DELETE FROM gold_mining")
+                c.execute("DELETE FROM gold_hard_negative")
         stage("packaging",exported=len(selected),export_total=len(selected))
         S._bundle(out)
-        st.set("latest_student",stamp)
+        st.set("latest_v11_student" if v11 else "latest_student",stamp)
         stage("complete",exported=len(selected),export_total=len(selected))
         print("BINARY F1 COMPLETE",stamp,len(selected),"models",flush=True)
     except BaseException as exc:
         stage("failed",error=str(exc))
         raise
     finally:
+        if v11:os.environ.pop("TAP_V11_SOURCE_MANIFEST",None)
         # The original trainer may create large Parquet/memmap caches.
         # Keep its study DBs, split reports and selected features, not caches.
         shutil.rmtree(work,ignore_errors=True)

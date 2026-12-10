@@ -199,6 +199,8 @@ def create_app(st,token,*,no_auth=False):
     # Independent FIT CHECK page; no TAP state or review migrations.
     from .fit_web import register as register_fit_check
     register_fit_check(app, st, protected, no_auth)
+    from .v11_web import register as register_v11
+    register_v11(app,st,jobs,mutex,protected,no_auth)
 
     @app.middleware("http")
     async def headers(request,call_next):

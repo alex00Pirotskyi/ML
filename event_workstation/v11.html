@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TAP V11</title>
+<style>
+:root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--red:#f28d92}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,sans-serif}main{max-width:1450px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0}p{color:var(--muted);margin:7px 0}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1;min-width:0}nav{display:flex;gap:18px;margin-bottom:20px;border-bottom:1px solid var(--line)}nav a{padding:10px 0;color:var(--muted);text-decoration:none;font-weight:600}nav a[aria-current]{color:var(--green);border-bottom:2px solid var(--green)}button,select,input{background:#272d34;color:var(--text);border:1px solid #47515b;border-radius:7px;padding:10px 12px;font:inherit}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}.primary,#correct{background:#237c65;border-color:#459b81;font-weight:700}#wrong{background:#78383e;border-color:#a45a62;font-weight:700}#correct,#wrong{min-width:140px;min-height:52px;font-size:17px}#recording{width:100%;min-width:0}progress{width:100%;height:12px;accent-color:var(--green)}canvas{width:100%;display:block;cursor:crosshair;touch-action:none}#overview{height:75px}#detail{height:365px}.plot{background:#171b20;border:1px solid var(--line);border-radius:8px;overflow:hidden}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:220px;overflow:auto;font-size:12px}.small{color:var(--muted);font-size:12px}#decision{font-size:22px;font-weight:700}.green{color:var(--green)}.red{color:var(--red)}[hidden]{display:none!important}#review:fullscreen{margin:0;padding:12px;overflow:auto;display:flex;flex-direction:column}#review:fullscreen .plot{flex:1;min-height:270px;display:flex;flex-direction:column}#review:fullscreen #detail{flex:1;height:auto;min-height:180px}
+@media(max-width:650px){main{padding:10px}.card{padding:12px}#detail{height:320px}}
+</style></head><body><main>
+<nav><a href="/v11" aria-current="page">TAP V11</a><a href="/">TAP V10</a><a href="/fit-check">FIT CHECK</a></nav>
+<header><h1>TAP V11</h1><p>One TAP score · No WL features · Correct / Wrong</p></header>
+<section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button>Connect</button></form></section>
+<div id="error" role="alert"></div>
+<section class="card">
+ <div class="bar"><button id="generate" class="primary" disabled>Generate TAP scores</button><button id="train" disabled>Train final 100 KiB F1</button><span class="grow" id="job">Ready</span></div>
+ <progress id="progress" value="0" max="1"></progress>
+ <p id="summary">Creates a separate WL-free dataset; preserves original files and folds.</p><details><summary class="small">Server log</summary><pre id="log"></pre></details>
+</section>
+<section id="review" class="card" hidden>
+ <div class="bar"><h2 class="grow">Verify the areas</h2><span id="counts" class="small"></span><button id="fullscreen">Full screen</button></div>
+ <div class="bar" style="margin:10px 0"><input id="filter" class="grow" placeholder="Filter recordings / group" type="search"><button id="prevFile">Previous file</button><button id="nextFile">Next file</button></div>
+ <select id="recording" aria-label="Recording"></select>
+ <div class="bar" style="margin:10px 0"><span id="fileInfo" class="grow small"></span><label class="small">Visible samples <select id="zoom"><option>64</option><option>128</option><option selected>256</option><option>512</option><option>1024</option><option>2048</option><option value="0">Full file</option></select></label><label class="small"><input type="checkbox" id="channels"> EMG channels</label><button id="prevArea">← Area</button><button id="nextArea">Area →</button><button id="nextUnreviewed">Next unreviewed</button></div>
+ <div class="plot"><canvas id="overview" aria-label="Full recording overview"></canvas><canvas id="detail" aria-label="TAP score and sensor signals"></canvas></div>
+ <div class="bar" style="margin-top:12px"><div class="grow"><div id="decision">Select an area</div><p id="areaInfo"></p></div><button id="correct" disabled>1 · Correct</button><button id="wrong" disabled>2 · Wrong</button><button id="undo">Undo Z</button></div>
+ <p class="small">Click a red area at the suspected missed contact to preview its local TAP span. Wrong changes only that span; Correct confirms the selected area. Green is score &gt; 0.5. Red is score ≤ 0.5. Reviewed areas have a check mark. Use arrows to move, Enter for the next unreviewed area.</p>
+</section>
+<section id="final" class="card" hidden><h2>Final TAP model</h2><p id="modelInfo"></p><div class="bar"><button id="header">Download TAP_EVENT.h</button><button id="bundle">Download models.zip</button><button id="report">Report</button><button id="features">Selected features</button></div></section>
+<details id="benchmark" class="card" hidden><summary>V11 vs V10 · recording-level diagnostics</summary><p>Development results use prior human-reviewed rows, scored out of fold. Fold 4 uses V10 reference labels, not independent physical truth. Ungated negative activations are diagnostics; negative labels always stay zero.</p><pre id="metrics"></pre></details>
+</main><script>
+'use strict';
+const OPEN_ACCESS = false;
+const $=id=>document.getElementById(id);
+let token='',connected=OPEN_ACCESS,run=null,all=[],visible=[],wave=null,selected=-1,point=0,bounds=null,lo=0,hi=0,busy=false,saving=false,model=null,requestSeq=0,proposalSeq=0;
+try{token=sessionStorage.getItem('v10-token')||'';const zoom=localStorage.getItem('v11-zoom');if(zoom)$('zoom').value=zoom;$('channels').checked=localStorage.getItem('v11-channels')==='1'}catch(e){}
+connected=connected||!!token;$('auth').hidden=connected;
+function err(e){$('error').textContent=e?(e.message||String(e)):''}
+async function req(path,body,raw=false){
+ const r=await fetch('/api/v11/'+path,{cache:'no-store',headers:{Authorization:'Bearer '+token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)})});
+ if(r.status===401){connected=false;$('auth').hidden=false;throw Error('Enter server access token')}
+ if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.detail||r.statusText)}
+ return raw?r:r.json()
+}
+function storage(key,value){try{if(value===undefined)return localStorage.getItem('v11-'+key);localStorage.setItem('v11-'+key,value)}catch(e){}}
+function refreshList(prefer){
+ const keep=prefer||$('recording').value||storage('file');
+ const q=$('filter').value.toLowerCase();visible=all.filter(r=>(r.path+' '+r.group+' '+r.policy+' '+r.subtype).toLowerCase().includes(q));
+ $('recording').replaceChildren();
+ for(const r of visible){const o=document.createElement('option');o.value=r.sha;o.textContent=r.group+' · '+r.policy+' · '+r.path.split('/').pop();$('recording').append(o)}
+ if(visible.some(r=>r.sha===keep))$('recording').value=keep;
+ if(!visible.length){wave=null;selected=-1;draw();controls()}
+}
+async function poll(){
+ if(!connected)return;
+ try{
+  const d=await req('status'),j=d.job||{},p=d.training||d.progress||{};
+  busy=j.status==='running';$('generate').disabled=busy||saving;$('train').disabled=busy||saving||!d.run;
+  $('generate').textContent=d.run?'Next learning round':'Generate TAP scores';
+  $('job').textContent=[j.action,j.status,p.stage,j.error].filter(Boolean).join(' · ')||'Ready';
+  $('progress').max=p.total||p.total_trials||1;$('progress').value=j.status==='complete'?$('progress').max:(p.current||p.completed_trials||p.finished||0);
+  $('summary').textContent=d.run?d.total+' recordings · '+d.reviews+' new review decisions · '+(d.migrated_unmatched||0)+' unmatched legacy point answers · '+d.dataset:'Creates a separate WL-free dataset; preserves original files and folds.';
+  $('log').textContent=j.log||'';
+  $('benchmark').hidden=!d.benchmark;if(d.benchmark)$('metrics').textContent=JSON.stringify({benchmark:d.benchmark,negative:d.negative_diagnostics,calibration:d.calibration},null,2);
+  model=d.model;$('final').hidden=!model;
+  if(model)$('modelInfo').textContent='Model data: '+model.bytes+' bytes · CV F1: '+Number(model.winner?.cv_f1||0).toFixed(4)+' · score run '+model.score_run+(model.score_run!==d.run?' (older score revision)':'');
+  if(d.run!==run){run=d.run;wave=null;selected=-1;all=d.records||[];refreshList(storage('file'));$('review').hidden=!run;if(run&&visible.length)await load($('recording').value)}
+  else if(d.run){all=d.records||[];$('review').hidden=false}
+  controls()
+ }catch(e){err(e)}
+}
+async function start(action){
+ if(busy||saving)return;
+ try{saving=true;controls();await req(action,{});err(null)}catch(e){err(e)}finally{saving=false;await poll()}
+}
+function controls(){
+ const a=wave?.areas[selected];
+ $('correct').disabled=!a||busy||saving;$('wrong').disabled=!a||busy||saving||(a.label===0&&!bounds);
+ $('undo').disabled=!wave||busy||saving;
+ $('nextArea').disabled=!wave;$('prevArea').disabled=!wave;$('nextUnreviewed').disabled=!wave;
+ $('generate').disabled=busy||saving||!connected;$('train').disabled=busy||saving||!run||!connected
+}
+async function load(sha,after=null){
+ if(!sha||!run)return;
+ const seq=++requestSeq;const v=await req('plot/'+sha+'?run='+encodeURIComponent(run));if(seq!==requestSeq)return;
+ wave=v;storage('file',sha);$('recording').value=sha;
+ const pending=v.areas.filter(a=>!a.reviewed).length;
+ $('counts').textContent=pending+' unreviewed / '+v.areas.length+' areas';
+ $('fileInfo').textContent=v.record.group+' · '+v.record.policy+' · '+v.record.rows+' samples';
+ let ix=after===null?v.areas.findIndex(a=>!a.reviewed):v.areas.findIndex(a=>!a.reviewed&&a.hi>=after);
+ if(ix<0)ix=v.areas.findIndex(a=>!a.reviewed);
+ if(ix<0)ix=0;
+ await choose(ix,null,true)
+}
+function windowAt(k){
+ const n=wave.t.length,count=Number($('zoom').value)||n;
+ lo=Math.max(0,Math.min(n-count,k-Math.floor(count/2)));hi=Math.min(n-1,lo+count-1)
+}
+async function choose(i,p=null,center=true){
+ if(!wave||!wave.areas.length)return;
+ selected=Math.max(0,Math.min(wave.areas.length-1,i));const a=wave.areas[selected];
+ point=p==null?a.peak:Math.max(a.lo,Math.min(a.hi,p));bounds=null;
+ if(center)windowAt(point);
+ $('decision').textContent=a.label?'TAP':'NOT TAP';$('decision').className=a.label?'green':'red';
+ $('areaInfo').textContent=(a.reviewed?'Reviewed · ':'')+'Area '+(selected+1)+' / '+wave.areas.length+' · '+a.lo+'–'+a.hi+' · score '+wave.tap_score[point].toFixed(3);
+ draw();controls();
+ const seq=++proposalSeq;
+ if(!a.label){
+  try{
+   const b=await req('proposal',{run,sha:wave.record.sha,revision:wave.revision,lo:a.lo,hi:a.hi,point});
+   if(seq!==proposalSeq)return;bounds=b.bounds;
+   $('areaInfo').textContent+=' · proposed missed TAP '+bounds.join('–');draw();controls()
+  }catch(e){if(seq===proposalSeq)err(e)}
+ }
+}
+function canvas(id){
+ const c=$(id),r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+ c.width=Math.max(1,Math.round(r.width*dpr));c.height=Math.max(1,Math.round(r.height*dpr));
+ const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);return [x,r.width,r.height]
+}
+function draw(){
+ const [o,ow,oh]=canvas('overview'),[c,w,h]=canvas('detail');
+ if(!wave)return;
+ const n=wave.t.length;const color=v=>v>.5?'#78d5ad':'#f28d92';
+ const rowx=(k,a,b,W)=>30+(k-a)*Math.max(1,W-42)/Math.max(1,b-a);
+ function path(ctx,values,a,b,W,y,stroke,step=1){
+  ctx.beginPath();ctx.strokeStyle=stroke;ctx.lineWidth=1.25;
+  for(let k=a;k<=b;k+=step){const X=rowx(k,a,b,W),Y=y(values[k]);if(k===a)ctx.moveTo(X,Y);else ctx.lineTo(X,Y)}ctx.stroke()
+ }
+ const overviewY=v=>oh-8-v*(oh-16);
+ for(const a of wave.areas){const x=rowx(a.lo,0,n-1,ow),z=rowx(a.hi+1,0,n-1,ow);o.fillStyle=a.label?'#78d5ad26':'#f28d9218';o.fillRect(x,2,Math.max(1,z-x),oh-4)}
+ path(o,wave.tap_score,0,n-1,ow,overviewY,'#d3dbe4',Math.max(1,Math.floor(n/ow)));
+ o.strokeStyle='#dce4ef';o.strokeRect(rowx(lo,0,n-1,ow),2,Math.max(1,rowx(hi,0,n-1,ow)-rowx(lo,0,n-1,ow)),oh-4);
+ const top=15,split=h*.49,scoreY=v=>split-12-v*(split-top-12);
+ for(const a of wave.areas){
+  if(a.hi<lo||a.lo>hi)continue;
+  const x=rowx(Math.max(a.lo,lo),lo,hi,w),z=rowx(Math.min(a.hi+1,hi),lo,hi,w);
+  c.fillStyle=a.label?'#78d5ad18':'#f28d9213';c.fillRect(x,top,Math.max(1,z-x),h-top-22);
+  if(a===wave.areas[selected]){c.strokeStyle='#dce4ef';c.setLineDash([4,3]);c.strokeRect(x,top,Math.max(1,z-x),h-top-22);c.setLineDash([])}
+  if(a.reviewed&&z-x>10){c.fillStyle='#dce4ef';c.font='11px system-ui';c.fillText('✓',x+2,top+11)}
+ }
+ c.font='11px system-ui';c.fillStyle='#a6afb9';
+ for(const v of [0,.5,1]){let y=scoreY(v);c.fillText(v.toFixed(1),4,y+3);c.strokeStyle='#47515b';c.setLineDash(v===.5?[5,4]:[]);c.beginPath();c.moveTo(30,y);c.lineTo(w-12,y);c.stroke()}c.setLineDash([]);
+ c.lineWidth=2.2;
+ for(let k=lo;k<hi;k++){
+  let a=wave.tap_score[k],b=wave.tap_score[k+1],x1=rowx(k,lo,hi,w),x2=rowx(k+1,lo,hi,w);
+  const segment=(x,y,X,Y,col)=>{c.strokeStyle=col;c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()};
+  if((a>.5)===(b>.5))segment(x1,scoreY(a),x2,scoreY(b),color(a));
+  else{const cross=x1+(x2-x1)*(.5-a)/(b-a);segment(x1,scoreY(a),cross,scoreY(.5),color(a));segment(cross,scoreY(.5),x2,scoreY(b),color(b))}
+ }
+ if(bounds&&wave.areas[selected]?.label===0){c.strokeStyle='#78d5ad';c.setLineDash([2,2]);c.strokeRect(rowx(bounds[0],lo,hi,w),top,Math.max(2,rowx(bounds[1]+1,lo,hi,w)-rowx(bounds[0],lo,hi,w)),h-top-22);c.setLineDash([])}
+ c.fillStyle='#a6afb9';c.fillText('ACC / EMG evidence',32,split+10);
+ const sig=wave.acc;let mn=Infinity,mx=-Infinity;
+ for(let k=lo;k<=hi;k++){mn=Math.min(mn,sig[k]);mx=Math.max(mx,sig[k])}
+ const sigY=v=>h-24-(v-mn)/Math.max(1e-6,mx-mn)*(h-split-45);
+ path(c,sig,lo,hi,w,sigY,'#82b8f9');
+ if($('channels').checked){for(let j=0;j<3;j++){const s=wave.emg.map(v=>v[j]);let a=Infinity,b=-Infinity;for(let k=lo;k<=hi;k++){a=Math.min(a,s[k]);b=Math.max(b,s[k])}path(c,s,lo,hi,w,v=>h-24-(v-a)/Math.max(1e-6,b-a)*(h-split-45),['#c9a6f8','#e3c076','#79d0ce'][j])}}
+ c.fillStyle='#a6afb9';c.fillText(Math.round(wave.t[lo])+' ms',32,h-5);c.textAlign='right';c.fillText(Math.round(wave.t[hi])+' ms',w-12,h-5);c.textAlign='left'
+}
+function clicked(e,id,full){
+ if(!wave)return;const r=$(id).getBoundingClientRect(),frac=Math.max(0,Math.min(1,(e.clientX-r.left-30)/Math.max(1,r.width-42)));
+ const k=Math.round(full?frac*(wave.t.length-1):lo+frac*(hi-lo));
+ const i=wave.areas.findIndex(a=>a.lo<=k&&a.hi>=k);if(i>=0)choose(i,k,full)
+}
+function stepFile(n){const i=visible.findIndex(r=>r.sha===$('recording').value),r=visible[i+n];if(r)load(r.sha).catch(err)}
+function next(){if(!wave)return;const i=wave.areas.findIndex((a,j)=>j>selected&&!a.reviewed);if(i>=0)choose(i);else{const first=wave.areas.findIndex(a=>!a.reviewed);if(first>=0)choose(first);else stepFile(1)}}
+async function answer(correct){
+ if(!wave||saving||busy||selected<0)return;
+ const a=wave.areas[selected];if(!correct&&!a.label&&!bounds)return;
+ // A correct confirmation of a very long area should show its full span
+ // before recording a decision rather than silently confirm unseen rows.
+ if(correct&&(a.lo<lo||a.hi>hi)){lo=a.lo;hi=a.hi;draw();$('areaInfo').textContent+=' · full area shown; press Correct again to confirm';return}
+ const sha=wave.record.sha;
+ try{saving=true;controls();const request=Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join('');
+  await req('review',{run,sha,revision:wave.revision,lo:a.lo,hi:a.hi,correct,point,request});
+  err(null);await load(sha,correct||a.label?a.hi+1:point+1)
+ }catch(e){err(e);await load(sha).catch(()=>{})}finally{saving=false;controls()}
+}
+async function undo(){if(!wave||saving||busy)return;try{saving=true;controls();await req('undo',{run,sha:wave.record.sha});await load(wave.record.sha);err(null)}catch(e){err(e)}finally{saving=false;controls()}}
+async function download(name){if(!model)return;try{const r=await req('models/'+model.run+'/'+name,undefined,true);const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){err(e)}}
+$('login').onsubmit=e=>{e.preventDefault();token=$('token').value;connected=true;try{sessionStorage.setItem('v10-token',token)}catch(e){}$('auth').hidden=true;poll()};
+$('generate').onclick=()=>start('score');$('train').onclick=()=>start('train');
+$('recording').onchange=()=>load($('recording').value).catch(err);$('filter').oninput=()=>{refreshList();if(visible.length)load($('recording').value).catch(err)};
+$('nextFile').onclick=()=>stepFile(1);$('prevFile').onclick=()=>stepFile(-1);
+$('nextArea').onclick=()=>choose(selected+1);$('prevArea').onclick=()=>choose(selected-1);$('nextUnreviewed').onclick=next;
+$('correct').onclick=()=>answer(true);$('wrong').onclick=()=>answer(false);$('undo').onclick=undo;
+$('zoom').onchange=()=>{storage('zoom',$('zoom').value);if(wave){windowAt(point);draw()}};$('channels').onchange=()=>{storage('channels',$('channels').checked?'1':'0');draw()};
+$('overview').onclick=e=>clicked(e,'overview',true);$('detail').onclick=e=>clicked(e,'detail',false);
+$('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('review').requestFullscreen().catch(err);
+document.addEventListener('fullscreenchange',()=>requestAnimationFrame(draw));window.addEventListener('resize',draw);
+document.addEventListener('keydown',e=>{if(['INPUT','SELECT','TEXTAREA','BUTTON'].includes(e.target.tagName)||!wave)return;if(['1','2','z','Z','ArrowLeft','ArrowRight','Enter'].includes(e.key))e.preventDefault();if(e.key==='1')answer(true);else if(e.key==='2')answer(false);else if(e.key.toLowerCase()==='z')undo();else if(e.key==='ArrowLeft')choose(selected-1);else if(e.key==='ArrowRight')choose(selected+1);else if(e.key==='Enter')next()});
+$('header').onclick=()=>download('TAP_EVENT.h');$('bundle').onclick=()=>download('models.zip');$('report').onclick=()=>download('report.json');$('features').onclick=()=>download('selected_features.json');
+poll();setInterval(poll,2500);
+</script></body></html>

@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 import gzip
 import hashlib
 import json
@@ -94,7 +95,28 @@ def _ctx():
     return mp.get_context("forkserver") if "forkserver" in mp.get_all_start_methods() else None
 
 
+@lru_cache(maxsize=4)
+def _v11_raw_columns(manifest):
+    return json.loads(Path(manifest).read_text())["raw_cols"]
+
+
+@lru_cache(maxsize=4)
+def _v11_source_map(manifest):
+    doc=json.loads(Path(manifest).read_text())
+    root=Path(doc["dataset"]).resolve()
+    return {r["path"].removesuffix(".gz"):root/r["copy"] for r in doc["records"]}
+
+
 def _source(rel):
+    # Only the isolated V11 final-training worker sets this environment
+    # variable. Canonical paths/fold IDs stay unchanged for the standard
+    # trainer, while every feature build reads the physical WL-free copy.
+    manifest=os.environ.get("TAP_V11_SOURCE_MANIFEST")
+    if manifest and str(rel).startswith("DATA_TAP/"):
+        path=_v11_source_map(manifest).get(str(rel).removesuffix(".gz"))
+        if path is None or not path.is_file():
+            raise FileNotFoundError("Missing V11 duplicate for "+str(rel))
+        return path
     p = DATA / rel
     return p if p.exists() else p.with_name(p.name + ".gz")
 
@@ -203,6 +225,11 @@ def base_fields(df, rel, lite, aug=False, placement=None):
     aug: the recording's training augmentation (tap_f1_augment.draw, seeded by its file name) is applied to the EMG
     PSD codes and WL first, so Lean-lite is computed from the changed WL, as the firmware would."""
     raw_cols = [c for c in df.columns if c.startswith("p_core->")]
+    manifest=os.environ.get("TAP_V11_SOURCE_MANIFEST")
+    if manifest:
+        # Stable common schema/order even if one recording logs extra fields.
+        raw_cols=_v11_raw_columns(manifest)
+        if lite:raise ValueError("Lean-lite forbidden in V11")
     B = df[raw_cols].to_numpy(np.float32)
     if placement is not None:
         B = AUG.apply(B, raw_cols, placement)

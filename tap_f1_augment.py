@@ -76,7 +76,11 @@ def indices(cols):
     ci = {c: i for i, c in enumerate(cols)}
     try:
         emg = np.array([[[ci[f"{SLOTS[s]}[CH{c}][{k}]"] for k in range(5)] for c in (1, 2, 3)] for s in range(3)])
-        wl = np.array([[ci[f"p_core->{w}[CH{c}]"] for w in WL_KINDS] for c in (1, 2, 3)])
+        wl_names = [[f"p_core->{w}[CH{c}]" for w in WL_KINDS] for c in (1, 2, 3)]
+        have = [name in ci for group in wl_names for name in group]
+        if any(have) and not all(have):
+            raise KeyError("Partial WL schema; expected all nine fields or none")
+        wl = np.array([[ci[name] for name in group] for group in wl_names]) if all(have) else None
     except KeyError as e:
         raise KeyError(f"augmentation needs every EMG PSD code and WL field, missing {e}") from None
     return emg, wl
@@ -88,21 +92,25 @@ def apply(B, cols, d, idx=None):
     n = len(B)
     Y = np.array(B, np.float32, copy=True)
     P = np.power(10.0, np.asarray(B[:, emg.reshape(-1)], np.float64) / 1e4).reshape(n, 3, 3, 5) - 1.0
-    W = np.asarray(B[:, wl.reshape(-1)], np.float64).reshape(n, 3, 3)
+    W = np.asarray(B[:, wl.reshape(-1)], np.float64).reshape(n, 3, 3) if wl is not None else None
     a = float(d.get("mix", 0.0))
     if a:
         P = (1 - a) * P + a * np.roll(P, -1, axis=2)
-        W = np.sqrt((1 - a) * W ** 2 + a * np.roll(W, -1, axis=1) ** 2)
+        if W is not None:
+            W = np.sqrt((1 - a) * W ** 2 + a * np.roll(W, -1, axis=1) ** 2)
     G2 = (np.asarray(d["gain"], np.float64)[:, None] * np.asarray(d["tilt"], np.float64)) ** 2      # (3, 5)
     p0 = P[:, 0].sum(-1)
     P = P * G2[None, None]
     p1 = P[:, 0].sum(-1)
     tau = np.sqrt(np.where(p0 > 1e-9, p1 / np.maximum(p0, 1e-9), G2.mean(-1)[None, :]))
-    W = W * tau[:, :, None]
+    if W is not None:
+        W = W * tau[:, :, None]
     A = np.asarray(d["add"], np.float64)
     if A.any():
         P = P + A[None, None]
-        W = np.sqrt(W ** 2 + WL_PER_SQRT_POWER ** 2 * A.sum(-1)[None, :, None])
+        if W is not None:
+            W = np.sqrt(W ** 2 + WL_PER_SQRT_POWER ** 2 * A.sum(-1)[None, :, None])
     Y[:, emg.reshape(-1)] = np.clip(np.round(1e4 * np.log10(1.0 + np.maximum(P, 0.0))), 0, 65535).reshape(n, -1)
-    Y[:, wl.reshape(-1)] = np.round(W).reshape(n, -1)
+    if W is not None:
+        Y[:, wl.reshape(-1)] = np.round(W).reshape(n, -1)
     return Y
