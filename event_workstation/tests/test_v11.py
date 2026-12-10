@@ -140,7 +140,7 @@ def test_session_score_adjustments_region_window_resume_and_undo(tmp_path):
     np.testing.assert_allclose(view["tap_score"][:4],.50)
     np.testing.assert_allclose(view["tap_score"][4:8],.75)
     np.testing.assert_allclose(view["tap_score"][8:],base[8:])
-    assert view["adjusted"][:8].all() and not view["adjusted"][8:].any()
+    assert np.asarray(view["adjusted"][:8]).all() and not np.asarray(view["adjusted"][8:]).any()
     # A new session starts from the frozen automatic scores, not another
     # session's adjustments. Resuming the first restores every operation.
     second=V.create_session(st,"Experiment window")

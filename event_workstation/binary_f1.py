@@ -284,7 +284,7 @@ def train(st,settings):
             by_fold={}
             for fold in (1,2,3,4):
                 group=[v for v in summaries if v["fold"]==fold]
-                by_fold[str(fold)]={key:sum(int(v[key]) for v in group) for key in ("rows","tap","not_tap","uncertain","human_resolved","score_adjusted","boundary_ignored","boundary_promoted")}
+                by_fold[str(fold)]={key:sum(int(v.get(key,0)) for v in group) for key in ("rows","tap","not_tap","uncertain","human_resolved","score_adjusted","boundary_ignored","boundary_promoted")}
             dev=[v for v in summaries if v["fold"] in (1,2,3)]
             label_snapshot=dict(revision=selflearn_run["label_revision"],allow_unresolved=allow_unresolved,
                 development_rows=sum(int(v["rows"]) for v in dev),

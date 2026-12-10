@@ -108,7 +108,7 @@ async function selectSession(id){
 }
 async function createSession(){
  if(busy||saving)return;
- try{saving=true;controls();const r=await req('sessions',{name:$('sessionName').value.trim()||null});$('sessionName').value='';sessionId=r.id;remember();run=null;err(null);await poll()}
+ try{saving=true;controls();const r=await req('sessions',{name:$('sessionName').value.trim()||null});$('sessionName').value='';sessionId=r.id;remember();$('sessions').value='';run=null;err(null);await poll()}
  catch(e){err(e)}finally{saving=false;controls()}
 }
 async function resumeSession(){const id=$('sessions').value;if(id)await selectSession(id)}
