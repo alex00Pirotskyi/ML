@@ -200,3 +200,84 @@ def test_final_f1_configuration_preserves_legacy_trial_semantics(monkeypatch):
     row=dict(bytes=100000,passes_caps=True,nominal=dict(by_kind={}),placement=dict(by_kind={}))
     assert S.readiness(row,model_budget=BF.MAX_MODEL_SIZE_BYTES)["checks"]["model_budget"]["passed"]
     assert not S.readiness(row)["checks"]["model_budget"]["passed"]
+
+
+def test_v10_relative_lean_lite_restored_before_rfe(tmp_path,monkeypatch):
+    from event_workstation.binary_f1 import B
+    import tap_f1_features as F
+    import generate_lean8_features as G
+    n=120
+    cols=S.RAW
+    raw=pd.DataFrame(np.full((n,len(cols)),100.,np.float32),columns=cols)
+    raw["Timestamp"]=np.arange(n)*4
+    raw["class_id"]=1
+    raw["PointerState"]=0
+    for j,c in enumerate(G.PSD_NOW):
+        raw[c]=np.repeat(np.arange(n//4),4)*(j+1)+100
+    for j,c in enumerate(G.WL):
+        raw[c]=np.repeat(np.arange(n//4),4)*(j+3)*500+10000
+    rel="DATA_TAP/TAP/sample.csv"
+    src=tmp_path/rel
+    src.parent.mkdir(parents=True)
+    raw.to_csv(src,index=False)
+    before=src.read_bytes()
+    monkeypatch.setattr(B,"DATA",tmp_path)
+    monkeypatch.setenv("TAP_F1_COMPUTE_FRAMES","1")
+    copy,clean=B.no_wl_copy(raw,rel,"c"*64,tmp_path/"DATA_TAP_NO_WL")
+    assert all(not F.is_wl_derived(c) for c in clean.columns)
+    assert not any(c in clean.columns for c in G.WL)
+    assert src.read_bytes()==before
+    # The nominal, training augmentation and placement-stress paths must
+    # all match the original helper on the exact same recording.
+    for opts in ({},{"aug":True},{"placement":B.AUG.stress("sample.csv","placement")}):
+        original,names=B.base_fields(raw,rel,True,**opts)
+        actual,selected=B.base_fields(clean,rel,True,**opts)
+        assert selected==[c for c in names if not F.is_wl_derived(c)]
+        F.assert_no_wl(selected)
+        np.testing.assert_array_equal(actual,original[:,[names.index(c) for c in selected]])
+        assert np.any(actual[:,-len(F.LITE_COLUMNS):]!=0)
+    # Serving the final exported model in the comparison API must also
+    # work outside the worker's frame-computation environment.
+    monkeypatch.delenv("TAP_F1_COMPUTE_FRAMES")
+    actual,selected=B.base_fields(clean,rel,True)
+    pool=F.candidates([c for c in clean.columns if c.startswith("p_core->")],
+                      wl=False,lite=True)
+    assert all(c in pool for c in F.LITE_COLUMNS)
+    assert any(c.startswith("p_core->diff(") for c in pool)
+    assert any(c.startswith("p_core->ratio(") for c in pool)
+    F.assert_no_wl(pool)
+    matrix=F.FeatureMaker(selected,pool)(actual)
+    assert matrix.shape==(n,len(pool))
+    with pytest.raises(ValueError):F.assert_no_wl(["p_core->wl[CH1]"])
+    with pytest.raises(ValueError):F.assert_no_wl(["p_core->ratio(p_core->wl[CH1], p_core->wl[CH2])"])
+    shifted=clean.copy();shifted["Timestamp"]+=1
+    with pytest.raises(RuntimeError,match="does not match"):B.base_fields(shifted,rel,True)
+    # Test the standard RFE sample worker on a physically WL-free copy.
+    manifest=tmp_path/"sources.json"
+    manifest.write_text(json.dumps({rel:str(copy)}))
+    monkeypatch.setenv("TAP_V10_NO_WL_MANIFEST",str(manifest))
+    y=np.zeros(n,np.int8);y[12:16]=1
+    path=tmp_path/"labels.npy";np.save(path,y)
+    values,targets,folds,fields=B.sample_one((rel,str(path),1,1,.5,True,0,True))
+    F.assert_no_wl(fields)
+    assert all(c in fields for c in F.LITE_COLUMNS)
+    assert values.shape==(n//2,len(fields))
+    assert targets.sum()==2 and np.all(folds==1)
+    assert src.read_bytes()==before
+
+
+def test_configurable_trial_count_preserves_default_and_applies_both_families(monkeypatch):
+    for key in ("EXCLUDED_ROADMAP_FOLDS","TEST_FOLD_ID","CV_FOLDS","MAX_MODEL_SIZE_BYTES",
+                "MIN_REALISTIC_SIZE","N_TRIALS","LIGHTGBM_TRIALS","XGBOOST_TRIALS",
+                "OBJECTIVE","OBJECTIVE_LABEL","DEFAULT_THRESHOLD","TRAINING_CPU_BUDGET",
+                "XGBOOST_OPTUNA_JOBS","LIGHTGBM_OPTUNA_JOBS","XGBOOST_MODEL_THREADS","LIGHTGBM_MODEL_THREADS"):
+        monkeypatch.setattr(BF.T,key,getattr(BF.T,key))
+    monkeypatch.setattr(BF.B,"TEST_FOLD",BF.B.TEST_FOLD)
+    monkeypatch.setenv("TAP_F1_RFE_WORKERS","1")
+    monkeypatch.setenv("TAP_F1_COMPUTE_FRAMES","1")
+    assert BF.trial_count()==BF.TRIALS_PER_FAMILY
+    BF.configure_trainer(123)
+    assert BF.T.N_TRIALS==BF.T.LIGHTGBM_TRIALS==BF.T.XGBOOST_TRIALS==123
+    assert BF.TOTAL_TRIALS==len(BF.T.MODEL_FAMILY_ORDER)*BF.TRIALS_PER_FAMILY
+    for v in (0,-1,True,1.5,"500",BF.MAX_TRIALS_PER_FAMILY+1):
+        with pytest.raises(ValueError):BF.trial_count(v)

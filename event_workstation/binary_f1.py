@@ -32,6 +32,7 @@ MAX_MODEL_SIZE_BYTES=G.MAX_MODEL_SIZE_BYTES
 MIN_REALISTIC_SIZE=G.MIN_REALISTIC_SIZE
 TRIALS_PER_FAMILY=G.N_TRIALS
 TOTAL_TRIALS=TRIALS_PER_FAMILY*len(T.MODEL_FAMILY_ORDER)
+MAX_TRIALS_PER_FAMILY=100000
 BINARY_POLICY="legacy-f1-human-zone-corrections-max9-v6"
 MAX_TAP_ROWS=9
 LABEL_OPTIONS=dict(TS.PRESETS["pressed"],top=(TS.TOP_DROP,TS.TOP_AFTER_MS),top_max_rows=MAX_TAP_ROWS)
@@ -228,14 +229,22 @@ def validation_records(st,names,fold=S.VALID,final=False,rows=None,*,wl_free=Fal
     if not records:raise RuntimeError("No checked evaluation recordings")
     return records
 
-def configure_trainer():
+def trial_count(value=None):
+    if value is None:return TRIALS_PER_FAMILY
+    if isinstance(value,bool) or not isinstance(value,int) or not 1<=value<=MAX_TRIALS_PER_FAMILY:
+        raise ValueError(f"Trials per model family must be an integer from 1 to {MAX_TRIALS_PER_FAMILY}")
+    return value
+
+
+def configure_trainer(trials_per_family=None):
+    trials_per_family=trial_count(trials_per_family)
     # Isolate configuration in the existing dedicated worker subprocess.
     T.EXCLUDED_ROADMAP_FOLDS=(S.FINAL,)
     T.TEST_FOLD_ID=S.VALID;T.CV_FOLDS=3
     T.MAX_MODEL_SIZE_BYTES=MAX_MODEL_SIZE_BYTES
     T.MIN_REALISTIC_SIZE=MIN_REALISTIC_SIZE
-    T.N_TRIALS=TRIALS_PER_FAMILY
-    T.LIGHTGBM_TRIALS=T.XGBOOST_TRIALS=TRIALS_PER_FAMILY
+    T.N_TRIALS=trials_per_family
+    T.LIGHTGBM_TRIALS=T.XGBOOST_TRIALS=trials_per_family
     T.OBJECTIVE="f1";T.OBJECTIVE_LABEL="F1";T.DEFAULT_THRESHOLD=S.FIRE
     T.TRAINING_CPU_BUDGET=S.threads()
     T.XGBOOST_OPTUNA_JOBS=min(4,T.TRAINING_CPU_BUDGET)
@@ -252,7 +261,9 @@ def train(st,settings):
         training_gate(st,allow_unresolved=allow_unresolved)
     elif not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Initialize first")
     if st.get("final_used"):raise RuntimeError("Final fold already opened")
-    configure_trainer()
+    trials_per_family=trial_count(settings.get("trials_per_family"))
+    total_trials=trials_per_family*len(T.MODEL_FAMILY_ORDER)
+    configure_trainer(trials_per_family)
     stamp=time.strftime("%Y%m%d-%H%M%S")+"-"+str(time.time_ns()%1000000)
     out=st.path/"students"/stamp;out.mkdir(parents=True)
     work=out/"_work";work.mkdir();data=work/"csv";data.mkdir()
@@ -262,7 +273,7 @@ def train(st,settings):
     st.set("active_student",stamp)
     review_revision=st.get("review_revision",0);fit_revision=st.get("fit_revision",0)
     reports=[];finished=0
-    def stage(name,**extra):S.train_progress(out,name,finished,total=TOTAL_TRIALS,
+    def stage(name,**extra):S.train_progress(out,name,finished,total=total_trials,
         budget_bytes=MAX_MODEL_SIZE_BYTES,min_realistic_size=MIN_REALISTIC_SIZE,**extra)
     previous_source_manifest=os.environ.get("TAP_V10_NO_WL_MANIFEST")
     try:
@@ -328,7 +339,7 @@ def train(st,settings):
         recs=[rec for rec,_ in records]
         raw_cols=[c for c in pd.read_csv(B._source(B._rel(recs[0])),nrows=0).columns if c.startswith("p_core->")]
         stage("features")
-        names=B.select_inputs(recs,label_dir,meta,B.DEFAULT_TAP_ROW_SHARE,False,not bool(selflearn_run),
+        names=B.select_inputs(recs,label_dir,meta,B.DEFAULT_TAP_ROW_SHARE,False,True,
             B.DEFAULT_RFE_ROWS,workers,raw_cols,{"signature":signature},client.data_fingerprint,print,
             emg=B.F.DEFAULT_EMG,aug=True,threads=S.threads())
         if selflearn_run:B.F.assert_no_wl(names)
@@ -371,9 +382,9 @@ def train(st,settings):
                 stage("optuna",family=family,best_cv=max(good) if good else None)
         # This is the original trainer, not a rewritten objective, search,
         # data loader, feature ranking, preprocessing or final model fit.
-        models,infos,original_schema=T.optimize_tree_simple("TAP",n_trials=TRIALS_PER_FAMILY,
+        models,infos,original_schema=T.optimize_tree_simple("TAP",n_trials=trials_per_family,
             output_dir=legacy,data_folder=data,model_types=T.MODEL_FAMILY_ORDER,
-            trials_by_model={name:TRIALS_PER_FAMILY for name in T.MODEL_FAMILY_ORDER},
+            trials_by_model={name:trials_per_family for name in T.MODEL_FAMILY_ORDER},
             resume=False,csv_workers=workers,trial_callback=callback)
         # Make the original study databases available in the run browser.
         # SQLite backup includes committed WAL pages and does not copy live
@@ -437,10 +448,11 @@ def train(st,settings):
             "selflearn_run":selflearn_run["run"] if selflearn_run else None,"wl_free":bool(selflearn_run),"winner":winner,"selected_models":selected,
             "trials":reports,"size_bytes":winner["size_bytes"],"export":winner["export"],"status":winner["status"],
             "label_snapshot":label_snapshot,
+            "feature_pool":{"absolute_wl":False,"relative_cload_lite":True,"emg_mode":B.F.DEFAULT_EMG,"selection":"RFE"},
             "caps":caps,"round":st.get("round"),"review_revision":review_revision,"fit_revision":fit_revision,
             "readiness":winner["readiness"],"snapshot_sha256":signature,
-            "search":{"method":"train_tap_f1.py: binary F1 + size, original Pareto search","requested_trials":TOTAL_TRIALS,
-                "completed_trials":finished,"trials_per_family":TRIALS_PER_FAMILY,
+            "search":{"method":"train_tap_f1.py: binary F1 + size, original Pareto search","requested_trials":total_trials,
+                "completed_trials":finished,"trials_per_family":trials_per_family,
                 "max_model_size_bytes":MAX_MODEL_SIZE_BYTES,"min_realistic_size":MIN_REALISTIC_SIZE,
                 "requested_models":S.TOP_MODELS,"exported_models":len(selected),
                 "export_errors":errors,"threshold_optimized":False},

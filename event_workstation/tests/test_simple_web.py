@@ -120,6 +120,10 @@ def test_entire_database_gate_defer_and_retrain(tmp_path,monkeypatch):
         assert c.post("/api/train",json=train).status_code==200
         assert calls==[("selflearn",{"rounds":3}),("train",{"selflearn":True,"confirm":True,"allow_unresolved":True}),
                        ("selflearn",{"rounds":3}),("train",{"selflearn":True,"confirm":True})]
+        assert c.post("/api/train",json=dict(train,trials_per_family=250)).status_code==200
+        assert calls[-1]==("train",{"selflearn":True,"confirm":True,"trials_per_family":250})
+        for invalid in (0,-1,True,2.5,"250",100001):
+            assert c.post("/api/train",json=dict(train,trials_per_family=invalid)).status_code==422
         assert c.post("/api/undo",json={"session_id":sid}).json()["gate"]["uncertain_rows"]==3
         assert c.post("/api/train",json=train).status_code==409
 

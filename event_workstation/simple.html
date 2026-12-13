@@ -8,7 +8,7 @@
 </style></head><body><main>
 <nav aria-label="Workstation" style="display:flex;gap:16px;border-bottom:1px solid var(--line);margin-bottom:20px"><a href="/" aria-current="page" style="padding:10px 0;color:var(--green);border-bottom:2px solid var(--green);font-weight:600;text-decoration:none">TAP</a><a href="/fit-check" style="padding:10px 0;color:var(--muted);font-weight:600;text-decoration:none">FIT CHECK</a></nav>
 <header><h1>V10 self-learning</h1><p>Automatic label cleaning · human corrections · WL-free · strict SWIPE · 64 KiB</p></header>
-<section class="card"><div class="bar"><select id="session" aria-label="Saved session"><option value="">New session</option></select><input id="sessionName" class="grow" placeholder="Session name" maxlength="80"><button id="start" disabled>Start / Resume</button><button id="update" disabled>Next learning round</button><button id="train" disabled>Train final 100 KiB F1</button></div><p id="sessionStatus">Choose a saved session or enter a new name.</p><p id="gateStatus">Complete the first learning round.</p></section>
+<section class="card"><div class="bar"><select id="session" aria-label="Saved session"><option value="">New session</option></select><input id="sessionName" class="grow" placeholder="Session name" maxlength="80"><button id="start" disabled>Start / Resume</button><button id="update" disabled>Next learning round</button><button id="train" disabled>Train final 100 KiB F1</button></div><div class="bar" style="margin-top:10px"><label for="trialCount">Optuna trials per model family</label><input id="trialCount" type="number" min="1" max="100000" step="1" style="width:120px" aria-describedby="trialTotal" disabled><span id="trialTotal" class="small">Loading trial settings…</span></div><p id="sessionStatus">Choose a saved session or enter a new name.</p><p id="gateStatus">Complete the first learning round.</p></section>
 <div id="auth" class="card" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required><button type="submit">Connect</button></form></div>
 <div id="error" role="alert"></div>
 <section class="card">
@@ -232,7 +232,7 @@ async function poll(){
  try{
   const q=await api('status');lastJob=q.job;
   const busy=q.job.status==='running',finalTraining=busy&&q.job.action==='train',p=finalTraining?q.final_progress:q.progress;
-  if(q.final_config)finalBudget=q.final_config.max_model_size_bytes/1024;
+  trialConfig(q.final_config);
   updateSessions(q.sessions||[]);humanRevision=q.human_revision||0;modelRevision=q.latest?.selflearn_review_revision||0;
   latestRun=q.plot_run;serverFrozen=!!q.frozen;
   leaseRows=q.leases||[];renderParallel();
@@ -241,7 +241,7 @@ async function poll(){
   $('stage').textContent=q.frozen?'Final fold frozen':finalTraining?'Final F1 · '+stageText(p):busy&&q.job.action!=='selflearn'?'Final F1 training running':q.job.status==='failed'||q.job.status==='interrupted'?'Failed / interrupted':busy&&!p?'Worker starting':stageText(p);
   if(busy||q.job.error)$('logDetails').open=true;
   $('progressText').textContent=finalTraining
-   ?[p?.family,p?.total!=null?num(p.completed)+' / '+num(p.total)+' Optuna trials':q.final_config?num(q.final_config.total_trials)+' Optuna trials planned':'',p?.best_cv!=null?'Best CV F1 '+pct(p.best_cv):'',p?.file_total?num(p.files)+' / '+num(p.file_total)+' files':'',p?.export_total?num(p.exported)+' / '+num(p.export_total)+' exports':''].filter(Boolean).join(' · ')
+   ?[p?.family,p?.total!=null?num(p.completed)+' / '+num(p.total)+' Optuna trials':'Preparing training',p?.best_cv!=null?'Best CV F1 '+pct(p.best_cv):'',p?.file_total?num(p.files)+' / '+num(p.file_total)+' files':'',p?.export_total?num(p.exported)+' / '+num(p.export_total)+' exports':''].filter(Boolean).join(' · ')
    :p?[p.cycle?'Learning cycle '+p.cycle:'',p.fold?'Fold '+p.fold+'/3':'',p.round?'Round '+p.round+'/'+p.rounds:'',p.files?num(p.files)+' / '+num(p.total_files)+' files':''].filter(Boolean).join(' · '):'';
   const progress=$('progress');
   if(finalTraining&&p?.stage==='optuna'&&p.total){progress.max=p.total;progress.value=p.completed}
@@ -268,7 +268,32 @@ async function poll(){
   nav()
  }catch(e){err(e)}finally{loading=false}
 }
-let finalBudget=100;
+let finalBudget=100,trialFamilies=2,trialConfigLoaded=false;
+function trialValue(){
+ const x=$('trialCount');
+ return x.value!==''&&x.checkValidity()&&Number.isSafeInteger(Number(x.value))?Number(x.value):null
+}
+function trialSummary(){
+ const n=trialValue();
+ $('trialTotal').textContent=n===null?'Enter a valid trial count':num(n*trialFamilies)+' total trials ('+trialFamilies+' model families)';
+}
+function trialConfig(c){
+ if(!c)return;
+ finalBudget=c.max_model_size_bytes/1024;
+ trialFamilies=c.family_count||2;
+ const input=$('trialCount');input.max=c.max_trials_per_family||100000;
+ if(!trialConfigLoaded){
+  trialConfigLoaded=true;
+  let saved=null;try{saved=localStorage.getItem('v10-trials-per-family')}catch(e){}
+  input.value=saved||c.trials_per_family;
+  if(trialValue()===null)input.value=c.trials_per_family;
+ }
+ trialSummary()
+}
+$('trialCount').oninput=()=>{
+ const n=trialValue();if(n!==null){try{localStorage.setItem('v10-trials-per-family',String(n))}catch(e){}}
+ trialSummary();renderGate(gateState)
+};
 function renderGate(g){
  gateState=g||{ready:false,pending:[]};
  const coverage=g?.development_rows? ' · '+pct(g.resolved_rows/g.development_rows)+' resolved (before thinning)':'';
@@ -276,7 +301,8 @@ function renderGate(g){
  const busy=lastJob?.status==='running'||starting||reviewBusy||claimBusy||serverFrozen;
  $('update').disabled=busy||!session||!g?.run||!!g?.error;
  const resolvedEnough=!!g?.resolved_tap_rows&&!!g?.resolved_not_tap_rows;
- $('train').disabled=busy||!session||!g?.run||!!g?.error||!!g?.upgrade_required||(!g?.ready&&!resolvedEnough);
+ $('trialCount').disabled=busy||!trialConfigLoaded;
+ $('train').disabled=busy||!session||!g?.run||!!g?.error||!!g?.upgrade_required||trialValue()===null||(!g?.ready&&!resolvedEnough);
  $('train').textContent=(g?.ready?'Train final ':'Train resolved labels · ')+finalBudget+' KiB F1';
 }
 function renderFinal(result){
@@ -293,9 +319,10 @@ $('download').onclick=async()=>{
 };
 $('train').onclick=async()=>{
  if($('train').disabled||!session||!gateState.run)return;
- const partial=!gateState.ready;
+ const partial=!gateState.ready,trials=trialValue();
+ if(trials===null)return;
  starting=true;err(null);renderGate(gateState);
- try{await api('train',{session_id:session.id,run:gateState.run,allow_unresolved:partial});lastJob={status:'running',action:'train'};$('stage').textContent=partial?'Training on resolved labels only':'Starting final F1 training';$('logDetails').open=true}
+ try{await api('train',{session_id:session.id,run:gateState.run,allow_unresolved:partial,trials_per_family:trials});lastJob={status:'running',action:'train'};$('stage').textContent=partial?'Training on resolved labels only':'Starting final F1 training';$('logDetails').open=true}
  catch(e){err(e)}finally{starting=false;await poll()}
 };
 async function openSession(retrain=false){

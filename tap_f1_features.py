@@ -98,7 +98,13 @@ def is_wl(name):
 
 
 def is_wl_derived(name):
-    """V10 TAP's strict no-WL rule; FIT CHECK still uses its own full pool."""
+    """Exclude absolute WL and direct WL combinations, not relative Lean-lite.
+
+    Only the fifteen existing firmware Lean-lite fields are allowed. Other
+    Lean-8 fields and arbitrary operations on WL remain excluded.
+    """
+    if name in LITE_COLUMNS:
+        return False
     n=name.lower()
     return (is_wl(n) or bool(re.search(r"\bwl(?:_head|_tail)?\b",n))
             or any(x in n for x in ("cload_lite","cload_lean","lean8","lean_8")))
@@ -114,7 +120,7 @@ def tap_category(folder,name):
 
 def assert_no_wl(names):
     bad=[n for n in names if is_wl_derived(n)]
-    if bad:raise ValueError("WL-derived TAP inputs forbidden: "+str(bad[:5]))
+    if bad:raise ValueError("Absolute/direct WL TAP inputs forbidden: "+str(bad[:5]))
 
 
 def families(raw_columns):

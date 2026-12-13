@@ -65,6 +65,7 @@ class AutoLabel(Lease):
 class Train(Undo):
     run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
     allow_unresolved:bool=False
+    trials_per_family:int|None=Field(default=None,strict=True,ge=1,le=100000)
 
 class View(Undo):
     visible_samples:Literal[0,32,64,128,160,256,512,1024,2048]
@@ -229,7 +230,8 @@ def create_app(st,token,*,no_auth=False):
         return dict(job=job,progress=result["progress"],latest=result["latest"],plot_run=run,
                     final_progress=final_progress(job),
                     final_config=dict(max_model_size_bytes=BF.MAX_MODEL_SIZE_BYTES,min_realistic_size=BF.MIN_REALISTIC_SIZE,
-                        trials_per_family=BF.TRIALS_PER_FAMILY,total_trials=BF.TOTAL_TRIALS),
+                        trials_per_family=BF.TRIALS_PER_FAMILY,total_trials=BF.TOTAL_TRIALS,
+                        family_count=len(BF.T.MODEL_FAMILY_ORDER),max_trials_per_family=BF.MAX_TRIALS_PER_FAMILY),
                     available=available,frozen=bool(st.get("final_used")),sessions=H.list_sessions(st),
                     human_revision=st.get("selflearn_review_revision",0),gate=g,final=final_result(),
                     leases=H.leases(st,run) if run else [])
@@ -368,6 +370,7 @@ def create_app(st,token,*,no_auth=False):
                 if body.run!=g["run"]:raise RuntimeError("Open the latest completed learning round")
                 settings={"selflearn":True,"confirm":True}
                 if body.allow_unresolved:settings["allow_unresolved"]=True
+                if body.trials_per_family is not None:settings["trials_per_family"]=body.trials_per_family
                 return jobs.start("train",settings)
             except (ValueError,RuntimeError,OSError) as e:raise HTTPException(409,str(e)) from e
 

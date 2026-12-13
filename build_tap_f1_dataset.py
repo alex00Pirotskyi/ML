@@ -96,7 +96,9 @@ def _ctx():
 
 
 def no_wl_frame(df):
-    return df.loc[:,[n for n in df.columns if not F.is_wl_derived(n)]]
+    # Always recompute relative Lean-lite from the recording history, rather
+    # than carry a possibly stale logged field into the candidate schema.
+    return df.loc[:,[n for n in df.columns if not F.is_wl_derived(n) and n not in F.LITE_COLUMNS]]
 
 
 def no_wl_copy(df,rel,sha,root):
@@ -135,7 +137,12 @@ def _source(rel):
         p=_v10_source_map(manifest).get(str(rel).removesuffix(".gz"))
         if p is None or not p.is_file():raise FileNotFoundError("Missing WL-free recording: "+str(rel))
         return p
-    p = DATA / rel
+    return _original_source(rel)
+
+
+def _original_source(rel):
+    """Canonical recording, independent of the WL-free working manifest."""
+    p = DATA / str(rel).removesuffix(".gz")
     return p if p.exists() else p.with_name(p.name + ".gz")
 
 
@@ -240,10 +247,31 @@ def row_weights(y, t, folder, name, hand=DEFAULT_HAND_WEIGHT, neg=DEFAULT_NEG_WE
 
 # ================================================================================================ base fields
 def base_fields(df, rel, lite, aug=False, placement=None):
-    """(rows x base fields float32, base column names): the raw p_core fields (+ Lean-lite from DATA_TAP_LEAN8).
-    aug: the recording's training augmentation (tap_f1_augment.draw, seeded by its file name) is applied to the EMG
-    PSD codes and WL first, so Lean-lite is computed from the changed WL, as the firmware would."""
-    raw_cols = [c for c in df.columns if c.startswith("p_core->")]
+    """Standard raw fields plus the firmware-exact relative Lean-lite inputs.
+
+    A V10 WL-free copy contains no absolute WL. For Lean-lite only, read the
+    canonical recording's nine WL columns, verify timestamp alignment, and
+    feed them to the original frame detection and augmentation helpers.
+    These temporary columns never enter the returned WL-free feature matrix.
+    """
+    base_cols = [c for c in df.columns if c.startswith("p_core->") and (not lite or c not in F.LITE_COLUMNS)]
+    raw_cols = list(base_cols)
+    restored = False
+    if lite:
+        import sys
+        sys.path.insert(0, str(ROOT / "research" / "gesture"))
+        import generate_lean8_features as G
+        wl_cols = [f"p_core->{kind}[CH{ch}]" for ch in (1, 2, 3) for kind in AUG.WL_KINDS]
+        if any(c not in df.columns for c in wl_cols):
+            # The same file identity is already verified by the V10 reader.
+            # This context read intentionally bypasses the WL-free manifest.
+            src = _original_source(rel)
+            context = pd.read_csv(src, usecols=["Timestamp", *wl_cols], low_memory=False)
+            if len(context) != len(df) or not np.array_equal(context.Timestamp.to_numpy(), df.Timestamp.to_numpy()):
+                raise RuntimeError(f"{src}: original WL context does not match WL-free rows")
+            df = df.assign(**{c: context[c].to_numpy() for c in wl_cols})
+            raw_cols += [c for c in wl_cols if c not in raw_cols]
+            restored = True
     B = df[raw_cols].to_numpy(np.float32)
     if placement is not None:
         B = AUG.apply(B, raw_cols, placement)
@@ -251,23 +279,24 @@ def base_fields(df, rel, lite, aug=False, placement=None):
         B = AUG.apply(B, raw_cols, AUG.draw(Path(rel).name))
     if not lite:
         return B, raw_cols
-    if os.environ.get("TAP_F1_COMPUTE_FRAMES") == "1":
-        # Same frame counter as generate_lean8_features.compute(), with
-        # no need to materialize a second full copy of every recording.
-        import sys
-        sys.path.insert(0, str(ROOT / "research" / "gesture"))
-        import generate_lean8_features as G
+    if restored or os.environ.get("TAP_F1_COMPUTE_FRAMES") == "1":
+        # Frame positions are always detected on the original nominal stream,
+        # and the Lean-lite history is evaluated on the augmented WL stream.
         rows = G.frame_rows(df[G.PSD_NOW].to_numpy(np.int64), df[G.WL].to_numpy(np.float64))
         frames = np.zeros(len(df), np.int64)
         frames[rows] = 1
-        return np.hstack([B, F.lite_rows(B, raw_cols, np.cumsum(frames))]), raw_cols + F.LITE_COLUMNS
-    lp = _source(rel.replace("DATA_TAP/", "DATA_TAP_LEAN8/", 1))
-    if not lp.exists():
-        raise FileNotFoundError(f"{lp}: Lean-lite needs the Lean-8 frame counter (or --no-lite)")
-    fr = pd.read_csv(lp, usecols=["Timestamp", "lean8_frames"])
-    if len(fr) != len(df) or not np.array_equal(fr.Timestamp.to_numpy(), df.Timestamp.to_numpy()):
-        raise RuntimeError(f"{lp} does not match the recording row for row")
-    return np.hstack([B, F.lite_rows(B, raw_cols, fr.lean8_frames.to_numpy())]), raw_cols + F.LITE_COLUMNS
+        frames = np.cumsum(frames)
+    else:
+        lp = _source(rel.replace("DATA_TAP/", "DATA_TAP_LEAN8/", 1))
+        if not lp.exists():
+            raise FileNotFoundError(f"{lp}: Lean-lite needs the Lean-8 frame counter (or --no-lite)")
+        fr = pd.read_csv(lp, usecols=["Timestamp", "lean8_frames"])
+        if len(fr) != len(df) or not np.array_equal(fr.Timestamp.to_numpy(), df.Timestamp.to_numpy()):
+            raise RuntimeError(f"{lp} does not match the recording row for row")
+        frames = fr.lean8_frames.to_numpy()
+    lean = F.lite_rows(B, raw_cols, frames)
+    # Restored raw fields were appended solely as computation context.
+    return np.hstack([B[:, :len(base_cols)], lean]), base_cols + F.LITE_COLUMNS
 
 
 # ================================================================================================ 2. inputs
