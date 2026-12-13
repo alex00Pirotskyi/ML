@@ -205,7 +205,7 @@ class Predictor:
         # Small per-recording inference is faster with a single worker.
         return m.get_booster().inplace_predict(a) if hasattr(m,"get_booster") else m.predict_proba(a)[:,1]
 
-def validation_records(st,names,fold=S.VALID,final=False,rows=None):
+def validation_records(st,names,fold=S.VALID,final=False,rows=None,*,wl_free=False):
     if fold==S.FINAL and not final:raise RuntimeError("Final fold requires explicit final evaluation")
     if rows is None:
         with st.connect() as c:
@@ -217,10 +217,13 @@ def validation_records(st,names,fold=S.VALID,final=False,rows=None):
         if final and S.contact_quality(df,contact)!="checked":continue
         rel=r["path"].removesuffix(".gz")
         t=TS.signals(df)["t"]
-        refs,like=S.recording_refs(df,r["kind"],Path(rel).name)
-        records.append(dict(t=t,X=feature_matrix(df,rel,names),
-            stress=feature_matrix(df,rel,names,B.AUG.stress(Path(rel).name,"placement")),
-            refs=refs,like=like,kind=r["kind"],subtype=r["subtype"]))
+        kind=B.F.tap_category(r["kind"],Path(rel).name) if wl_free else r["kind"]
+        subtype="swipe" if wl_free and kind!=r["kind"] else r["subtype"]
+        refs,like=S.recording_refs(df,kind,Path(rel).name)
+        features=B.no_wl_frame(df) if wl_free else df
+        records.append(dict(t=t,X=feature_matrix(features,rel,names),
+            stress=feature_matrix(features,rel,names,B.AUG.stress(Path(rel).name,"placement")),
+            refs=refs,like=like,kind=kind,subtype=subtype))
         if i%100==0:print("F1 EVENT VALIDATION",i,len(rows),flush=True)
     if not records:raise RuntimeError("No checked evaluation recordings")
     return records
@@ -243,14 +246,8 @@ def configure_trainer():
     os.environ["TAP_F1_COMPUTE_FRAMES"]="1"
 
 def train(st,settings):
-    v11=bool(settings.get("v11"))
     allow_unresolved=bool(settings.get("selflearn") and settings.get("allow_unresolved"))
-    if v11:
-        from . import v11 as V
-        session_id=settings.get("v11_session")
-        if not session_id:raise RuntimeError("Select or start a V11 review session first")
-        V.session_info(st,session_id)
-    elif settings.get("selflearn"):
+    if settings.get("selflearn"):
         from .selflearn import training_gate
         training_gate(st,allow_unresolved=allow_unresolved)
     elif not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Initialize first")
@@ -267,24 +264,30 @@ def train(st,settings):
     reports=[];finished=0
     def stage(name,**extra):S.train_progress(out,name,finished,total=TOTAL_TRIALS,
         budget_bytes=MAX_MODEL_SIZE_BYTES,min_realistic_size=MIN_REALISTIC_SIZE,**extra)
+    previous_source_manifest=os.environ.get("TAP_V10_NO_WL_MANIFEST")
     try:
         stage("snapshot")
         selflearn_run=None;label_snapshot=None
-        if v11 or settings.get("selflearn"):
-            if v11:
-                client,records,corrections=V.training_records(st,session_id)
-                os.environ["TAP_V11_SOURCE_MANIFEST"]=str(V.root(st)/"dataset.json")
-                stage("binary_labels")
-                selflearn_run,summaries=V.copy_labels(st,records,label_dir,session_id)
-            else:
-                from .selflearn import copy_labels,training_records
-                client,records,corrections=training_records(st,allow_unresolved=allow_unresolved)
-                stage("binary_labels")
-                selflearn_run,summaries=copy_labels(st,records,label_dir,allow_unresolved=allow_unresolved)
+        if settings.get("selflearn"):
+            from .selflearn import copy_labels,training_records
+            client,records,corrections=training_records(st,allow_unresolved=allow_unresolved)
+            stage("binary_labels")
+            selflearn_run,summaries=copy_labels(st,records,label_dir,allow_unresolved=allow_unresolved)
+            # The standard RFE/builder still receives the canonical roadmap
+            # paths. Only its file reads are redirected to WL-free copies.
+            sources={}
+            for rec,row in records:
+                df,_=read_df(data_path(row["path"]),row["sha"])
+                rel=B._rel(rec)
+                path,_=B.no_wl_copy(df,rel,row["sha"],st.path/"selflearn"/"DATA_TAP_NO_WL")
+                sources[rel]=str(path.resolve())
+            source_manifest=meta/"wl_free_sources.json"
+            atomic_json(source_manifest,sources)
+            os.environ["TAP_V10_NO_WL_MANIFEST"]=str(source_manifest.resolve())
             by_fold={}
             for fold in (1,2,3,4):
                 group=[v for v in summaries if v["fold"]==fold]
-                by_fold[str(fold)]={key:sum(int(v.get(key,0)) for v in group) for key in ("rows","tap","not_tap","uncertain","human_resolved","score_adjusted","boundary_ignored","boundary_promoted")}
+                by_fold[str(fold)]={key:sum(int(v[key]) for v in group) for key in ("rows","tap","not_tap","uncertain","human_resolved","boundary_ignored","boundary_promoted")}
             dev=[v for v in summaries if v["fold"] in (1,2,3)]
             label_snapshot=dict(revision=selflearn_run["label_revision"],allow_unresolved=allow_unresolved,
                 development_rows=sum(int(v["rows"]) for v in dev),
@@ -292,7 +295,6 @@ def train(st,settings):
                 resolved_tap_rows=sum(int(v["tap"]) for v in dev),
                 resolved_not_tap_rows=sum(int(v["not_tap"]) for v in dev),
                 human_resolved_rows=sum(int(v["human_resolved"]) for v in dev),
-                score_adjusted_rows=sum(int(v.get("score_adjusted",0)) for v in dev),
                 boundary_ignored_rows=sum(int(v["boundary_ignored"]) for v in dev),
                 boundary_promoted_rows=sum(int(v["boundary_promoted"]) for v in dev),by_fold=by_fold)
             print("F1 LABEL SNAPSHOT",json.dumps(label_snapshot),flush=True)
@@ -324,12 +326,12 @@ def train(st,settings):
         # The original RFE sampler and CSV writer, exact defaults for
         # row share, weights, within-channel EMG, no absolute WL and aug.
         recs=[rec for rec,_ in records]
-        raw_cols=V.read(V.root(st)/"dataset.json")["raw_cols"] if v11 else [c for c in pd.read_csv(B._source(B._rel(recs[0])),nrows=0).columns if c.startswith("p_core->")]
+        raw_cols=[c for c in pd.read_csv(B._source(B._rel(recs[0])),nrows=0).columns if c.startswith("p_core->")]
         stage("features")
-        names=B.select_inputs(recs,label_dir,meta,B.DEFAULT_TAP_ROW_SHARE,False,not v11,
+        names=B.select_inputs(recs,label_dir,meta,B.DEFAULT_TAP_ROW_SHARE,False,not bool(selflearn_run),
             B.DEFAULT_RFE_ROWS,workers,raw_cols,{"signature":signature},client.data_fingerprint,print,
             emg=B.F.DEFAULT_EMG,aug=True,threads=S.threads())
-        if v11:V.assert_names(names)
+        if selflearn_run:B.F.assert_no_wl(names)
         shutil.copyfile(meta/"selected_features.json",out/"selected_features.json")
         schema=out/"feature_schema.json"
         atomic_json(schema,{"feature_names":names,"feature_count":len(names),
@@ -385,13 +387,13 @@ def train(st,settings):
         schema_doc=json.loads(Path(original_schema).read_text())
         atomic_json(schema,schema_doc)
         names=schema_doc["feature_names"]
-        if v11:V.assert_names(names)
+        if selflearn_run:B.F.assert_no_wl(names)
         # Preserve the original F1 ordering. Event replay is a diagnostic,
         # not a caps-first objective that prefers a non-responsive model.
         candidates=sorted(zip(models,infos),key=lambda x:(-float(x[1]["cv_f1_score"]),int(x[1]["model_size_bytes"])))
         if not candidates:raise RuntimeError("Original F1 trainer returned no candidate models")
         stage("validation")
-        val=validation_records(st,names,rows=[r for _,r in records if r["fold"]==S.VALID] if selflearn_run else None)
+        val=validation_records(st,names,rows=[r for _,r in records if r["fold"]==S.VALID] if selflearn_run else None,wl_free=bool(selflearn_run))
         selected=[];errors=[]
         caps={k:float(settings.get(k,1.0)) for k in ("finger","fist","hand","other")}
         for model,info in candidates[:S.TOP_MODELS]:
@@ -432,11 +434,7 @@ def train(st,settings):
         winner=selected[0]
         for name in ("TAP_EVENT.h","model.joblib","model_info.json"):shutil.copyfile(out/winner["folder"]/name,out/name)
         report={"id":stamp,"pipeline":selflearn_run["policy"] if selflearn_run else BINARY_POLICY,
-            "selflearn_run":selflearn_run["run"] if selflearn_run else None,
-            "v11_session_id":session_id if v11 else None,
-            "v11_session_name":selflearn_run.get("session_name") if v11 else None,
-            "v11_adjustments":selflearn_run.get("adjustments",0) if v11 else None,
-            "winner":winner,"selected_models":selected,
+            "selflearn_run":selflearn_run["run"] if selflearn_run else None,"wl_free":bool(selflearn_run),"winner":winner,"selected_models":selected,
             "trials":reports,"size_bytes":winner["size_bytes"],"export":winner["export"],"status":winner["status"],
             "label_snapshot":label_snapshot,
             "caps":caps,"round":st.get("round"),"review_revision":review_revision,"fit_revision":fit_revision,
@@ -447,26 +445,26 @@ def train(st,settings):
                 "requested_models":S.TOP_MODELS,"exported_models":len(selected),
                 "export_errors":errors,"threshold_optimized":False},
             "validation_fold":S.VALID,"final_fold":S.FINAL,
-            "reference":("V11 WL-free score and explicit corrections; frozen V10 fold 4 silver reference" if v11 else "V10 self-learning labels; original V10 fold 4 validation; physical truth not independently established" if selflearn_run else
+            "reference":("V10 self-learning labels; original V10 fold 4 validation; physical truth not independently established" if selflearn_run else
                          "Original pressed binary labels with human and independently gated teacher corrections; fold 4 development validation; physical truth not independently established"),
             "firmware":"Native binary TAP header and tap_* functions, not the experimental regression API"}
         atomic_json(out/"report.json",report)
         # Remove suggestions from the superseded regression student. Human
         # answers, current teacher and acceptance gates are not modified.
-        if not v11:
-            with st.connect() as c:
-                c.execute("DELETE FROM gold_mining")
-                c.execute("DELETE FROM gold_hard_negative")
+        with st.connect() as c:
+            c.execute("DELETE FROM gold_mining")
+            c.execute("DELETE FROM gold_hard_negative")
         stage("packaging",exported=len(selected),export_total=len(selected))
         S._bundle(out)
-        st.set("latest_v11_student" if v11 else "latest_student",stamp)
+        st.set("latest_student",stamp)
         stage("complete",exported=len(selected),export_total=len(selected))
         print("BINARY F1 COMPLETE",stamp,len(selected),"models",flush=True)
     except BaseException as exc:
         stage("failed",error=str(exc))
         raise
     finally:
-        if v11:os.environ.pop("TAP_V11_SOURCE_MANIFEST",None)
+        if previous_source_manifest is None:os.environ.pop("TAP_V10_NO_WL_MANIFEST",None)
+        else:os.environ["TAP_V10_NO_WL_MANIFEST"]=previous_source_manifest
         # The original trainer may create large Parquet/memmap caches.
         # Keep its study DBs, split reports and selected features, not caches.
         shutil.rmtree(work,ignore_errors=True)
@@ -478,7 +476,8 @@ def final_eval(st,stamp):
     out=st.path/"students"/stamp
     # Called only from the existing one-shot locked final_eval dispatcher.
     names=json.loads((out/"feature_schema.json").read_text())["feature_names"]
-    records=validation_records(st,names,S.FINAL,final=True)
+    report=json.loads((out/"report.json").read_text())
+    records=validation_records(st,names,S.FINAL,final=True,wl_free=bool(report.get("wl_free")))
     model=Predictor(load(out/"model.joblib"))
     atomic_json(out/"final_report.json",dict(nominal=S.metrics(model,records,"nominal"),
                 placement=S.metrics(model,records,"stress"),reference="Reserved fold; repaired signal/pointer proxy, not physical ground truth"))

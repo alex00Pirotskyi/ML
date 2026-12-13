@@ -284,3 +284,35 @@ def test_boundary_refinement_preserves_one_model_second_peak_and_human_deferral(
     assert ignored.tolist()==[False,True,True] and not promoted.any()
     out,ignored,promoted=H.refine_boundaries(y,np.zeros(3,bool),p,p)
     assert not ignored.any() and not promoted.any()
+
+
+def test_v10_wl_free_motion_policy(tmp_path):
+    import pandas as pd
+    from event_workstation import selflearn_review as H
+    B=M.BF.B
+    rel="DATA_TAP/TAP/user_Tap_On_Motion.csv"
+    sha="a"*64
+    df=pd.DataFrame({"Timestamp":[10,14,19],"PointerState":[0,1,0],
+        "class_id":[1,1,1],"p_core->wl[CH1]":[10,20,30],
+        "p_core->wl_head[CH2]":[4,5,6],"p_core->cload_lite[CH1]":[1,2,3],
+        "p_core->emg_psd[0][CH1][0]":[100,200,300]})
+    src=tmp_path/"original.csv";df.to_csv(src,index=False);before=src.read_bytes()
+    copy,clean=B.no_wl_copy(df,rel,sha,tmp_path/"DATA_TAP_NO_WL")
+    assert copy.parent.name=="SWIPE"
+    assert src.read_bytes()==before
+    pd.testing.assert_frame_equal(pd.read_csv(copy),clean)
+    assert list(clean.columns)==["Timestamp","PointerState","class_id","p_core->emg_psd[0][CH1][0]"]
+    row=M.effective_record(dict(path=rel,kind="TAP",sha=sha,fold=3))
+    assert (row["kind"],row["source_kind"],row["fold"],row["sha"])==("SWIPE","TAP",3,sha)
+    assert B.F.tap_category("TAP","user_Soft_Tap.csv")=="TAP"
+    assert B.F.tap_category("ARM","user_TapOnArm.csv")=="ARM"
+    y=np.zeros(3,np.int8);p=np.array([.96,.98,.99])
+    normal,_=M.resolve(y,p,p,M.disagreement(y,p))
+    strict,_=M.resolve(y,p,p,M.disagreement(y,p),strict=True)
+    assert normal.tolist()==[1,1,1] and strict.tolist()==[-1,-1,1]
+    dot=dict(state=-1,teacher=.97,selflearn=.97)
+    # Exercise the exact strict promotion path rather than change normal TAP rules.
+    state=np.array([0,1,-1],np.int8)
+    scores=np.array([.1,.99,.97])
+    _,_,promoted=H.refine_boundaries(state,np.zeros(3,bool),scores,scores,strict=True)
+    assert not promoted.any()

@@ -10,6 +10,7 @@ from . import engine as E, sessions
 VISIBLE_SAMPLES=(0,32,64,128,160,256,512,1024,2048)
 LEASE_SECONDS=120
 AUTO_TAP_THRESHOLD=.95
+STRICT_AUTO_TAP_THRESHOLD=.98
 AUTO_NOT_TAP_THRESHOLD=.50
 
 def _view_key(sid,client=None):
@@ -147,7 +148,7 @@ BOUNDARY_JOINT_REBOUND=.10
 BOUNDARY_ANCHOR_SUPPORT=.50
 BOUNDARY_STRONG_ANCHOR=.85
 
-def refine_boundaries(state,human,teacher=None,selflearn=None):
+def refine_boundaries(state,human,teacher=None,selflearn=None,*,strict=False):
     """Associate unknown shoulders with existing TAP score lobes.
 
     Allow small score fluctuations. A substantial rebound from a valley
@@ -165,7 +166,8 @@ def refine_boundaries(state,human,teacher=None,selflearn=None):
     a=np.asarray(teacher,float);b=np.asarray(selflearn,float)
     if y.ndim!=1 or not(y.shape==h.shape==a.shape==b.shape):return y,ignored,promoted
     valid=np.isfinite(a)&np.isfinite(b)&(a>=0)&(a<=1)&(b>=0)&(b<=1)
-    high=valid&(a>AUTO_TAP_THRESHOLD)&(b>AUTO_TAP_THRESHOLD)
+    threshold=STRICT_AUTO_TAP_THRESHOLD if strict else AUTO_TAP_THRESHOLD
+    high=valid&(a>threshold)&(b>threshold)
     if not np.any(y==1) or not np.any((y<0)&~h):return y,ignored,promoted
     original=y.copy()
     edges=np.flatnonzero(np.diff(np.r_[False,original==1,False]))
@@ -221,19 +223,21 @@ def refine_boundaries(state,human,teacher=None,selflearn=None):
     y[promoted]=1
     return y,ignored,promoted
 
-def effective_labels(automatic,reviews,teacher=None,selflearn=None):
+def effective_labels(automatic,reviews,teacher=None,selflearn=None,*,strict=False):
     state,human=apply(automatic,reviews)
-    state,ignored,promoted=refine_boundaries(state,human,teacher,selflearn)
+    state,ignored,promoted=refine_boundaries(state,human,teacher,selflearn,strict=strict)
     return state,human,ignored,promoted
 
-def eligible_dot(dot,decision=1):
+def eligible_dot(dot,decision=1,*,strict=False):
     a,b=dot.get("teacher_score"),dot.get("selflearn_score")
     if not (dot["label"]==-1 and not dot.get("boundary_ignored") and dot.get("source")=="automatic"
             and a is not None and b is not None
             and np.isfinite(a) and np.isfinite(b)
             and 0<=a<=1 and 0<=b<=1):
         return False
-    if decision==1:return a>AUTO_TAP_THRESHOLD and b>AUTO_TAP_THRESHOLD
+    if decision==1:
+        threshold=STRICT_AUTO_TAP_THRESHOLD if strict else AUTO_TAP_THRESHOLD
+        return a>threshold and b>threshold
     if decision==0:return a<AUTO_NOT_TAP_THRESHOLD and b<AUTO_NOT_TAP_THRESHOLD
     raise ValueError("Invalid automatic decision")
 
@@ -245,7 +249,7 @@ def save_auto(st,sid,run,row,dots,client,decision=1):
     """
     if row["fold"] not in E.DEV or row["kind"] not in E.POS:raise ValueError("Only development TAP/SWIPE recordings are editable")
     if decision not in (0,1):raise ValueError("Invalid automatic decision")
-    chosen=[d for d in dots if eligible_dot(d,decision)]
+    chosen=[d for d in dots if eligible_dot(d,decision,strict=row['kind']=='SWIPE')]
     if any(not 0<=d["lo"]<=d["hi"]<row["rows"] for d in chosen):raise ValueError("Invalid automatic dot")
     with st.connect() as c:
         c.execute("BEGIN IMMEDIATE")

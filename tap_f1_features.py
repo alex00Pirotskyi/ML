@@ -97,6 +97,26 @@ def is_wl(name):
     return "->wl[" in name or "->wl_head[" in name or "->wl_tail[" in name
 
 
+def is_wl_derived(name):
+    """V10 TAP's strict no-WL rule; FIT CHECK still uses its own full pool."""
+    n=name.lower()
+    return (is_wl(n) or bool(re.search(r"\bwl(?:_head|_tail)?\b",n))
+            or any(x in n for x in ("cload_lite","cload_lean","lean8","lean_8")))
+
+
+def tap_category(folder,name):
+    """Keep the canonical file/fold identity, but route motion TAPs as SWIPE."""
+    n=re.sub(r"[^a-z0-9]","",Path(name).name.lower())
+    if folder in ("TAP","SWIPE") and any(x in n for x in ("taponmotion","tapinmotion")):
+        return "SWIPE"
+    return folder
+
+
+def assert_no_wl(names):
+    bad=[n for n in names if is_wl_derived(n)]
+    if bad:raise ValueError("WL-derived TAP inputs forbidden: "+str(bad[:5]))
+
+
 def families(raw_columns):
     """{family: [raw column, ...]} in the recording's column order"""
     out = {f: [] for f, _ in _FAMILIES}

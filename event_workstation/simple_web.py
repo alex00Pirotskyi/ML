@@ -85,7 +85,7 @@ def manifest(st,run):
     # Inspection never exposes the held-out validation or final fold.
     return [r for r in json.loads(source.read_text()) if r["fold"] in E.DEV]
 
-def review_dots(state,human,acc,prob,input_state,certainty,teacher=None,auto_accepted=None,boundary_ignored=None):
+def review_dots(state,human,acc,prob,input_state,certainty,teacher=None,auto_accepted=None,boundary_ignored=None,*,strict=False):
     """Unresolved runs, all effective positive runs, and human rejections.
 
     Green markers include V10, self-learning and human TAPs. Ordinary
@@ -115,7 +115,7 @@ def review_dots(state,human,acc,prob,input_state,certainty,teacher=None,auto_acc
                 score=float(prob[peak]),selflearn_score=float(prob[peak]),
                 teacher_score=float(teacher[peak]) if teacher is not None else None,
                 certainty=float(certainty[peak]),previous=int(input_state[peak]))
-            dot["auto_eligible"]=bool(H.eligible_dot(dot,1))
+            dot["auto_eligible"]=bool(H.eligible_dot(dot,1,strict=strict))
             dot["auto_not_tap_eligible"]=bool(H.eligible_dot(dot,0))
             out.append(dot)
     return sorted(out,key=lambda d:(d["row"],d["label"]))
@@ -143,7 +143,7 @@ def plot_record(st,run,sha):
     automatic=data.get("automatic_state",data["state"])
     history=reviews.get(sha,[])
     if row["kind"] in E.POS:
-        state,human,boundary_ignored,boundary_promoted=H.effective_labels(automatic,history,data.get("ml_prob_initial"),data["ml_prob"])
+        state,human,boundary_ignored,boundary_promoted=H.effective_labels(automatic,history,data.get("ml_prob_initial"),data["ml_prob"],strict=row["kind"]=="SWIPE")
     else:
         state,human=H.apply(automatic,history)
         boundary_ignored=np.zeros(n,bool);boundary_promoted=boundary_ignored.copy()
@@ -154,14 +154,14 @@ def plot_record(st,run,sha):
     # UNSURE is not a binary answer, even if a human already inspected it.
     pending=((state<0)&~boundary_ignored) if row["kind"] in E.POS else np.zeros(n,bool)
     tasks=[dict(lo=int(a),hi=int(b)) for a,b in M.runs(pending)]
-    dots=review_dots(state,human,acc,data["ml_prob"],data.get("input_state",data["original"]),data["certainty"],data.get("ml_prob_initial"),auto_accepted,boundary_ignored) if row["kind"] in E.POS else []
+    dots=review_dots(state,human,acc,data["ml_prob"],data.get("input_state",data["original"]),data["certainty"],data.get("ml_prob_initial"),auto_accepted,boundary_ignored,strict=row["kind"]=="SWIPE") if row["kind"] in E.POS else []
     def series(a):return np.round(np.nan_to_num(a,nan=0.,posinf=0.,neginf=0.),5).tolist()
     return dict(record=row,t=t.tolist(),acc=series(acc),emg=series(emg),
         pointer=s["ptr"].tolist(),original=data["original"].tolist(),state=state.tolist(),
         automatic_state=automatic.tolist(),human=human.astype(int).tolist(),tasks=tasks,dots=dots,
         boundary_ignored=boundary_ignored.astype(int).tolist(),boundary_promoted=boundary_promoted.astype(int).tolist(),
         boundary_ignored_rows=int(boundary_ignored.sum()),boundary_promoted_rows=int(boundary_promoted.sum()),
-        auto_eligible=sum(d["auto_eligible"] for d in dots),auto_threshold=H.AUTO_TAP_THRESHOLD,
+        auto_eligible=sum(d["auto_eligible"] for d in dots),auto_threshold=H.STRICT_AUTO_TAP_THRESHOLD if row["kind"]=="SWIPE" else H.AUTO_TAP_THRESHOLD,
         auto_not_tap_eligible=sum(d["auto_not_tap_eligible"] for d in dots),auto_not_tap_threshold=H.AUTO_NOT_TAP_THRESHOLD,
         acc_max=series(acc.max(axis=0)),emg_max=series(emg.max(axis=0)),
         uncertain=data["disagreed"].astype(int).tolist(),certainty=series(data["certainty"]),
@@ -189,7 +189,7 @@ def create_app(st,token,*,no_auth=False):
         if not run:return None
         from . import student_artifacts as A
         report=A.read_json(st.path/"students"/run/"report.json",{})
-        if not report.get("selflearn_run"):return None
+        if not report.get("selflearn_run") or report.get("pipeline")!=M.POLICY:return None
         return dict(id=run,folder=str(st.path/"students"/run),report=report)
     def auth(authorization:str=Header(default="")):
         if not no_auth and not hmac.compare_digest(authorization.encode(),("Bearer "+token).encode()):
@@ -199,8 +199,6 @@ def create_app(st,token,*,no_auth=False):
     # Independent FIT CHECK page; no TAP state or review migrations.
     from .fit_web import register as register_fit_check
     register_fit_check(app, st, protected, no_auth)
-    from .v11_web import register as register_v11
-    register_v11(app,st,jobs,mutex,protected,no_auth)
 
     @app.middleware("http")
     async def headers(request,call_next):
@@ -365,7 +363,7 @@ def create_app(st,token,*,no_auth=False):
         try:
             file=A.artifact_path(st,run,"models.zip")
             report=A.read_json(file.parent/"report.json",{})
-            if not report.get("selflearn_run"):raise ValueError("Not a self-learning training run")
+            if not report.get("selflearn_run") or report.get("pipeline")!=M.POLICY:raise ValueError("Train a fresh WL-free V10 model first")
             return FileResponse(file,filename="models.zip")
         except (ValueError,OSError) as e:raise HTTPException(404,str(e)) from e
 

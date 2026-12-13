@@ -586,6 +586,7 @@ def candidate_metrics(
     total_stats: RobustStats,
     axis_rest_means: dict[str, float],
     total_rest_mean: float,
+    strict_motion: bool = False,
 ) -> Candidate:
     powers = {axis: float(smoothed[axis][index]) for axis in ACC_AXES}
     rest_scores = {axis: float(axis_scores[axis][index]) for axis in ACC_AXES}
@@ -731,6 +732,16 @@ def candidate_metrics(
             f"dominant_rows_fraction<{MINIMUM_DOMINANT_ROWS_FRACTION:g}"
         )
 
+    # SWIPE uses the same V10 impact detector, with stronger evidence
+    # against broad movement artifacts. Normal TAP thresholds are untouched.
+    if strict_motion:
+        if dominant_rest_ratio < 1.75: reasons.append("swipe_dominant_ratio<1.75")
+        if dominant_rest_score < 8.0: reasons.append("swipe_dominant_score<8")
+        if total_rest_ratio < 1.30: reasons.append("swipe_total_ratio<1.30")
+        if dominance_over_second < 1.25: reasons.append("swipe_dominance<1.25")
+        if local_prominence < 4.0: reasons.append("swipe_prominence<4")
+        if impact_width > 12: reasons.append("swipe_impact_width>12")
+
     return Candidate(
         index=int(index),
         score=float(score),
@@ -778,6 +789,7 @@ def choose_candidate(
     axis_rest_means: dict[str, float],
     total_rest_mean: float,
     valid_mask: np.ndarray,
+    strict_motion: bool = False,
 ) -> tuple[Candidate | None, Candidate | None]:
     if search_end < search_start:
         return None, None
@@ -804,6 +816,7 @@ def choose_candidate(
             total_stats=total_stats,
             axis_rest_means=axis_rest_means,
             total_rest_mean=total_rest_mean,
+            strict_motion=strict_motion,
         )
         for index in maxima
     ]
@@ -1055,7 +1068,11 @@ def process_positive_file(
     input_root: Path,
     output_path: Path,
     next_tap_id: int,
+    *, strict_motion: bool | None = None,
 ) -> tuple[FileReport, list[EventReport], int, pd.DataFrame]:
+    if strict_motion is None:
+        name = ''.join(c for c in path.name.lower() if c.isalnum())
+        strict_motion = path.parent.name.upper() == 'SWIPE' or 'taponmotion' in name or 'tapinmotion' in name
     df = pd.read_csv(path, low_memory=False)
     drop_previous_generated_columns(df)
     initialize_labels(df)
@@ -1251,6 +1268,7 @@ def process_positive_file(
                 axis_rest_means=axis_rest_means,
                 total_rest_mean=total_rest_mean,
                 valid_mask=valid_mask,
+                strict_motion=strict_motion,
             )
 
             if accepted is not None:

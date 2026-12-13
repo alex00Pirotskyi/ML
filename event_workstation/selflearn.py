@@ -23,8 +23,8 @@ from joblib import dump
 
 from . import binary_f1 as BF, engine as E, reference64 as R, student as S, selflearn_review as H
 
-POLICY="v10-disagreement-dot-cycle-v4"
-PREVIOUS_POLICIES=("v10-disagreement-dot-cycle-v3","v10-disagreement-cycle-v2","v10-disagreement-selflearn-v1")
+POLICY="v10-disagreement-dot-cycle-v5-no-wl-strict-swipe"
+PREVIOUS_POLICIES=("v10-disagreement-dot-cycle-v4","v10-disagreement-dot-cycle-v3","v10-disagreement-cycle-v2","v10-disagreement-selflearn-v1")
 ROUNDS=3
 NEG_DISAGREEMENT=.5
 POS_DISAGREEMENT=.05
@@ -42,7 +42,7 @@ def runs(mask):
     edges=np.diff(np.r_[0,np.asarray(mask,np.int8),0])
     return zip(np.flatnonzero(edges==1),np.flatnonzero(edges==-1)-1)
 
-def resolve(original,previous,current,uncertain,locked=False):
+def resolve(original,previous,current,uncertain,locked=False,*,strict=False):
     """Conservative class changes; confidence is score support, not truth."""
     y=np.asarray(original,np.int8);a=np.asarray(previous,float);b=np.asarray(current,float)
     unsure=np.asarray(uncertain,bool)
@@ -54,21 +54,22 @@ def resolve(original,previous,current,uncertain,locked=False):
     if not(np.isfinite(a).all() and np.isfinite(b).all()):raise ValueError("Nonfinite probability")
     if locked:return np.zeros_like(y),np.ones(len(y),np.float32)
     low=np.maximum(a,b);high=np.minimum(a,b)
+    positive_support=(high>H.STRICT_AUTO_TAP_THRESHOLD) if strict else (high>=PROMOTE)
     out=y.copy();out[unsure]=-1
     # Carried unknowns may resolve in either direction, using the same
     # conservative two-round agreement as the automatic cleaning policy.
     out[(y<0)&(low<=REJECT)]=0
-    out[(y<0)&(high>=PROMOTE)]=1
+    out[(y<0)&positive_support]=1
     # Restore uncertain original labels only with consistent support.
     out[unsure&(y==0)&(low<=REJECT)]=0
-    out[unsure&(y==1)&(high>=PROMOTE)]=1
+    out[unsure&(y==1)&positive_support]=1
     # Do not remove a real contact just because its leading/trailing rows
     # score low. Delete a V10 TAP only if its whole original block is low.
     for lo,hi in runs(y==1):
         if np.all(low[lo:hi+1]<=REJECT):
             out[lo:hi+1]=0
     # Use consistent self-learning scores, not fixed-length windows.
-    out[unsure&(y==0)&(high>=PROMOTE)]=1
+    out[unsure&(y==0)&positive_support]=1
     cert=np.where(out==1,high,np.where(out==0,1-low,0)).astype(np.float32)
     return out,cert
 
@@ -136,7 +137,7 @@ def review_state(st,cache=None):
         saved=cache["file_stats"].get(sha)
         if saved is None or saved[0]!=key:
             auto,teacher,final=cache["arrays"][sha]
-            y,human,ignored,promoted=H.effective_labels(auto,history,teacher,final)
+            y,human,ignored,promoted=H.effective_labels(auto,history,teacher,final,strict=row["kind"]=="SWIPE")
             mask=y<0;actionable=mask&~ignored
             blocks=list(runs(actionable));all_blocks=list(runs(mask))
             stats=dict(rows=len(y),tap=int((y==1).sum()),negative=int((y==0).sum()),
@@ -153,6 +154,7 @@ def review_state(st,cache=None):
             pending.append(stats["pending"]);review_rows+=stats["pending"]["rows"];review_regions+=stats["pending"]["regions"]
     pending.sort(key=lambda p:(-p["rows"],p["sha"]))
     result=dict(run=run_id,cycle=int(latest.get("cycle",1)),ready=total==0,manual_ready=review_rows==0,
+        upgrade_required=latest.get("policy",POLICY)!=POLICY,
         uncertain_rows=total,uncertain_regions=regions,uncertain_files=unknown_files,
         review_rows=review_rows,review_regions=review_regions,review_files=len(pending),
         boundary_rows=boundary_rows,boundary_regions=boundary_regions,boundary_promoted_rows=boundary_promoted,
@@ -171,12 +173,22 @@ def require_resolved(st,cache=None):
 
 def training_gate(st,cache=None,*,allow_unresolved=False):
     """A deliberate partial-label fit is allowed; the strict path remains."""
+    latest=status(st)["latest"]
+    if latest and latest.get("policy",POLICY)!=POLICY:
+        raise RuntimeError("Start Next learning round to rebuild V10 labels with no WL and strict SWIPE; saved human reviews are preserved.")
     if not allow_unresolved:return require_resolved(st,cache)
     gate=review_state(st,cache)
     if gate["run"] is None:raise RuntimeError("Complete the first learning round")
     if not gate["resolved_tap_rows"] or not gate["resolved_not_tap_rows"]:
         raise RuntimeError("Resolved training data must contain TAP and NOT TAP samples")
     return gate
+
+def effective_record(row):
+    """Logical category is independent of the canonical roadmap path."""
+    original=row.get("source_kind",row["kind"])
+    kind=BF.B.F.tap_category(original,Path(row["path"]).name)
+    return dict(row,source_kind=original,kind=kind,subtype=E.subtype(kind,Path(row["path"]).name))
+
 
 def _records(st):
     # Use the existing checked recording inventory, not old event labels.
@@ -196,7 +208,7 @@ def _records(st):
             rec=expected.get(row["path"].removesuffix(".gz"))
             if rec is None or rec.fold_id!=row["fold"] or rec.category!=row["kind"]:
                 raise RuntimeError("Recording no longer matches canonical roadmap: "+row["path"])
-        return rows
+        return [effective_record(r) for r in rows]
     contact=E.ContactModel()
     rows=[];seen={}
     for rec in client.get_records("DATA_TAP"):
@@ -216,12 +228,14 @@ def _records(st):
         rows.append(dict(sha=sha,path=rel,fold=rec.fold_id,kind=rec.category,
             subtype=E.subtype(rec.category,path.name),quality="checked"))
         if len(rows)%50==0:print("SELFLEARN INVENTORY",len(rows),"checked recordings",flush=True)
-    return rows
+    return [effective_record(r) for r in rows]
 
 def prepare(st,row,names,cache,baseline=None):
     sha=row["sha"];rel=row["path"].removesuffix(".gz")
     src=E.data_path(row["path"])
     df,_=E.read_df(src,sha)
+    src,df=BF.B.no_wl_copy(df,rel,sha,st.path/"selflearn"/"DATA_TAP_NO_WL")
+    BF.B.F.assert_no_wl(names)
     if baseline is None:
         y,info=BF.B.labels(df,row["kind"],Path(rel).name,"v10",src)
     else:
@@ -231,10 +245,9 @@ def prepare(st,row,names,cache,baseline=None):
     ts=df["Timestamp"].to_numpy(np.int64)
     t=(ts-ts[0]).astype(np.float64)
     # Reuse the existing nominal/augmented 95-feature cache if available.
-    key=E.digest(json.dumps([R.POLICY,BF.BINARY_POLICY,BF.B.AUG.VERSION,names],sort_keys=True).encode())[:20]
-    old=st.path/"reference64"/"cache"/key/(sha+".features.npz")
+    key=E.digest(json.dumps([POLICY,R.POLICY,BF.BINARY_POLICY,BF.B.AUG.VERSION,names],sort_keys=True).encode())[:20]
     local=cache/key;local.mkdir(parents=True,exist_ok=True)
-    path=old if old.is_file() else local/(sha+".features.npz")
+    path=local/(sha+".features.npz")
     if not path.exists():
         x=BF.feature_matrix(df,rel,names)
         aug=BF.feature_matrix(df,rel,names,BF.B.AUG.draw(Path(rel).name)) if row["fold"] in E.DEV else x
@@ -321,6 +334,7 @@ def save_labels(folder,it,state,certainty,previous,current,ever,validation=False
         tmp,index=False,compression="gzip",float_format="%.7g")
     tmp.replace(csv)
     return dict(sha=sha,path=row["path"],fold=row["fold"],kind=row["kind"],
+                source_kind=row.get("source_kind",row["kind"]),subtype=row.get("subtype",row["kind"].lower()),
                 validation_original=validation,**counts(y,state,ever))
 
 def validation_report(model,items):
@@ -344,6 +358,9 @@ def run(st,rounds=ROUNDS):
     if st.get("final_used"):raise RuntimeError("Final fold already opened")
     if not 2<=rounds<=5:raise ValueError("Use 2–5 self-learning rounds")
     parent=status(st)["latest"]
+    # Recompute automatic baselines and model scores on upgrade. Human review
+    # history is independent of run IDs; old auto batches are not carried.
+    if parent and parent.get("policy")!=POLICY:parent=None
     previous_folder=None;previous_rows={}
     if parent:
         parent,previous_folder,old_rows=completed_round(st,parent)
@@ -362,7 +379,8 @@ def run(st,rounds=ROUNDS):
         if {r["fold"] for r in rows}!={1,2,3,4}:raise RuntimeError("Checked inventory must contain development folds 1–3 and validation 4")
         if parent and set(previous_rows)!={r["sha"] for r in rows}:
             raise RuntimeError("Recording inventory changed; cannot continue this labeling cycle")
-        names=BF.B.F.legacy_model_inputs()
+        names=[n for n in BF.B.F.legacy_model_inputs() if not BF.B.F.is_wl_derived(n)]
+        BF.B.F.assert_no_wl(names)
         baseline_signature=parent.get("v10_signature") if parent else None
         baseline_signature=baseline_signature or BF.B.label_signature("v10")
         # Only development features are prepared before fitting. Validation
@@ -395,7 +413,7 @@ def run(st,rounds=ROUNDS):
             it["human"]=[z for z in reviews if not z.get("auto_batch")]
             it["y"],it["human_mask"]=H.apply(it["auto_input"],it["human"])
             if row["kind"] in E.POS:
-                it["y"],it["boundary_ignored"],_=H.refine_boundaries(it["y"],it["human_mask"],prior_teacher,prior_final)
+                it["y"],it["boundary_ignored"],_=H.refine_boundaries(it["y"],it["human_mask"],prior_teacher,prior_final,strict=row["kind"]=="SWIPE")
             else:it["boundary_ignored"]=np.zeros(len(it["y"]),bool)
             if not np.isin(it["y"],[-1,0,1]).all():raise RuntimeError("Invalid carried label state")
             dev[row["fold"]].append(it)
@@ -438,7 +456,7 @@ def run(st,rounds=ROUNDS):
                     masks=clean_pair(other,masks)
             for i,it in enumerate(dev[fold],1):
                 row=it["row"];sha=row["sha"]
-                state,certainty=resolve(it["y"],previous[sha],predictions[sha],uncertain[sha],row["kind"] in E.NEG)
+                state,certainty=resolve(it["y"],previous[sha],predictions[sha],uncertain[sha],row["kind"] in E.NEG,strict=row["kind"]=="SWIPE")
                 # Re-evaluate ignored shoulders using the new pair of scores.
                 # They may reappear in the manual queue if the topology changes.
                 state[it["boundary_ignored"]]=-1
@@ -500,7 +518,7 @@ def run(st,rounds=ROUNDS):
             totals=totals,folds=summaries,validation=comparison,feature_count=len(names),
             human_revision=human_revision,selflearn_review_revision=human_revision_new,
             human_audit={str(step):{k:R.summarize(v) for k,v in kinds.items()} for step,kinds in audit.items()},
-            v10_signature=baseline_signature,budget_bytes=BUDGET,
+            v10_signature=baseline_signature,budget_bytes=BUDGET,wl_free=True,strict_swipe_threshold=H.STRICT_AUTO_TAP_THRESHOLD,
             duration_s=time.time()-started,note="Development scores compare against imperfect V10 labels, not physical truth. Validation fold 4 is never relabeled or fitted. Certainty is stable model score support, not a calibrated probability of correctness.")
         E.atomic_json(folder/"manifest.json",manifests)
         E.atomic_json(folder/"report.json",report)
@@ -514,7 +532,7 @@ def run(st,rounds=ROUNDS):
 def copy_labels(st,records,label_dir,*,allow_unresolved=False):
     training_gate(st,allow_unresolved=allow_unresolved)
     latest,folder,rows=completed_round(st)
-    if latest.get("policy") not in (POLICY,*PREVIOUS_POLICIES):raise RuntimeError("Run V10 self-learning first")
+    if latest.get("policy")!=POLICY:raise RuntimeError("Run a fresh V10 WL-free learning round first")
     manifest={r["sha"]:r for r in rows}
     if set(manifest)!={r["sha"] for _,r in records}:raise RuntimeError("Recording inventory changed; rerun self-learning")
     summaries=[]
@@ -533,7 +551,7 @@ def copy_labels(st,records,label_dir,*,allow_unresolved=False):
         if row["kind"] in E.NEG and np.any(y!=0):raise RuntimeError("Hard negative relabeled")
         human=np.zeros(len(y),bool);ignored=human.copy();promoted=human.copy()
         if row["fold"] in E.DEV and row["kind"] in E.POS:
-            y,human,ignored,promoted=H.effective_labels(y,human_reviews.get(row["sha"],[]),teacher,final)
+            y,human,ignored,promoted=H.effective_labels(y,human_reviews.get(row["sha"],[]),teacher,final,strict=row["kind"]=="SWIPE")
         if np.any(y<0) and not (allow_unresolved and row["fold"] in E.DEV and row["kind"] in E.POS):
             raise RuntimeError("Uncertain labels remain: "+row["path"])
         rel=BF.B._rel(rec);path=label_dir/rec.category/(Path(rel).name+".npy")
@@ -560,7 +578,7 @@ def training_records(st,*,allow_unresolved=False):
     result=[]
     for row in rows:
         rec=lookup.get(row["path"].removesuffix(".gz"))
-        if rec is None or rec.category!=row["kind"] or rec.fold_id!=row["fold"]:
+        if rec is None or rec.category!=row.get("source_kind",row["kind"]) or rec.fold_id!=row["fold"]:
             raise RuntimeError("Recording does not match F1 roadmap")
         result.append((rec,row))
     return client,result,{}

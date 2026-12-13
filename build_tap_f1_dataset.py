@@ -95,28 +95,46 @@ def _ctx():
     return mp.get_context("forkserver") if "forkserver" in mp.get_all_start_methods() else None
 
 
-@lru_cache(maxsize=4)
-def _v11_raw_columns(manifest):
-    return json.loads(Path(manifest).read_text())["raw_cols"]
+def no_wl_frame(df):
+    return df.loc[:,[n for n in df.columns if not F.is_wl_derived(n)]]
+
+
+def no_wl_copy(df,rel,sha,root):
+    """Separate gzip CSV; retain all non-WL columns, row order and original filename."""
+    rel=Path(rel)
+    if not re_full_sha(sha):
+        raise ValueError("Invalid source SHA")
+    kind=F.tap_category(rel.parent.name,rel.name)
+    name=rel.name.removesuffix(".gz")+".gz"
+    dst=Path(root)/sha/kind/name
+    clean=no_wl_frame(df)
+    F.assert_no_wl(clean.columns)
+    if not dst.is_file():
+        dst.parent.mkdir(parents=True,exist_ok=True)
+        tmp=dst.with_name(dst.name+".tmp-"+str(os.getpid()))
+        try:
+            clean.to_csv(tmp,index=False,compression="gzip")
+            os.replace(tmp,dst)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return dst,clean
+
+
+def re_full_sha(sha):
+    return isinstance(sha,str) and len(sha)==64 and all(x in "0123456789abcdef" for x in sha)
 
 
 @lru_cache(maxsize=4)
-def _v11_source_map(manifest):
-    doc=json.loads(Path(manifest).read_text())
-    root=Path(doc["dataset"]).resolve()
-    return {r["path"].removesuffix(".gz"):root/r["copy"] for r in doc["records"]}
+def _v10_source_map(manifest):
+    return {k:Path(v) for k,v in json.loads(Path(manifest).read_text()).items()}
 
 
 def _source(rel):
-    # Only the isolated V11 final-training worker sets this environment
-    # variable. Canonical paths/fold IDs stay unchanged for the standard
-    # trainer, while every feature build reads the physical WL-free copy.
-    manifest=os.environ.get("TAP_V11_SOURCE_MANIFEST")
+    manifest=os.environ.get("TAP_V10_NO_WL_MANIFEST")
     if manifest and str(rel).startswith("DATA_TAP/"):
-        path=_v11_source_map(manifest).get(str(rel).removesuffix(".gz"))
-        if path is None or not path.is_file():
-            raise FileNotFoundError("Missing V11 duplicate for "+str(rel))
-        return path
+        p=_v10_source_map(manifest).get(str(rel).removesuffix(".gz"))
+        if p is None or not p.is_file():raise FileNotFoundError("Missing WL-free recording: "+str(rel))
+        return p
     p = DATA / rel
     return p if p.exists() else p.with_name(p.name + ".gz")
 
@@ -134,11 +152,12 @@ def labels(df, folder, name, preset, src):
     if preset == "v10rescue":
         return RESCUE.label_frame(df, folder, name)
     if preset == "v10":
+        folder=F.tap_category(folder,name)
         if folder not in V10.POSITIVE_FOLDERS:
             return np.zeros(len(df), np.int8), dict(status="hard_negative")
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            rep, _, _, out = V10.process_positive_file(Path(src), Path(src).parent.parent, Path(src), 1)
+            rep, _, _, out = V10.process_positive_file(Path(src), Path(src).parent.parent, Path(src), 1, strict_motion=folder=="SWIPE")
         return (out["state"].to_numpy() > 0).astype(np.int8), dict(status=rep.status, cycles=rep.press_cycles,
                                                                     accepted=rep.accepted_events)
     teacher = None
@@ -225,11 +244,6 @@ def base_fields(df, rel, lite, aug=False, placement=None):
     aug: the recording's training augmentation (tap_f1_augment.draw, seeded by its file name) is applied to the EMG
     PSD codes and WL first, so Lean-lite is computed from the changed WL, as the firmware would."""
     raw_cols = [c for c in df.columns if c.startswith("p_core->")]
-    manifest=os.environ.get("TAP_V11_SOURCE_MANIFEST")
-    if manifest:
-        # Stable common schema/order even if one recording logs extra fields.
-        raw_cols=_v11_raw_columns(manifest)
-        if lite:raise ValueError("Lean-lite forbidden in V11")
     B = df[raw_cols].to_numpy(np.float32)
     if placement is not None:
         B = AUG.apply(B, raw_cols, placement)
