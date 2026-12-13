@@ -234,6 +234,20 @@ def create_app(st,token,*,no_auth=False):
                     human_revision=st.get("selflearn_review_revision",0),gate=g,final=final_result(),
                     leases=H.leases(st,run) if run else [])
 
+    # Read-only diagnostics; expensive final inference is cached separately
+    # from review state and never holds the review/training mutex.
+    comparison_mutex=threading.Lock()
+
+    @app.get("/api/comparison/{run}",dependencies=protected)
+    def comparison(run:str):
+        from . import comparison as C
+        try:
+            with comparison_mutex:
+                final=st.get("latest_student")
+                return C.build(st,run,final_run=final)
+        except (ValueError,RuntimeError,OSError,KeyError) as e:
+            raise HTTPException(409,str(e)) from e
+
     @app.post("/api/start",dependencies=protected)
     def start(body:Start):
         with mutex:

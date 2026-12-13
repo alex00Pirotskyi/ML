@@ -18,7 +18,12 @@
 </section>
 <details id="results" class="card" hidden><summary><strong>Model performance &amp; confusion matrices</strong></summary>
  <h2>Results · baseline vs cleaned</h2><div class="metrics" id="metrics"></div>
+ <h2 style="margin-top:18px">Matched validation · fold 4</h2>
  <div id="validation"></div><div class="matrix" id="matrices"></div>
+ <p class="small" id="comparisonNote">Loading matched validation metrics from the saved probability traces.</p>
+ <div class="bar" style="margin-top:18px"><h2 class="grow" style="margin:0">Probability curves by gesture</h2><label>Minimum consecutive samples <select id="curveLength"><option value="1">1+</option><option value="2">2+</option><option value="3">3+</option><option value="4" selected>4+</option><option value="5">5+</option><option value="6">6+</option><option value="8">8+</option><option value="10">10+</option><option value="12">12+</option><option value="16">16+</option><option value="20">20+</option><option value="32">32+</option></select></label><button id="refreshComparison">Refresh comparison</button></div>
+ <p class="small" id="curveNote">Each uninterrupted probability curve at or above 0.85 counts once if it reaches the selected length. These are raw observed curves, not simulated clicks or rates per minute.</p>
+ <div id="curveTable" style="overflow-x:auto"></div>
  <p class="small">Fold 4 uses unchanged V10 reference labels. Human-event metrics use saved reviews for evaluation only. Neither is proof of perfect physical TAP recognition.</p>
  <p class="small">Saved labels and models: <code id="folder"></code></p>
 </details>
@@ -129,20 +134,94 @@ function updateSessions(rows){
  $('sessionName').hidden=!!$('session').value;
 }
 $('session').onchange=()=>{$('sessionName').hidden=!!$('session').value};
-function renderResults(q){
+let comparisonData=null,comparisonKey='',comparisonRequest=0,comparisonRun=null,comparisonFinal=null;
+try{const saved=localStorage.getItem('v10-curve-length');if(saved&&[...$('curveLength').options].some(o=>o.value===saved))$('curveLength').value=saved}catch(e){}
+function metricValue(v,fmt=pct){return v==null?'—':fmt(v)}
+function renderCurves(data){
+ if(!data)return;
+ const n=Number($('curveLength').value),models=data.models,keys=Object.keys(models);
+ const labels={original:'Original',cleaned:'Cleaned',optimized:'Optuna'};
+ const groups=[...new Set(keys.flatMap(k=>Object.keys(models[k].groups)))].sort((a,b)=>{
+  const negative=k=>!!keys.some(m=>models[m].groups[k]?.negative);
+  return Number(negative(b))-Number(negative(a))||a.localeCompare(b)
+ });
+ const rows=groups.map(g=>{
+  const base=keys.map(k=>models[k].groups[g]).find(Boolean);
+  return [g+(base?.negative?' · noise':''),num(base?.recordings||0),num(base?.reference_curves||0),...keys.map(k=>{
+   const stats=models[k].groups[g];if(!stats)return '—';
+   const count=Object.entries(stats.length_histogram).reduce((s,[len,value])=>s+(Number(len)>=n?Number(value):0),0);
+   return num(count)+' / '+num(stats.curves)
+  })]
+ });
+ $('curveTable').replaceChildren(table(['Gesture','Files','V10 TAP curves',...keys.map(k=>labels[k]+' ≥'+n+' / all')],rows));
+ $('curveNote').textContent='Raw score ≥ '+data.threshold.toFixed(2)+' · '+n+'+ consecutive observed samples · break at missing rows or timestamp gaps > '+data.max_gap_ms.toFixed(2)+' ms. Each qualifying curve counted once; values are qualifying / all curves. Noise groups should ideally be zero. No per-minute normalization or simulated clicks.';
+}
+function renderComparison(data){
+ comparisonData=data;
+ const models=data.models,keys=Object.keys(models),labels={original:'Original 64 KiB',cleaned:'Cleaned 64 KiB',optimized:'Optuna winner'};
+ const row=(label,fn,format=pct)=>[label,...keys.map(k=>metricValue(fn(models[k],k),format))];
+ const op=data.optuna;
+ const rows=[
+  row('Optuna CV F1 (folds 1–3)',(m,k)=>k==='optimized'?op?.cv_f1:null),
+  row('Optuna native holdout F1',(m,k)=>k==='optimized'?op?.holdout_f1:null),
+  row('Optuna training F1',(m,k)=>k==='optimized'?op?.train?.f1:null),
+  row('Matched trainer-row F1',m=>m.trainer.f1),
+  row('Matched trainer-row precision',m=>m.trainer.precision),
+  row('Matched trainer-row recall',m=>m.trainer.recall),
+  row('Matched trainer rows',m=>m.trainer.n,num),
+  row('Full-recording F1',m=>m.full.f1),
+  row('Full-recording precision',m=>m.full.precision),
+  row('Full-recording recall',m=>m.full.recall),
+  row('Full-recording rows',m=>m.full.n,num)
+ ];
+ $('validation').replaceChildren(table(['Validation · same fold 4',...keys.map(k=>labels[k])],rows));
+ $('matrices').replaceChildren(...keys.map(k=>matrix(labels[k]+' · trainer rows',models[k].trainer)));
+ if(op?.holdout&&data.native_holdout_matches===false)$('matrices').append(matrix('Optuna · native holdout',op.holdout));
+ let note='Trainer-row metrics follow the standard binary F1 row thinning and file-minimum policy. Full-recording metrics include all scored rows. ';
+ note+=data.optuna?'The saved Optuna winner is evaluated on these same recordings. Native trainer F1 is shown separately. ':'Optuna winner appears after final training completes for this same learning run. ';
+ if(!data.optuna)note+='The final feature-schema finite-row filter is not yet available. ';
+ else if(data.native_holdout_matches===true)note+='Recomputed Optuna holdout confusion matches the native trainer exactly. ';
+ else if(data.native_holdout_matches===false)note+='Native and recomputed holdout confusion differ; the latter uses direct feature extraction instead of the serialized trainer CSV. ';
+ note+='Reference models retain their fixed training configuration; their holdout scores are not Optuna CV scores.';
+ $('comparisonNote').textContent=note;
+ renderCurves(data)
+}
+async function loadComparison(runId,final,force=false){
+ if(!runId)return;
+ const key=runId+':'+(final?.id||'');
+ if(!force&&comparisonKey===key)return;
+ comparisonKey=key;comparisonRun=runId;comparisonFinal=final;
+ const seq=++comparisonRequest;
+ $('comparisonNote').textContent='Reading saved probability curves'+(final?.id?' and evaluating the saved Optuna winner':'')+'…';
+ $('refreshComparison').disabled=true;
+ try{
+  const data=await api('comparison/'+encodeURIComponent(runId));
+  if(seq!==comparisonRequest)return;
+  renderComparison(data)
+ }catch(e){
+  if(seq!==comparisonRequest)return;
+  $('comparisonNote').textContent='Comparison unavailable: '+(e.message||String(e))+' · Refresh to retry.';
+ }finally{if(seq===comparisonRequest)$('refreshComparison').disabled=false}
+}
+$('curveLength').onchange=()=>{try{localStorage.setItem('v10-curve-length',$('curveLength').value)}catch(e){}renderCurves(comparisonData)};
+$('refreshComparison').onclick=()=>loadComparison(comparisonRun,comparisonFinal,true);
+function renderResults(q,final){
  if(!q){$('results').hidden=true;return}
- if(resultKey===q.run)return;resultKey=q.run;$('results').hidden=false;
- const t=q.totals,v=q.validation,b=v.v10,c=v.selflearn;
- $('metrics').replaceChildren(metric('Recovered TAP rows',num(t.recovered_tap_rows),'State 0 → 1'),metric('Removed TAP rows',num(t.removed_tap_rows),'State 1 → 0'),metric('Uncertain rows',num(t.uncertain),'Excluded from training'),metric('Row F1',pct(c.rows.f1),pct(b.rows.f1)+' before cleaning'));
- const a=q.human_audit?.['1']?.all,z=q.human_audit?.[String(q.rounds)]?.all;
- if(a&&z)$('metrics').append(metric('Reviewed event F1',pct(z.f1),pct(a.f1)+' before cleaning'));
- const rows=[['Row F1',pct(b.rows.f1),pct(c.rows.f1)]];
- for(const k of Object.keys({...b.v10_event_proxy,...c.v10_event_proxy}))rows.push([k+' recall',pct(b.v10_event_proxy[k]?.recall),pct(c.v10_event_proxy[k]?.recall)]);
- for(const k of Object.keys({...b.negative,...c.negative})){
-  const fmt=x=>x==null?'—':x.toFixed(2);rows.push([k+' false clicks/min',fmt(b.negative[k]?.fp_min),fmt(c.negative[k]?.fp_min)])}
- $('validation').replaceChildren(table(['Validation fold 4','Original','Cleaned'],rows));
- $('matrices').replaceChildren(matrix('Original V10 model',b.rows),matrix('Cleaned model',c.rows));
- $('folder').textContent=q.folder
+ if(resultKey!==q.run){
+  resultKey=q.run;$('results').hidden=false;comparisonData=null;
+  const t=q.totals,v=q.validation,b=v.v10,c=v.selflearn;
+  $('metrics').replaceChildren(metric('Recovered TAP rows',num(t.recovered_tap_rows),'State 0 → 1'),metric('Removed TAP rows',num(t.removed_tap_rows),'State 1 → 0'),metric('Uncertain rows',num(t.uncertain),'Excluded from training'),metric('Full-recording row F1',pct(c.rows.f1),pct(b.rows.f1)+' before cleaning'));
+  const a=q.human_audit?.['1']?.all,z=q.human_audit?.[String(q.rounds)]?.all;
+  if(a&&z)$('metrics').append(metric('Reviewed event F1',pct(z.f1),pct(a.f1)+' before cleaning'));
+  const rows=[['Full-recording F1',pct(b.rows.f1),pct(c.rows.f1)]];
+  for(const k of Object.keys({...b.v10_event_proxy,...c.v10_event_proxy}))rows.push([k+' event recall',pct(b.v10_event_proxy[k]?.recall),pct(c.v10_event_proxy[k]?.recall)]);
+  $('validation').replaceChildren(table(['Validation fold 4','Original','Cleaned'],rows));
+  $('matrices').replaceChildren(matrix('Original V10 · full rows',b.rows),matrix('Cleaned · full rows',c.rows));
+  $('curveTable').replaceChildren();
+  $('folder').textContent=q.folder
+ }
+ const matchingFinal=final?.report?.selflearn_run===q.run?final:null;
+ loadComparison(q.run,matchingFinal)
 }
 function stageText(p){
  if(!p)return 'Ready';
@@ -170,7 +249,7 @@ async function poll(){
   else if(busy&&p?.files&&p.total_files){progress.max=p.total_files;progress.value=p.files}else if(busy){progress.removeAttribute('value')}else{progress.max=1;progress.value=p?.stage==='complete'?1:0}
   $('summary').textContent=q.job.error||p?.error||(busy?'Worker running: '+q.job.action+'. Review is locked until the new result is complete.':q.latest?'Confident TAP shoulders are automatically refined. Gray boundaries stay -1 and are skipped; only yellow events need review.':'Enter a name and press Start to launch V10 self-learning.');
   if(q.job.error)err(new Error(q.job.error));
-  $('log').textContent=q.job.log||'';renderResults(q.latest);
+  $('log').textContent=q.job.log||'';renderResults(q.latest,q.final);
   if(session&&q.plot_run&&q.available){
    // A completed generation is the only editable round. Never replace
    // the active recording while a claim or answer is in flight.
@@ -202,7 +281,7 @@ function renderGate(g){
 }
 function renderFinal(result){
  finalResult=result;$('finalResult').hidden=!result;
- if(result){const w=result.report.winner||{},snapshot=result.report.label_snapshot;$('finalInfo').textContent='Run '+result.id+' · CV F1 '+pct(w.cv_f1)+' · '+num(w.bytes||w.size_bytes)+' bytes'+(snapshot?' · '+num(snapshot.excluded_uncertain_rows)+' uncertain samples excluded':'')+' · '+result.folder}
+ if(result){const w=result.report.winner||{},snapshot=result.report.label_snapshot;$('finalInfo').textContent='Run '+result.id+' · CV F1 '+pct(w.cv_f1)+' · Fold 4 F1 '+pct(w.f1)+' · '+num(w.bytes||w.size_bytes)+' bytes'+(snapshot?' · '+num(snapshot.excluded_uncertain_rows)+' uncertain samples excluded':'')+' · '+result.folder}
 }
 $('download').onclick=async()=>{
  if(!finalResult)return;
