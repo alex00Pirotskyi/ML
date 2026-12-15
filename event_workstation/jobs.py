@@ -63,7 +63,9 @@ class Jobs:
         fd=None
         try:
             fd=os.pidfd_open(pid,0)
-            args=Path(f"/proc/{pid}/cmdline").read_bytes().rstrip(b"\\0").split(b"\\0")
+            # Linux /proc/PID/cmdline separates arguments with NUL bytes.
+            nul=bytes((0,))
+            args=Path(f"/proc/{pid}/cmdline").read_bytes().rstrip(nul).split(nul)
             args=[os.fsdecode(a) for a in args]
             # Match the actual launcher, not an arbitrary process containing
             # 'regression' in a command line or a different state directory.
