@@ -11,6 +11,7 @@ import numpy as np
 from . import log_cadence as LC
 
 POLICY = "v2-cadence-aware-readiness-v3"
+ROBUST_POLICY = "v2-evidence-aware-readiness-v4"
 CORE = 4
 MAX_GAP = 1.5 * (1000.0 / 225.0)
 WARMUP_MS = 1100.0
@@ -34,7 +35,30 @@ def _best(score, lo, hi):
     return int(lo + np.argmax(score[lo:hi + 1]))
 
 
-def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=False):
+def evidence_core(t,k,cadence,baseline,score,blocked):
+    """Find a contiguous supported window containing the exact anchor.
+
+    Only move the start earlier when the preceding observations already
+    have contact evidence. Never cross a negative review or a large gap.
+    Keep the causal variant available for comparison.
+    """
+    candidates=[]
+    for start in range(max(0,k-cadence.window+1),k+1):
+        ix=LC.core_indices(t,start,cadence)
+        if not len(ix):continue
+        bad=np.flatnonzero(blocked[ix])
+        if len(bad):ix=ix[:bad[0]]
+        if k not in ix:continue
+        preceding=ix[ix<k]
+        if np.any((baseline[preceding]!=1)&(score[preceding]<.60)):
+            continue
+        evidence=.55*score[ix]+.45*(baseline[ix]==1)
+        candidates.append(((len(ix),float(evidence.mean())-.015*(k-start),start),ix))
+    if candidates:return max(candidates,key=lambda x:x[0])[1]
+    return np.empty(0,dtype=int)
+
+
+def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=False, robust=False):
     """Return readiness, weights, diagnostics and counts for one recording.
 
     Core begins at the confirmed score anchor (causal). The number of
@@ -158,7 +182,9 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     for r in candidates:
         k = r["k"]
         human = r["provenance"].startswith("human")
-        ix = LC.core_indices(t,k,cadence)
+        unknown_mask = explicit_unknown if human else human_unknown
+        ix = (evidence_core(t,k,cadence,baseline,score,human_no|unknown_mask)
+              if robust and wide else LC.core_indices(t,k,cadence))
         if not len(ix):
             record(r, False, "warmup" if t[k] < WARMUP_MS else "no_observed_anchor")
             continue
@@ -172,6 +198,7 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
         # Preserve an observed verified anchor even if an actual large gap
         # or explicit neighboring decision truncates its desired plateau.
         # Partial supervision is counted separately, not as a full core.
+        r["start"] = int(ix[0])
         r["end"] = int(ix[-1])+1
         near = next((a for a in accepted if abs(k - a["k"]) < cadence.window
                      and connected(k,a["k"])), None)
@@ -202,7 +229,7 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     # a merged plateau. Conflicts between distinct anchors stay unknown.
     conflicting = set()
     for a, b in zip(accepted, accepted[1:]):
-        if (b["k"] - a["k"] < (a["end"]-a["k"])+cadence.rearm_rows
+        if (b["start"]-a["end"] < cadence.rearm_rows
                 and connected(a["k"],b["k"])):
             conflicting.update((a["k"], b["k"]))
     valid = []
@@ -233,9 +260,17 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     core_mask = np.zeros(n, bool)
     for r in valid:
         k = r["k"]
-        ix = slice(k, r["end"])
+        ix = slice(r["start"], r["end"])
         y[ix] = 1.
         w[ix] = 3. if r["provenance"].startswith("human") else 1.
+        if robust:
+            # A reviewed peak is real evidence; its neighboring 1.0 rows
+            # are a designed readiness target, not equally certain labels.
+            # Give strong contact evidence full weight and unsupported
+            # shoulders lower weight rather than force them to dominate.
+            supported=(baseline[ix]==1)|(score[ix]>=.60)
+            w[ix]*=np.where(supported,1.,.35)
+            w[k]=3. if r["provenance"].startswith("human") else 1.
         core_mask[ix] = True
 
     # A reviewed NO at an event peak also supplies a short causal
@@ -284,7 +319,7 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
                 break
             y[j] = max(float(y[j]), target)
             w[j] = max(float(w[j]), .6 if r["provenance"].startswith("human") else .35)
-        core_rows = end-k
+        core_rows = end-r["start"]
         full = core_rows==cadence.window
         record(r, True, "cadence_full_readiness" if full else "partial_observed_readiness",
                core_rows, full)
@@ -294,7 +329,7 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
         # but never manufacture missing samples or a separate full plateau.
         k=r["k"]
         covered = representative["k"] not in conflicting and bool(y[k]==1.)
-        full = covered and representative["end"]-representative["k"]==cadence.window
+        full = covered and representative["end"]-representative["start"]==cadence.window
         if (not covered and representative["k"] not in conflicting
                 and r["provenance"]=="human_v2"
                 and not human_no[k] and not explicit_unknown[k]):
