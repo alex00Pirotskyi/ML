@@ -127,7 +127,8 @@ function setRange(a, lo, hi, value) {
   }
   const result = computeCandidates(fixture('TAP', score, baseline));
   assert.equal(result.candidates.length, 2, 'never ask for a decision on every tap in a recording');
-  assert.deepEqual(result.candidates.map(x => x.peak), [10, 35], 'show the two weakest V10-positive events first');
+  assert.equal(result.candidates[0].peak, 10, 'show the weakest V10-positive event first');
+  assert.equal(result.candidates[1].peak, 35, 'show the second-weakest V10-positive event next');
 }
 
 {
