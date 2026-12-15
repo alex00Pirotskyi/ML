@@ -180,6 +180,9 @@ def test_copy_labels_keeps_swipe_taps_and_motion_only_negatives_and_fold4_v10(tm
     V.save_review(st,sid,run,swipe["sha"],32,8,11,1,[8,11],"copy-swipe-tap")
     V.save_review(st,sid,run,swipe["sha"],32,20,24,0,None,"copy-swipe-motion","MOTION_ONLY")
     refresh_review_revision(st,sid,run)
+    saved_reviews=V._all_reviews(st,sid)
+    assert [(r["decision"],r["reason"]) for r in saved_reviews]==[(1,"TAP"),(0,"MOTION_ONLY")]
+    assert next(r for r in rows if r["kind"]=="SWIPE")["sha"]==saved_reviews[0]["sha"]
 
     monkeypatch.setattr(V.E,"data_path",lambda rel:sources[rel])
     monkeypatch.setattr(V.E,"raw",lambda path:path.read_bytes())

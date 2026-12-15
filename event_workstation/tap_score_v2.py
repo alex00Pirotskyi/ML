@@ -562,7 +562,9 @@ def training_gate(st, sid):
             "Before training, manually confirm a real TAP in a SWIPE recording, "
             "mark a motion-only/no-contact interval in a SWIPE recording as NOT TAP, "
             "and review at least one NOT TAP interval. SWIPE recordings are mixed; "
-            "never reject the whole recording."
+            "never reject the whole recording. "
+            f"Current review counts: TAP={tap_decisions}, NOT_TAP={not_tap_decisions}, "
+            f"SWIPE_TAP={swipe_taps}, SWIPE_MOTION_ONLY={swipe_motion_only}."
         )
     return dict(
         run=data["run"], session_id=sid, revision=revision,
