@@ -542,11 +542,27 @@ def train(st,settings):
     if not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Run scan and teacher first")
     if st.get("final_used"):raise RuntimeError("Final fold already opened; use a new independent evaluation set for tuning")
     validate_feature_schema_accessors(NAMES)
+    trials=int(settings.get("trials",OPTUNA_TRIALS))
+    if isinstance(settings.get("trials"),bool) or not 1<=trials<=200:
+        raise ValueError("Regression trials must be an integer from 1 to 200")
+    v2_session=settings.get("tap_score_v2_session")
+    v2_gate=None;v2_reviews_by_sha={}
+    if v2_session:
+        from . import tap_score_v2 as V2
+        v2_gate=V2.regression_training_gate(st,v2_session)
+        v2_data=V2.manifest(st,v2_gate["run"])
+        eligible={r["sha"] for r in v2_data["recordings"]
+                  if r["fold"] in DEV and r["kind"] in POS}
+        for review in V2._all_reviews(st,v2_session):
+            if review["sha"] in eligible:
+                v2_reviews_by_sha.setdefault(review["sha"],[]).append(review)
+        if not any(int(r["decision"])==1 for rows in v2_reviews_by_sha.values() for r in rows):
+            raise RuntimeError("No human-confirmed TAP anchors were found for temporal regression")
     stamp=time.strftime("%Y%m%d-%H%M%S")+"-"+str(time.time_ns()%1000000)
     out=st.path/"students"/stamp;out.mkdir(parents=True)
     work=out/"_work";work.mkdir()
     st.set("active_student",stamp)
-    train_progress(out,"snapshot")
+    train_progress(out,"snapshot",total=trials)
     # Only development folds provide training labels. Fold 4 is reused
     # for model selection, not represented as an independent test set.
     with st.connect() as c:
@@ -556,6 +572,15 @@ def train(st,settings):
                "fold":r["fold"],"source":r["source"],"anchor":r["anchor"]} for r in rows]
     atomic_json(out/"events.json",snapshot)
     del rows,snapshot
+    v2_snapshot=None
+    if v2_gate:
+        v2_snapshot={k:v for k,v in v2_gate.items() if k not in ("session_id",)}
+        v2_snapshot["session_id"]=v2_session
+        v2_snapshot["reviewed_recordings"]=len(v2_reviews_by_sha)
+        atomic_json(out/"tap_score_v2_reviews.json",[
+            {k:r[k] for k in ("seq","sha","lo","hi","decision","reason","created")}
+            for group in v2_reviews_by_sha.values() for r in group
+        ])
     review_at_fit=st.get("review_revision",0)
     fit_at_fit=st.get("fit_revision",0)
     caps={k:float(settings.get(k,1.0)) for k in ("finger","fist","hand","other")}
@@ -566,13 +591,13 @@ def train(st,settings):
     atomic_json(out/"progress.json",reports)
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     try:
-        train_progress(out,"validation")
+        train_progress(out,"validation",total=trials)
         val=validation_records(st,VALID)
         # Generate each target variant once per immutable snapshot. Store
         # sampled matrices on disk; no duplicate giant arrays across trials.
         for shape in ("tight","wide"):
-            train_progress(out,"prepare_"+shape)
-            X,y,w,info=assemble(st,shape=="wide")
+            train_progress(out,"prepare_"+shape,total=trials)
+            X,y,w,info=assemble(st,shape=="wide",v2_reviews_by_sha)
             for name,arr in (("X",X),("y",y),("w",w)):
                 np.save(work/f"{shape}_{name}.npy",arr,allow_pickle=False)
             matrices[shape]=info
@@ -591,7 +616,7 @@ def train(st,settings):
             ("tight",2,100,8.),("wide",2,100,8.),
             ("tight",3,80,3.),("wide",3,80,3.),
         ]
-        for shape,depth,trees,core in seeds[:OPTUNA_TRIALS]:
+        for shape,depth,trees,core in seeds[:trials]:
             study.enqueue_trial(dict(target_shape=shape,max_depth=depth,n_estimators=trees,
                 core_weight=core,learning_rate=.07,min_child_weight=12.,
                 subsample=.9,colsample_bytree=.85,reg_lambda=3.,reg_alpha=.001))
@@ -609,7 +634,7 @@ def train(st,settings):
                 reg_lambda=trial.suggest_float("reg_lambda",.1,24.,log=True),
                 reg_alpha=trial.suggest_float("reg_alpha",.001,1.,log=True),
                 random_state=SEARCH_SEED,n_jobs=threads(),tree_method="hist",max_bin=128)
-            train_progress(out,"optuna",len(reports),trial=trial.number+1)
+            train_progress(out,"optuna",len(reports),total=trials,trial=trial.number+1)
             X,y,w=[np.load(work/f"{shape}_{name}.npy",mmap_mode="r",allow_pickle=False) for name in ("X","y","w")]
             model=XGBRegressor(objective="reg:squarederror",**params)
             model.fit(X,y,sample_weight=w*np.where(y>=FIRE,core,1.))
@@ -636,7 +661,7 @@ def train(st,settings):
             model_path=_save_candidate(model,out,trial.number)
             candidates.append((key,row,model_path))
             reports.append(row);atomic_json(out/"progress.json",reports)
-            print("OPTUNA",trial.number+1,"/",OPTUNA_TRIALS,row["model"],size,
+            print("OPTUNA",trial.number+1,"/",trials,row["model"],size,
                   "recall",m["recall"],"four",m["four_fraction"],"caps",key[0],flush=True)
             # Multi-objective search: violation, worst recall / robust peak
             # coverage, model size. Final ranking keeps caps first.
@@ -648,8 +673,8 @@ def train(st,settings):
                      values=list(z.values) if z.values is not None else None,
                      metrics=z.user_attrs) for z in study.trials
                 if z.state.is_finished()])
-            train_progress(out,"optuna",len(reports),trial=trial.number+1)
-        study.optimize(objective,n_trials=OPTUNA_TRIALS,n_jobs=1,callbacks=[after_trial],
+            train_progress(out,"optuna",len(reports),total=trials,trial=trial.number+1)
+        study.optimize(objective,n_trials=trials,n_jobs=1,callbacks=[after_trial],
                        show_progress_bar=False)
         if not candidates:raise RuntimeError("No regression model fit in 14 KiB")
         candidates.sort(key=lambda x:(x[0],-x[1]["trial"]),reverse=True)
@@ -675,31 +700,38 @@ def train(st,settings):
         winner=selected[0]
         for name in ("TAP_EVENT.h","model.joblib","model_info.json"):
             shutil.copyfile(out/winner["folder"]/name,out/name)
-        report={"id":stamp,"winner":winner,"trials":reports,"caps":caps,
+        report={"id":stamp,"pipeline":REGRESSION_POLICY,"winner":winner,"trials":reports,"caps":caps,
                 "size_bytes":winner["size_bytes"],"export":winner["export"],
                 "round":st.get("round"),"snapshot_sha256":digest((out/"events.json").read_bytes()),
                 "status":winner["status"],"review_revision":review_at_fit,"fit_revision":fit_at_fit,
+                "tap_score_v2_session":v2_session,"tap_score_v2_review":v2_snapshot,
+                "label_snapshot":v2_snapshot,
                 "readiness":winner["readiness"],"selected_models":selected,
-                "search":{"method":"Optuna TPE multi-objective","requested_trials":OPTUNA_TRIALS,
+                "search":{"method":"Optuna TPE multi-objective temporal regression","requested_trials":trials,
                     "completed_trials":len(reports),"within_budget":len(candidates),
                     "requested_models":TOP_MODELS,"exported_models":len(selected),
                     "export_errors":export_errors,"threshold_optimized":False},
                 "validation_fold":VALID,"final_fold":FINAL,
                 "reference":"fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing; fold 4 used for selection",
-                "four_sample_metric":"conservative observed BLE samples; device run logs required",
-                "firmware":"experimental regression header; clamp and quantize output before gesture rule; not deployed"}
+                "target_policy":"human/teacher event anchor -> nearby measured ACC maximum -> measured 1.0 core -> tapered temporal shoulders; uncertain regions excluded",
+                "four_sample_metric":"Q20-quantized mean of four consecutive observed model runs >= FIRE=17/20, matching the firmware rule",
+                "peak_metric":"fraction of reference TAP events with a model readiness peak >= 0.98 in the event window",
+                "firmware":"temporal regression readiness output; clamp and quantize to Q20 before the exact tap_gestures state machine; not deployed"}
         atomic_json(out/"report.json",report)
         st.set("latest_student",stamp)
-        train_progress(out,"mining",len(reports),exported=len(selected),export_total=TOP_MODELS)
-        try:
-            report["mining"]=mine_student(st,load(out/"model.joblib")["model"],stamp)
-        except Exception as exc:
-            report["mining"]={"error":str(exc)}
-            print("MINING FAILED",str(exc),flush=True)
+        train_progress(out,"mining",len(reports),total=trials,exported=len(selected),export_total=TOP_MODELS)
+        if v2_session:
+            report["mining"]={"skipped":"TAP SCORE V2 owns the next active-learning anchor queue"}
+        else:
+            try:
+                report["mining"]=mine_student(st,load(out/"model.joblib")["model"],stamp)
+            except Exception as exc:
+                report["mining"]={"error":str(exc)}
+                print("MINING FAILED",str(exc),flush=True)
         atomic_json(out/"report.json",report)
-        train_progress(out,"packaging",len(reports),exported=len(selected),export_total=TOP_MODELS)
+        train_progress(out,"packaging",len(reports),total=trials,exported=len(selected),export_total=TOP_MODELS)
         _bundle(out)
-        train_progress(out,"complete",len(reports),exported=len(selected),export_total=TOP_MODELS)
+        train_progress(out,"complete",len(reports),total=trials,exported=len(selected),export_total=TOP_MODELS)
         print("TRAIN COMPLETE",stamp,report["status"],"exported",len(selected),flush=True)
     except BaseException as exc:
         train_progress(out,"failed",len(reports),error=str(exc))
