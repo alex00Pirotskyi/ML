@@ -1,6 +1,7 @@
 """Causal temporal TAP-regression student with firmware-level event validation."""
 from __future__ import annotations
 import json
+from collections import Counter, defaultdict
 import math
 import os
 import sys
@@ -15,6 +16,7 @@ from scipy.optimize import linear_sum_assignment
 from joblib import dump,load
 from xgboost import XGBRegressor,XGBClassifier
 
+from . import temporal_targets as TT
 from .engine import (ROOT,State,SELECT,LIGHT,DEV,VALID,FINAL,POS,NEG,TS,LG,digest,
                      read_df,data_path,atomic_json,decision,proposals,contact_quality,
                      tight_bounds,subtype,ContactModel)
@@ -362,10 +364,11 @@ def _merge_v2_anchor_reviews(events,reviews,t,kind,sha):
     return out
 
 
-def assemble(st,wide=False,v2_reviews_by_sha=None):
+def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None):
     with st.connect() as c:
         recs=list(c.execute("SELECT * FROM rec WHERE fold IN(1,2,3) AND quality='checked' ORDER BY sha"))
     xx=[];yy=[];ww=[];n=omitted=0
+    totals=Counter();by_kind=defaultdict(Counter);by_subtype=defaultdict(Counter)
     for i,r in enumerate(recs):
         path=data_path(r["path"])
         df,_=read_df(path,r["sha"])
@@ -374,9 +377,22 @@ def assemble(st,wide=False,v2_reviews_by_sha=None):
             ev=[dict(z) for z in c.execute(LIGHT+" AND e.sha=? ORDER BY e.at",(r["sha"],))]
             mined=[z[0] for z in c.execute("SELECT at FROM gold_hard_negative WHERE sha=?",(r["sha"],))]
         t=s["t"]
-        if v2_reviews_by_sha and r["sha"] in v2_reviews_by_sha:
-            ev=_merge_v2_anchor_reviews(ev,v2_reviews_by_sha[r["sha"]],t,r["kind"],r["sha"])
-        y,w,k,skip=make_targets(t,ev,r["kind"],s,p,wide)
+        if v2_score_run is not None and r["kind"] in POS:
+            from . import tap_score_v2 as V2
+            path_score=V2._run_folder(st,v2_score_run)/"scores"/(r["sha"]+".npz")
+            with np.load(path_score,allow_pickle=False) as z:
+                if not np.array_equal(z["timestamp"],df["Timestamp"].to_numpy(np.int64)):
+                    raise RuntimeError("V2 score timestamp mismatch: "+r["path"])
+                baseline=z["baseline"].copy()
+                score=z["score"].copy()
+            reviews=(v2_reviews_by_sha or {}).get(r["sha"],[])
+            y,w,trace,stats=TT.build(t,baseline,score,reviews,r["kind"],s,p,ev,wide)
+            k=stats["unique_trainable_events"];skip=stats["untrainable_events"]
+            totals.update(stats);by_kind[r["kind"]].update(stats);by_subtype[r["subtype"]].update(stats)
+        else:
+            if v2_reviews_by_sha and r["sha"] in v2_reviews_by_sha:
+                ev=_merge_v2_anchor_reviews(ev,v2_reviews_by_sha[r["sha"]],t,r["kind"],r["sha"])
+            y,w,k,skip=make_targets(t,ev,r["kind"],s,p,wide)
         n+=k;omitted+=skip
         # Stratified row sampling: all supervised positives/edges, dense
         # hard negatives, sparse quiet negatives. No recording IDs as features.
@@ -387,6 +403,14 @@ def assemble(st,wide=False,v2_reviews_by_sha=None):
             if decision(e)==0:
                 center=float(e["human_at"] if e["human_at"] is not None else e["at"])
                 near|=abs(t-center)<=90
+        if v2_score_run is not None and r["kind"] in POS:
+            for review in (v2_reviews_by_sha or {}).get(r["sha"],[]):
+                if int(review["decision"])==0:
+                    lo,hi=int(review["lo"]),int(review["hi"])
+                    near[max(0,lo-4):min(len(t),hi+5)]=True
+            # Keep explicit negative decisions, including isolated reviewed
+            # rows, even when the normal negative stride would skip them.
+            keep|=neg&(w>=3.)
         # Mine false activations exclusively in immutable negative files.
         # Do not let student predictions relabel an ambiguous TAP/SWIPE.
         if r["kind"] in NEG and mined:
@@ -416,8 +440,26 @@ def assemble(st,wide=False,v2_reviews_by_sha=None):
         ni=rng.choice(neg,min(len(neg),600000-len(pi)),replace=False)
         ix=np.sort(np.r_[pi,ni]);X,y,w=X[ix],y[ix],w[ix]
     if not (y==0).any():raise RuntimeError("No supervised negatives")
+    info={"trainable_events":n,"untrainable_events":omitted,"rows":len(y)}
+    if v2_score_run is not None:
+        # Avoid a massive background-to-core weight imbalance without
+        # dropping hard negatives. Optuna still chooses the core multiplier.
+        core=(y==1)
+        negative=(y==0)
+        core_mass=float(w[core].sum(dtype=np.float64))
+        negative_mass=float(w[negative].sum(dtype=np.float64))
+        scale=max(1.,min(20.,.15*negative_mass/max(core_mass,1.)))
+        w[core]*=scale
+        info.update(target_policy=TT.POLICY,target_counts=dict(totals),
+                    by_kind={a:dict(b) for a,b in by_kind.items()},
+                    by_subtype={a:dict(b) for a,b in by_subtype.items()},
+                    core_rows=int(core.sum()),negative_rows=int(negative.sum()),
+                    shoulder_rows=int(((y>0)&~core).sum()),core_weight_scale=scale,
+                    core_mass_before=core_mass,negative_mass=negative_mass,
+                    core_mass_after=float(w[core].sum(dtype=np.float64)))
+        print("TARGET COVERAGE",json.dumps(info),flush=True)
     print("DATA READY",X.shape,"positive events",n,"untrainable",omitted,flush=True)
-    return X,y,w,{"trainable_events":n,"untrainable_events":omitted,"rows":len(y)}
+    return X,y,w,info
 
 def violation(m,caps):
     vals=m["by_kind"]
@@ -619,7 +661,17 @@ def train(st,settings):
         for shape in ("tight","wide"):
             train_progress(out,"prepare_"+shape,total=trials)
             if v2_session:
-                X,y,w,info=assemble(st,shape=="wide",v2_reviews_by_sha)
+                X,y,w,info=assemble(st,shape=="wide",v2_reviews_by_sha,v2_gate["run"])
+                # Persist diagnostics BEFORE fitting. A failed preflight must
+                # not waste an entire Optuna search or ask for more labels.
+                atomic_json(out/"label_summary.json",{**matrices,shape:info})
+                counts=info["target_counts"]
+                yes=counts.get("human_yes",0)
+                covered=counts.get("human_v2_usable",0)
+                if yes!=v2_gate["tap_decisions"]:
+                    raise RuntimeError(f"V2 training snapshot did not consume every YES: {yes}/{v2_gate['tap_decisions']}")
+                if not yes or covered/yes<.80:
+                    raise RuntimeError(f"Temporal target preflight: only {covered}/{yes} human YES anchors covered. Inspect label_summary.json; do not add more reviews blindly.")
             else:
                 X,y,w,info=assemble(st,shape=="wide")
             for name,arr in (("X",X),("y",y),("w",w)):
@@ -738,8 +790,9 @@ def train(st,settings):
                     "export_errors":export_errors,"threshold_optimized":False},
                 "validation_fold":VALID,"final_fold":FINAL,
                 "reference":"fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing; fold 4 used for selection",
-                "target_policy":"human/teacher event anchor -> nearby measured ACC maximum -> measured 1.0 core -> tapered temporal shoulders; uncertain regions excluded",
-                "four_sample_metric":"Q20-quantized mean of four consecutive observed model runs >= FIRE=17/20, matching the firmware rule",
+                "target_policy":TT.POLICY if v2_session else "legacy measured ACC core",
+                "label_diagnostics":matrices,
+                "four_sample_metric":"Q20 mean of four consecutive observed rows >= FIRE=17/20; sparse BLE logs remain an observed-sample proxy",
                 "peak_metric":"fraction of reference TAP events with a model readiness peak >= 0.98 in the event window",
                 "firmware":"temporal regression readiness output; clamp and quantize to Q20 before the exact tap_gestures state machine; not deployed"}
         atomic_json(out/"report.json",report)
