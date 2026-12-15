@@ -147,6 +147,20 @@ def test_score_generation_is_cross_fitted_and_never_opens_fold4(tmp_path,monkeyp
     assert V.manifest(st)["run"]==report["run"]
 
 
+def test_training_gate_does_not_require_a_motion_only_interval_inside_swipe(tmp_path):
+    st=E.State(tmp_path)
+    sid=V.create_session(st,"Swipe taps only")["id"]
+    run,rows=make_manifest(st,sid)
+    swipe=rows[1]
+    V.save_review(st,sid,run,swipe["sha"],32,8,11,1,[8,11],"swipe-contact-tap")
+    V.save_review(st,sid,run,rows[0]["sha"],32,18,20,0,None,"ordinary-not-tap","OTHER")
+    refresh_review_revision(st,sid,run)
+    gate=V.training_gate(st,sid)
+    assert gate["swipe_tap_decisions"]==1
+    assert gate["swipe_motion_only_negatives"]==0
+    assert gate["not_tap_decisions"]==1
+
+
 def test_copy_labels_keeps_swipe_taps_and_motion_only_negatives_and_fold4_v10(tmp_path,monkeypatch):
     st=E.State(tmp_path)
     sid=V.create_session(st,"Training snapshot")["id"]
@@ -214,7 +228,7 @@ def test_review_api_auth_and_training_gate(tmp_path,monkeypatch):
         lambda self,action,settings=None:started.append((action,settings)) or {"started":action})
     monkeypatch.setattr(W.Jobs,"status",lambda self:{"status":"idle"})
     with TestClient(W.create_app(st,"secret")) as c:
-        assert "SWIPE recordings are mixed" in c.get("/tap-score-v2").text
+        assert "SWIPE recordings contain real TAPs with motion artifacts" in c.get("/tap-score-v2").text
         assert c.get("/api/tap-score-v2/status").status_code==401
         auth={"Authorization":"Bearer secret"}
         assert c.get("/api/tap-score-v2/status",headers=auth).status_code==200

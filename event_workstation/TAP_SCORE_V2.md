@@ -7,12 +7,13 @@ directory in tap_score_v2/.
 
 ## Important category rule: SWIPE is mixed data
 
-SWIPE is NOT a hard-negative class. A SWIPE recording can contain real TAP
-contacts together with movement-only artifacts.
+SWIPE is NOT a hard-negative class. A SWIPE recording contains real TAP
+contacts with motion artifacts. It is a TAP source, not a folder to reject.
 
 - A human-confirmed contact interval in a SWIPE recording is TAP = 1.
-- A human-confirmed motion-only/no-contact interval is NOT TAP = 0.
+- A clearly observed motion-only/no-contact interval, if one is present, is NOT TAP = 0.
 - An ambiguous interval is UNCERTAIN = -1 and is excluded from fitting.
+- We do not require a motion-only negative to exist inside every SWIPE recording; do not invent one.
 - No label is inferred for samples outside the exact selected interval.
 - The whole SWIPE recording is never automatically converted to NOT TAP.
 
@@ -69,9 +70,13 @@ automatically promotes or rejects its own predictions.
 
 The final-training gate requires:
 - at least one human-confirmed TAP;
-- at least one human-confirmed NOT TAP;
-- at least one confirmed TAP interval in a SWIPE recording; and
-- at least one MOTION_ONLY/no-contact negative interval in a SWIPE recording.
+- at least one human-confirmed NOT TAP; and
+- at least one confirmed TAP interval in a SWIPE recording.
+
+A MOTION_ONLY/no-contact negative inside a SWIPE recording is useful when a
+real example exists, but it is optional. The system must not pressure the
+reviewer to invent a negative interval in a recording that contains only real
+taps plus motion artifacts.
 
 This is a technical smoke-test gate, not a claim that a tiny reviewed dataset
 is enough for a reliable model. Review examples across participants and

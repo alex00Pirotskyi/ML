@@ -29,7 +29,7 @@ from joblib import dump
 from . import engine as E, selflearn as M, selflearn_review as H
 from . import binary_f1 as BF
 
-POLICY = "tap-score-v2-human-exact-interval-v1"
+POLICY = "tap-score-v2-human-exact-interval-v2"
 ROOT_NAME = "tap_score_v2"
 RUN_RE = re.compile(r"^\d{8}-\d{6}-[a-f0-9]{12}$")
 SESSION_RE = re.compile(r"^[a-f0-9]{32}$")
@@ -557,14 +557,14 @@ def training_gate(st, sid):
     not_tap_decisions = sum(v for (kind, decision, reason), v in counts.items() if decision == 0)
     swipe_taps = counts[("SWIPE", 1, "TAP")]
     swipe_motion_only = counts[("SWIPE", 0, "MOTION_ONLY")]
-    if not tap_decisions or not not_tap_decisions or not swipe_taps or not swipe_motion_only:
+    if not tap_decisions or not not_tap_decisions or not swipe_taps:
         raise RuntimeError(
-            "Before training, manually confirm a real TAP in a SWIPE recording, "
-            "mark a motion-only/no-contact interval in a SWIPE recording as NOT TAP, "
-            "and review at least one NOT TAP interval. SWIPE recordings are mixed; "
-            "never reject the whole recording. "
+            "Before training, manually confirm a real TAP in a SWIPE recording "
+            "and at least one NOT TAP interval. SWIPE recordings contain real "
+            "TAPs with motion artifacts; do not invent a motion-only negative "
+            "inside a SWIPE recording or reject the whole recording. "
             f"Current review counts: TAP={tap_decisions}, NOT_TAP={not_tap_decisions}, "
-            f"SWIPE_TAP={swipe_taps}, SWIPE_MOTION_ONLY={swipe_motion_only}."
+            f"SWIPE_TAP={swipe_taps}, OPTIONAL_SWIPE_MOTION_ONLY={swipe_motion_only}."
         )
     return dict(
         run=data["run"], session_id=sid, revision=revision,
