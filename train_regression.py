@@ -190,10 +190,11 @@ def train_regression(base,y,w,fold,record,base_cols,out,*,group="fit_3ch",
             payload.append(size)
         trial.set_user_attr("size_bytes",max(payload))
         return float(np.sqrt(np.mean(scores)))
+    task_label={"lp_activity":"LP ACTIVITY","fit_3ch":"FIT CHECK"}.get(group,str(group).upper())
     def callback(study,trial):
-        progress(stage="Standard Optuna regression training",current=trial.number+1,total=trials)
+        progress(stage=f"{task_label} Optuna regression training",current=trial.number+1,total=trials)
         if (trial.number+1)%10==0:
-            print(f"FIT CHECK trials {trial.number+1}/{trials}",flush=True)
+            print(f"{task_label} trials {trial.number+1}/{trials}",flush=True)
     # A reproducible sane seed trial makes smoke testing and short runs useful.
     seed_n=min(sizes,key=lambda n:abs(n-len(selected)))
     study.enqueue_trial(dict(n_features=seed_n,preprocessing="none",n_estimators=8,
