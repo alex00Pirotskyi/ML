@@ -19,6 +19,9 @@ def test_matching_and_observed_peaks():
     p=np.zeros_like(t);p[6:10]=.95
     assert robust_peak(t,p,33)
     p[8]=.84
+    # Firmware averages four Q20 values; one lower sample can still pass.
+    assert robust_peak(t,p,33)
+    p[6:10]=.80
     assert not robust_peak(t,p,33)
     assert wilson_lower(75,75)>.95
     assert wilson_lower(0,75)<.01
