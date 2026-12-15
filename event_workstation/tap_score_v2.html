@@ -11,7 +11,7 @@ button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px
 input[type=number]{width:115px}progress{width:100%;height:11px;accent-color:var(--green)}
 .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin:10px 0}.metric{background:#252b31;border-radius:8px;padding:10px}.metric span{font-size:11px;color:var(--muted);display:block}.metric b{font-size:21px;font-variant-numeric:tabular-nums}
 #recordings{width:100%;min-width:0}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:180px;overflow:auto;font-size:11px}.small{font-size:12px;color:var(--muted)}.notice{background:#252b31;border-radius:8px;padding:10px 12px;color:var(--muted)}
-canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:pointer}#detail{height:420px;cursor:crosshair}.plot{background:#171b20;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:pointer}#detail{height:420px;cursor:default}.plot{background:#171b20;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 #decision{font-size:16px;font-weight:700}.tag{padding:3px 7px;border-radius:5px;background:#252b31;color:var(--muted);font-size:11px}
 [hidden]{display:none!important}
 @media(max-width:650px){main{padding:10px}.card{padding:11px}#detail{height:360px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -19,7 +19,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
 <nav aria-label="Workstation">
 <a href="/">V10</a><a href="/fit-check">FIT CHECK</a><a href="/muscle-activity">MUSCLE ACTIVITY</a><a href="/tap-score-v2" aria-current="page">TAP SCORE V2</a>
 </nav>
-<header><h1>TAP SCORE V2</h1><p>One cross-fitted score · exact human event labels · standard binary RFE / Optuna / export_plus</p></header>
+<header><h1>TAP SCORE V2</h1><p>Cross-fitted TAP candidates · one-click human review · standard binary RFE / Optuna / export_plus</p></header>
 <section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
 <div id="error" role="alert"></div>
 <section class="card">
@@ -38,31 +38,32 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
  </div>
  <progress id="progress" value="0" max="1"></progress>
  <p id="jobInfo" class="small"></p>
- <p id="scoreInfo" class="small">The score is a review-priority signal, not a label. SWIPE recordings contain real TAPs with motion artifacts; review the exact contact, never reject the whole recording.</p>
+ <p id="scoreInfo" class="small">Only TAP and SWIPE recordings enter review. All other gesture categories are locked as NOT TAP. The score finds candidates; your YES / NO / UNCERTAIN decisions provide the reviewed labels.</p>
  <details><summary class="small">Server log</summary><pre id="log"></pre></details>
 </section>
 <section id="review" class="card" hidden>
- <div class="bar"><h2 class="grow">Human review</h2><span id="reviewCounts" class="tag"></span><button id="undo">Undo last decision</button></div>
- <div class="bar" style="margin:10px 0">
-  <input id="filter" class="grow" type="search" placeholder="Filter recording / gesture">
-  <button id="prevFile">Previous file</button><button id="nextFile">Next file</button>
- </div>
- <select id="recordings" aria-label="Development TAP and SWIPE recordings"></select>
+ <div class="bar"><h2 class="grow">Review TAP candidates</h2><span id="reviewCounts" class="tag"></span><button id="undo">Undo last decision</button></div>
  <div class="bar" style="margin:10px 0">
   <span id="fileInfo" class="small grow"></span>
   <label class="small">Zoom <select id="zoom" style="width:auto"><option value="64">64</option><option value="128">128</option><option value="256" selected>256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label>
-  <button id="prevCandidate">← Candidate</button><button id="nextCandidate">Next candidate →</button><button id="randomAudit">Random audit</button>
+  <button id="randomAudit">Random low-score check</button>
  </div>
- <div class="plot"><canvas id="overview" aria-label="Full recording TAP score overview"></canvas><canvas id="detail" aria-label="TAP score and ACC/EMG signals; drag to select exact event interval"></canvas></div>
+ <div class="plot"><canvas id="overview" aria-label="Full recording TAP score overview"></canvas><canvas id="detail" aria-label="Automatically selected TAP event with ACC and EMG context"></canvas></div>
  <div class="bar" style="margin-top:12px">
-  <div class="grow"><div id="decision">Select a candidate window</div><p id="selectionInfo" class="small">The gold outline is only a review context. Drag over the exact contact or motion-only interval. Only the white selected interval is labeled; nothing outside it changes.</p></div>
-  <button id="tap" class="positive" disabled>↑ TAP</button>
-  <button id="notTap" class="negative" disabled>↓ NOT TAP</button>
-  <button id="unsure" class="uncertain" disabled>−1 UNCERTAIN</button>
-  <label class="small">Reason <select id="reason" style="width:auto"><option value="OTHER">Other / choose reason</option><option value="MOTION_ONLY">Motion-only (no contact)</option><option value="SLOW_PINCH">SlowPinch</option><option value="FINGER">Finger</option><option value="FIST">Fist</option><option value="ARM">Arm</option></select></label>
+  <div class="grow"><div id="decision">Waiting for the first candidate</div><p id="selectionInfo" class="small">The event window is selected automatically. Review the surrounding signal, then press YES, NO or UNCERTAIN. No dragging or interval selection is needed.</p></div>
+  <button id="tap" class="positive" disabled>YES · REAL TAP</button>
+  <button id="notTap" class="negative" disabled>NO · NOT TAP</button>
+  <button id="unsure" class="uncertain" disabled>UNCERTAIN</button>
  </div>
- <p class="small">Green = score ≥ 0.50 · Red = score below 0.50 · Grey marks = original V10 seed TAPs · White marks = human-reviewed intervals. A SWIPE file is never rejected as a whole: confirm actual TAP contacts as 1. Mark a motion-only/no-contact interval as 0 only when one is genuinely present; this is optional. Use Random audit to inspect low-scoring regions too.</p>
+ <p class="small">Only the automatically selected event window is labeled; surrounding waveform is context only. YES is allowed only for TAP and SWIPE recordings. FINGER, WRIST, ARM, BAND and NOTHING are always negative and never enter this review queue.</p>
  <p class="small" id="reviewStatus"></p>
+ <details style="margin-top:10px"><summary class="small">Recording navigation</summary>
+  <div class="bar" style="margin:10px 0">
+   <input id="filter" class="grow" type="search" placeholder="Filter recording / gesture">
+   <button id="prevFile">Previous file</button><button id="nextFile">Next file</button>
+  </div>
+  <select id="recordings" aria-label="Development TAP and SWIPE recordings"></select>
+ </details>
 </section>
 <section id="model" class="card" hidden>
  <h2>Final binary model</h2><div id="modelMetrics" class="metrics"></div>
@@ -110,6 +111,7 @@ function setBusy(v){
  $('createSession').disabled=busy||saving;
  $('resumeSession').disabled=busy||saving||!$('sessionSelect').value;
  $('train').disabled=busy||saving||!sessionId||!scoreRun;
+ $('randomAudit').disabled=!wave||busy||saving;
 }
 async function poll(){
  if(!connected)return;
@@ -170,7 +172,8 @@ async function loadRecordings(prefer){
   if(visible.length){
    const saved=prefer||selectedSha||(()=>{try{return localStorage.getItem('tap-score-v2-file')}catch(e){return null}})();
    const chosen=visible.find(r=>r.sha===saved)||visible[0];
-   await loadPlot(chosen.sha,resumeIndex);resumeIndex=null;
+   const found=await loadPlot(chosen.sha,resumeIndex);resumeIndex=null;
+   if(!found)await advanceToNextFileWithCandidates();
   }else{$('review').hidden=true}
  }catch(e){error(e)}
 }
@@ -185,41 +188,65 @@ function refreshList(prefer){
  }
  if(visible.some(r=>r.sha===prefer))$('recordings').value=prefer;
 }
-function computeCandidates(){
- if(!wave)return [];
- const score=wave.score,base=wave.baseline,mask=new Uint8Array(score.length);
- for(let i=0;i<score.length;i++){
-  const v=score[i];
-  if(v>=.5||base[i]===1||(v>=.35&&v<=.65))mask[i]=1;
+function computeCandidates(data){
+ if(!data)return [];
+ const score=data.score||[],base=data.baseline||[],reviews=data.reviews||[];
+ const n=Math.min(score.length,base.length),eligible=new Uint8Array(n),peaks=[];
+ const scoreFloor=.35,eventHalfWidth=4,contextPad=12;
+ for(let i=0;i<n;i++){
+  const value=Number(score[i]);
+  if((Number.isFinite(value)&&value>=scoreFloor)||base[i]===1)eligible[i]=1;
  }
- const out=[];let i=0;
- while(i<mask.length){
-  if(!mask[i]){i++;continue}
-  const start=i;let end=i;
-  while(end+1<mask.length&&mask[end+1])end++;
-  let a=Math.max(0,start-12),b=Math.min(mask.length-1,end+12);
-  const alreadyReviewed=(wave.reviews||[]).some(r=>a<=r.hi&&b>=r.lo);
-  if(!alreadyReviewed){
-   const last=out[out.length-1];
-   if(last&&a<=last.hi+3)last.hi=Math.max(last.hi,b);
-   else out.push({lo:a,hi:b});
+ let i=0;
+ while(i<n){
+  if(!eligible[i]){i++;continue}
+  const start=i;
+  while(i+1<n&&eligible[i+1])i++;
+  const end=i,regionPeaks=[];
+  for(let j=start;j<=end;j++){
+   const value=Number(score[j]);
+   const previous=j>start?Number(score[j-1]):-Infinity;
+   const next=j<end?Number(score[j+1]):-Infinity;
+   if(Number.isFinite(value)&&value>=previous&&value>next)regionPeaks.push(j);
   }
-  i=end+1;
+  if(!regionPeaks.length){
+   let best=start;
+   for(let j=start+1;j<=end;j++){
+    const value=Number(score[j]),bestValue=Number(score[best]);
+    if(Number.isFinite(value)&&(!Number.isFinite(bestValue)||value>bestValue))best=j;
+   }
+   regionPeaks.push(best);
+  }
+  for(const peak of regionPeaks)peaks.push(peak);
+  i++;
+ }
+ peaks.sort((a,b)=>a-b);
+ const out=[];
+ for(let k=0;k<peaks.length;k++){
+  const peak=peaks[k];
+  let lo=Math.max(0,peak-eventHalfWidth),hi=Math.min(n-1,peak+eventHalfWidth);
+  if(k>0)lo=Math.max(lo,Math.floor((peaks[k-1]+peak)/2)+1);
+  if(k+1<peaks.length)hi=Math.min(hi,Math.floor((peak+peaks[k+1])/2));
+  if(lo>hi)continue;
+  if(reviews.some(r=>lo<=r.hi&&hi>=r.lo))continue;
+  out.push({
+   lo,hi,peak,score:Number.isFinite(Number(score[peak]))?Number(score[peak]):0,
+   contextLo:Math.max(0,lo-contextPad),contextHi:Math.min(n-1,hi+contextPad)
+  });
  }
  return out;
 }
 async function loadPlot(sha,focus){
- if(!sha||!scoreRun||!sessionId)return;
+ if(!sha||!scoreRun||!sessionId)return false;
  const seq=++requestSeq;
  try{
   const v=await api('plot/'+sha+'?run='+encodeURIComponent(scoreRun.run)+'&session_id='+encodeURIComponent(sessionId));
-  if(seq!==requestSeq)return;
+  if(seq!==requestSeq)return false;
   wave=v;selectedSha=sha;
   try{localStorage.setItem('tap-score-v2-file',sha)}catch(e){}
   $('recordings').value=sha;lo=0;hi=wave.t.length-1;viewCenter=0;
-  selectedRange=null;candidates=computeCandidates();candidateIndex=-1;
+  selectedRange=null;contextRange=null;candidates=computeCandidates(wave);candidateIndex=-1;
   $('fileInfo').textContent=v.record.kind+' · '+v.record.subtype+' · fold '+v.record.fold+' · '+num(v.t.length)+' samples · '+v.record.path;
-  $('reason').value='OTHER';
   $('reviewCounts').textContent=num(v.reviews.length)+' saved decisions';
   $('reviewStatus').textContent='Original V10 TAP rows: '+num(v.baseline.filter(x=>x===1).length)+
     ' · Human TAP rows: '+num(v.human.filter(x=>x===1).length)+
@@ -227,12 +254,26 @@ async function loadPlot(sha,focus){
   if(focus!=null){
    let ix=candidates.findIndex(c=>c.lo<=focus&&c.hi>=focus);
    if(ix<0)ix=candidates.findIndex(c=>c.lo>=focus);
-   if(ix>=0)selectCandidate(ix);else if(candidates.length)selectCandidate(0);
-   else setView(focus);
+   if(ix>=0)selectCandidate(ix);
+   else{setView(focus);updateSelection();controls();}
   }else if(candidates.length)selectCandidate(0);
-  else setView(Math.floor(wave.t.length/2));
+  else{setView(Math.floor(wave.t.length/2));updateSelection();controls();}
   draw();controls();
- }catch(e){error(e)}
+  return !!selectedRange;
+ }catch(e){error(e);return false}
+}
+async function advanceToNextFileWithCandidates(){
+ if(!visible.length)return false;
+ const currentIndex=visible.findIndex(r=>r.sha===selectedSha);
+ for(let offset=1;offset<visible.length;offset++){
+  const row=visible[(Math.max(-1,currentIndex)+offset)%visible.length];
+  if(await loadPlot(row.sha))return true;
+ }
+ selectedRange=null;contextRange=null;candidateIndex=-1;
+ updateSelection();draw();controls();
+ $('decision').textContent='Review queue complete';
+ $('selectionInfo').textContent='No automatically detected candidates remain in the TAP / SWIPE review queue. You can still use Random low-score check to audit possible missed taps.';
+ return false;
 }
 function setView(center){
  if(!wave)return;
@@ -245,31 +286,30 @@ function setView(center){
 function selectCandidate(i){
  if(!candidates.length||!wave)return;
  candidateIndex=Math.max(0,Math.min(candidates.length-1,i));
- contextRange=candidates[candidateIndex];selectedRange=null;
+ const candidate=candidates[candidateIndex];
+ contextRange={lo:candidate.contextLo,hi:candidate.contextHi};
+ selectedRange={lo:candidate.lo,hi:candidate.hi};
  setView(Math.floor((contextRange.lo+contextRange.hi)/2));
  updateSelection();draw();controls();
 }
 function controls(){
- const enabled=!!wave&&!busy&&!saving&&!!sessionId&&!!selectedRange&&rangeTouched;
+ const enabled=!!wave&&!busy&&!saving&&!!sessionId&&!!selectedRange;
  $('tap').disabled=!enabled;$('notTap').disabled=!enabled;$('unsure').disabled=!enabled;
  $('undo').disabled=!wave||busy||saving||!wave.reviews.length;
- $('prevCandidate').disabled=!wave||candidateIndex<=0;
- $('nextCandidate').disabled=!wave||candidateIndex<0||candidateIndex>=candidates.length-1;
+ $('randomAudit').disabled=!wave||busy||saving;
 }
-let rangeTouched=false;
 function updateSelection(){
  if(!wave)return;
  if(!selectedRange){
-  $('decision').textContent=contextRange?'Candidate context · drag the exact event interval':'Select a candidate window';
-  $('selectionInfo').textContent=contextRange?
-   'Context samples '+contextRange.lo+'–'+contextRange.hi+'. Drag only the exact TAP contact or motion-only interval. The rest of this window will not be relabeled.':
-   'Choose a candidate or use Random audit to inspect low-scoring parts of the recording.';
+  $('decision').textContent='No more candidates in this recording';
+  $('selectionInfo').textContent='The review system will move to the next recording automatically. Use Random low-score check to look for a missed tap.';
   return;
  }
  const a=selectedRange.lo,b=selectedRange.hi;
- $('decision').textContent='Exact selected interval: samples '+a+'–'+b;
- $('selectionInfo').textContent=(wave.t[a]/1000).toFixed(3)+' s – '+(wave.t[b]/1000).toFixed(3)+' s · '+(b-a+1)+
-  ' samples. Only this interval changes; surrounding samples keep their existing labels.';
+ const label=candidateIndex>=0?'Candidate '+(candidateIndex+1)+' of '+candidates.length:'Random low-score check';
+ const duration=Math.max(0,wave.t[b]-wave.t[a]);
+ $('decision').textContent=label+' · '+(b-a+1)+' samples';
+ $('selectionInfo').textContent='Automatically selected event window · '+duration.toFixed(1)+' ms. The surrounding waveform is context only; YES, NO or UNCERTAIN labels only these selected samples.';
 }
 function canvas(id){
  const c=$(id),r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
@@ -358,34 +398,25 @@ function sampleAt(canvasEl,event,a,b){
  const r=canvasEl.getBoundingClientRect(),px=event.clientX-r.left;
  return Math.max(a,Math.min(b,Math.round(a+(px-36)/Math.max(1,r.width-48)*(b-a))));
 }
-let dragStart=null;
-$('detail').onpointerdown=e=>{
- if(!wave||busy||saving)return;
- dragStart=sampleAt($('detail'),e,lo,hi);
- $('detail').setPointerCapture(e.pointerId);
-};
-$('detail').onpointerup=e=>{
- if(dragStart==null||!wave)return;
- const end=sampleAt($('detail'),e,lo,hi);
- selectedRange={lo:Math.min(dragStart,end),hi:Math.max(dragStart,end)};
- rangeTouched=true;dragStart=null;updateSelection();draw();controls();
-};
+
 $('overview').onclick=e=>{
  if(!wave)return;
  const k=sampleAt($('overview'),e,0,wave.t.length-1);setView(k);draw();
 };
 async function saveDecision(decision){
- if(!wave||!selectedRange||!rangeTouched||saving||busy)return;
- const a=selectedRange.lo,b=selectedRange.hi;
+ if(!wave||!selectedRange||saving||busy)return;
+ const a=selectedRange.lo,b=selectedRange.hi,currentSha=selectedSha;
  const request=Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join('');
- const reason=decision===1?'TAP':decision===-1?'UNCERTAIN':$('reason').value;
  try{
   saving=true;controls();
   await api('review',{
-   session_id:sessionId,run:scoreRun.run,sha:selectedSha,lo:a,hi:b,
-   decision,positive:decision===1?[a,b]:null,reason,request
+   session_id:sessionId,run:scoreRun.run,sha:currentSha,lo:a,hi:b,
+   decision,positive:decision===1?[a,b]:null,request
   });
-  error(null);await loadPlot(selectedSha,b+1);await poll();
+  error(null);
+  const found=await loadPlot(currentSha,b+1);
+  if(!found)await advanceToNextFileWithCandidates();
+  await poll();
  }catch(e){error(e)}finally{saving=false;controls()}
 }
 async function undo(){
@@ -400,21 +431,21 @@ async function undo(){
 function stepFile(delta){
  const i=visible.findIndex(r=>r.sha===selectedSha),r=visible[i+delta];if(r)loadPlot(r.sha);
 }
-function stepCandidate(delta){
- if(!candidates.length)return;
- selectCandidate(Math.max(0,Math.min(candidates.length-1,candidateIndex+delta)));
-}
+
 function randomAudit(){
- if(!wave)return;
- const width=Math.min(Number($('zoom').value)||wave.t.length,128);
- for(let attempt=0;attempt<64;attempt++){
-  const start=Math.floor(Math.random()*Math.max(1,wave.t.length-width));
-  const end=Math.min(wave.t.length-1,start+width-1);
-  if((wave.reviews||[]).some(r=>start<=r.hi&&end>=r.lo))continue;
-  contextRange={lo:start,hi:end};selectedRange=null;rangeTouched=false;
-  setView(start+Math.floor(width/2));updateSelection();draw();controls();return;
+ if(!wave||busy||saving)return;
+ const half=4,contextPad=32;
+ for(let attempt=0;attempt<256;attempt++){
+  const center=Math.floor(Math.random()*wave.t.length);
+  const value=Number(wave.score[center]);
+  if(!Number.isFinite(value)||value>=.35||wave.baseline[center]===1)continue;
+  const a=Math.max(0,center-half),b=Math.min(wave.t.length-1,center+half);
+  if((wave.reviews||[]).some(r=>a<=r.hi&&b>=r.lo))continue;
+  contextRange={lo:Math.max(0,a-contextPad),hi:Math.min(wave.t.length-1,b+contextPad)};
+  selectedRange={lo:a,hi:b};candidateIndex=-1;
+  setView(center);updateSelection();draw();controls();return;
  }
- error('No unreviewed random-audit window found in this recording. Choose another file or undo a previous decision.');
+ error('No unreviewed low-score window found in this recording. Choose another recording or undo a previous decision.');
 }
 function renderStudent(m){
  $('model').hidden=!m;if(!m)return;
@@ -453,7 +484,6 @@ $('train').onclick=async()=>{
 $('recordings').onchange=()=>loadPlot($('recordings').value);
 $('filter').oninput=()=>{const old=selectedSha;refreshList(old);if(visible.length)loadPlot($('recordings').value)};
 $('prevFile').onclick=()=>stepFile(-1);$('nextFile').onclick=()=>stepFile(1);
-$('prevCandidate').onclick=()=>stepCandidate(-1);$('nextCandidate').onclick=()=>stepCandidate(1);
 $('randomAudit').onclick=randomAudit;
 $('tap').onclick=()=>saveDecision(1);$('notTap').onclick=()=>saveDecision(0);$('unsure').onclick=()=>saveDecision(-1);
 $('undo').onclick=undo;
@@ -468,11 +498,12 @@ $('trials').onchange=()=>{try{localStorage.setItem('tap-score-v2-trials',$('tria
 window.addEventListener('resize',draw);
 document.addEventListener('keydown',e=>{
  if(!wave||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(e.target.tagName))return;
- if(e.key==='ArrowLeft')stepCandidate(-1);
- else if(e.key==='ArrowRight')stepCandidate(1);
+ if(e.key==='ArrowLeft')stepFile(-1);
+ else if(e.key==='ArrowRight')stepFile(1);
  else if(e.key==='1')saveDecision(1);
  else if(e.key==='2')saveDecision(0);
  else if(e.key==='3')saveDecision(-1);
+ else if(e.key.toLowerCase()==='r')randomAudit();
  else if(e.key.toLowerCase()==='z')undo();
 });
 poll();setInterval(poll,3000);
