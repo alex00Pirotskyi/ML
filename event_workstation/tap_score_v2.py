@@ -1,15 +1,15 @@
-"""TAP SCORE V2: cross-fitted review scores and human-confirmed event labels.
+"""TAP SCORE V2: cross-fitted candidate scores and peak-anchor review.
 
-SWIPE is a mixed recording category, not a negative class. It can contain
-real TAP contacts together with movement-only artifacts. Human review labels
-only the exact selected interval: TAP=1, NOT TAP=0, UNCERTAIN=-1. Nothing
-outside that interval is implicitly relabeled.
+SWIPE is a mixed TAP source, not a negative class. A review decision is stored
+against one exact peak anchor. Temporal regression consumes that anchor and
+measures the nearby ACC event core, builds a target-1.0 plateau with tapered
+onset/offset readiness, and leaves disputed boundaries unknown. The UI never
+asks the operator to draw event boundaries.
 
-The score models are one LightGBM classifier per development fold. Each
-fold is scored only by a model trained on the other two development folds.
-Fold 4 is metadata-only during score generation and is read only by the
-existing final binary trainer as its untouched validation set. Fold 0 is
-never opened.
+The review-priority models are one LightGBM classifier per development fold.
+Each fold is scored only by a model trained on the other two development
+folds. Fold 4 remains untouched during scoring and is later used only for
+temporal-regression model selection. Fold 0 is never opened.
 """
 from __future__ import annotations
 
