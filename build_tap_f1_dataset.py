@@ -301,16 +301,32 @@ def base_fields(df, rel, lite, aug=False, placement=None):
 
 # ================================================================================================ 2. inputs
 def sample_one(job):
-    """every `every`-th trainable row of one training-fold recording: base fields (no WL), label, fold"""
-    rel, label_path, fold, every, share, lite, phase, aug = job
+    """Sample training rows for RFE, retaining every human-reviewed row."""
+    rel, label_path, fold, every, share, lite, phase, aug = job[:8]
+    zone_path = Path(job[8]) if len(job) > 8 else None
     src = _source(rel)
     df = pd.read_csv(src, low_memory=False)
-    y = thin_tap_rows(np.load(label_path), src.parent.name, share)
-    rows = np.flatnonzero(y >= 0)
-    rows = rows[(phase % every)::every]
+    y_full = np.load(label_path)
+    logical_folder = F.tap_category(src.parent.name, src.name)
+    y = thin_tap_rows(y_full, logical_folder, share)
+    human = np.zeros(len(y), dtype=bool)
+    if zone_path is not None and zone_path.is_file():
+        human = np.load(zone_path, allow_pickle=False)
+        if human.shape != y.shape or human.dtype != np.bool_:
+            raise ValueError(f"Invalid RFE human-review mask: {zone_path}")
+        y[human] = y_full[human]
+    if len(y) != len(df):
+        raise RuntimeError(f"{len(y)} labels for {len(df)} rows: {rel}")
+    sampled = np.arange(len(y))[(phase % every)::every]
+    # Human-confirmed rows must participate in RFE even when ordinary TAP
+    # row thinning or the RFE stride would otherwise omit them.
+    rows = np.unique(np.concatenate([sampled[y[sampled] >= 0], np.flatnonzero(human & (y >= 0))]))
     B, cols = base_fields(df, rel, lite, aug=aug)
-    keep = [i for i, c in enumerate(cols) if not F.is_wl(c)]
-    target = ((y[rows] > 0) & (df["class_id"].to_numpy()[rows] == 1)).astype(np.int8)
+    keep = [i for i, name in enumerate(cols) if not F.is_wl(name)]
+    class_id = df["class_id"].to_numpy()
+    # Preserve the legacy pointer-confirmed seed policy, but never let
+    # class_id erase a human-confirmed positive contact.
+    target = ((y[rows] > 0) & ((class_id[rows] == 1) | human[rows])).astype(np.int8)
     return B[np.ix_(rows, keep)], target, np.full(len(rows), fold, np.int8), [cols[i] for i in keep]
 
 
@@ -336,7 +352,7 @@ def select_inputs(recs, label_dir, meta, share, wl, lite, rfe_rows, workers, raw
     log(f"[build] inputs: feature elimination over {len(cands)} candidates; sample: "
         f"{'every' if every == 1 else f'1 in {every}'} trainable row of {len(train)} training-fold recordings")
     jobs = [(_rel(r), str(label_dir / r.category / (Path(_rel(r)).name + ".npy")), r.fold_id, every, share, lite, k,
-             aug) for k, r in enumerate(train)]
+             aug, str((label_dir / r.category / (Path(_rel(r)).name + ".npy")).with_suffix(".zone.npy"))) for k, r in enumerate(train)]
     with ProcessPoolExecutor(workers, mp_context=_ctx()) as ex:
         parts = list(ex.map(sample_one, jobs, chunksize=4))
     sdir = meta / "rfe_sample"
