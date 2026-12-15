@@ -96,6 +96,15 @@ def worker(st,action,settings):
                     elif st.get("review_revision",0)!=st.get("acceptance_revision",-1):
                         refresh_acceptance(st)
                 train(st,settings)
+            elif action=="regression":
+                st.set("active_student",None)
+                expand_impacts(st)
+                if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
+                    teacher(st)
+                elif st.get("review_revision",0)!=st.get("acceptance_revision",-1):
+                    refresh_acceptance(st)
+                from .student import train
+                train(st,settings)
             elif action=="final":
                 from .student import final_eval
                 final_eval(st)
@@ -110,7 +119,7 @@ def worker(st,action,settings):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--state",type=Path,required=True)
-    p.add_argument("action",choices=["initialize","teacher","verify","train","final","reference64","selflearn","tap_score_v2"])
+    p.add_argument("action",choices=["initialize","teacher","verify","train","regression","final","reference64","selflearn","tap_score_v2"])
     p.add_argument("--settings",default="{}")
     a=p.parse_args()
     worker(State(a.state),a.action,json.loads(a.settings))
