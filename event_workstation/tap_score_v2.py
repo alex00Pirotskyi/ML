@@ -575,6 +575,65 @@ def training_gate(st, sid):
     )
 
 
+def review_diagnostics(st, sid):
+    """Expose session/category counts even when the score run is stale.
+
+    This is deliberately separate from the training gate so the UI can tell
+    the operator exactly what is missing without hiding saved decisions.
+    """
+    data = manifest(st)
+    if data is None:
+        return dict(error="No TAP SCORE V2 score run exists yet.")
+    if data.get("session_id") != sid:
+        return dict(error="The selected review session does not match the latest score run.")
+
+    dev = [r for r in data["recordings"] if r["fold"] in E.DEV]
+    rows = {r["sha"]: r for r in dev}
+    reviews = _all_reviews(st, sid)
+    counts = Counter()
+    for review in reviews:
+        row = rows.get(review["sha"])
+        if row is not None:
+            counts[(row["kind"], int(review["decision"]))] += 1
+
+    by_kind = {}
+    for kind in sorted({row["kind"] for row in dev}):
+        by_kind[kind] = {
+            "yes": int(counts[(kind, 1)]),
+            "no": int(counts[(kind, 0)]),
+            "uncertain": int(counts[(kind, -1)]),
+        }
+
+    revision = review_revision(st, sid)
+    scored_revision = int(data.get("review_revision", 0))
+    hard_negative_kinds = sorted({r["kind"] for r in dev if r["kind"] in E.NEG})
+    tap_yes = int(counts[("TAP", 1)])
+    swipe_yes = int(counts[("SWIPE", 1)])
+    blockers = []
+    if revision != scored_revision:
+        blockers.append("Scores are stale. Regenerate cross-fitted scores after the latest decisions.")
+    if not tap_yes:
+        blockers.append("Need at least one YES on a TAP recording.")
+    if not swipe_yes:
+        blockers.append("Need at least one YES on a SWIPE recording.")
+    if not hard_negative_kinds:
+        blockers.append("No locked negative categories were found in the development inventory.")
+
+    return dict(
+        run=data["run"], session_id=sid,
+        decisions=sum(sum(v.values()) for v in by_kind.values()),
+        tap_yes=tap_yes, swipe_yes=swipe_yes,
+        tap_no=int(counts[("TAP", 0)]), swipe_no=int(counts[("SWIPE", 0)]),
+        tap_uncertain=int(counts[("TAP", -1)]),
+        swipe_uncertain=int(counts[("SWIPE", -1)]),
+        revision=revision, scored_revision=scored_revision,
+        scores_stale=revision != scored_revision,
+        hard_negative_kinds=hard_negative_kinds,
+        by_kind=by_kind, blockers=blockers,
+        ready=not blockers,
+    )
+
+
 def regression_training_gate(st, sid):
     """Gate temporal-regression training on real TAP anchors, not manual negatives.
 
