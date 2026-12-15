@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from event_workstation import temporal_targets as T
+from event_workstation import temporal_targets as T, log_cadence as LC
 from event_workstation import student as S
 from event_workstation import tap_score_v2 as V
 from event_workstation.engine import State, atomic_json
@@ -39,17 +39,20 @@ def test_single_sample_impact_and_weak_yes_produce_causal_four_row_targets():
     assert np.all(w[y < 0] == 0.)
 
 
-def test_integer_4_5ms_jitter_passes_and_gap_never_fabricates_rows():
+def test_integer_4_5ms_jitter_passes_and_true_gap_keeps_only_observed_rows():
     t,b,s,signals,p = sample()
     t = np.rint(t)
     y,w,_,c = build(t,b,s,signals,p,[review(50)])
-    assert c["human_v2_usable"] == 1
+    assert c["human_v2_usable"] == c["human_v2_full_proxy_core"] == 1
     assert np.all(y[50:54] == 1)
-    t[52:] += 10
+    t[52:] += 100
     y,w,trace,c = build(t,b,s,signals,p,[review(50)])
-    assert c["human_v2_usable"] == 0
-    assert trace[0]["reason"] == "missing_or_gapped_core"
-    assert not (y>0).any()
+    assert c["human_v2_usable"] == 1
+    assert c["human_v2_full_proxy_core"] == 0
+    assert c["human_v2_partial"] == 1
+    assert trace[0]["reason"] == "partial_observed_readiness"
+    assert np.all(y[50:52] == 1)
+    assert not (y[52:] > 0).any()
 
 
 def test_duplicate_teacher_hypothesis_never_erases_human_core():
@@ -168,3 +171,54 @@ def test_sparse_negative_coverage_cannot_pass_caps():
     caps={k:1. for k in ("finger","fist","hand","other")}
     penalty,missing=S.violation(m,caps)
     assert penalty>0 and set(missing)=={"finger","fist","hand"}
+
+
+@pytest.mark.parametrize("period,window",[(4.4,4),(6.4,3),(7.4,2),(9.,2)])
+def test_target_width_follows_recorded_cadence(period,window):
+    t,b,s,signals,p=sample(dt=period)
+    assert LC.estimate(t).window==window
+    y,w,trace,c=build(t,b,s,signals,p,[review(50)])
+    assert c["human_v2_usable"]==c["human_v2_full_proxy_core"]==1
+    assert trace[0]["core_rows"]==window
+    assert np.all(y[50:50+window]==1.)
+    assert y[50+window]<.5
+    assert len(y)==len(t)
+
+
+def test_realistic_host_delivery_jitter_no_longer_drops_gold():
+    t,b,s,signals,p=sample()
+    # Model the 1/7/8/14 ms burst delivery seen in archived CSVs.
+    dt=np.resize(np.array([1,7,8,14,0,9,12,13],float),len(t)-1)
+    t=1200.+np.r_[0.,np.cumsum(dt)]
+    reviews=[review(30),review(65,seq=2),review(100,seq=3)]
+    y,w,trace,c=build(t,b,s,signals,p,reviews)
+    assert c["human_v2_usable"]==c["human_v2_full_proxy_core"]==3
+    assert all(y[r["lo"]]==1. for r in reviews)
+    assert LC.estimate(t).window==2
+    assert c["cadence_window:2"]==1
+
+
+def test_cadence_proxy_reports_strict_availability_separately():
+    t,b,s,signals,p=sample(dt=9.)
+    prediction=np.zeros(len(t))
+    prediction[50:52]=1.
+    assert len(S.replay(t,prediction))==0
+    assert len(S.cadence_replay(t,prediction))==1
+    class Model:
+        def predict(self,x):return x[:,0]
+    rec=dict(t=t,X=prediction[:,None],stress=prediction[:,None],
+             kind="TAP",subtype="normal",refs=[t[50]],like=[])
+    m=S.metrics(Model(),[rec],"nominal",cadence_proxy=True)
+    assert m["recall"]==m["four_fraction"]==1.
+    assert m["strict_four_observed_availability"]==0.
+    assert m["strict_four_observed_fraction"]==0.
+    assert m["strict_four_given_available"] is None
+    assert m["four_metric_mode"]=="cadence_adjusted_observed_proxy"
+
+
+def test_cadence_proxy_resets_on_large_gap():
+    t,b,s,signals,p=sample(dt=9.)
+    t[51:]+=100.
+    prediction=np.zeros(len(t))
+    prediction[50:52]=1.
+    assert len(S.cadence_replay(t,prediction))==0
