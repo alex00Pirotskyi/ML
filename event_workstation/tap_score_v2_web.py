@@ -100,10 +100,10 @@ def register(app, st, protected, no_auth):
                     )
                 }
                 if session_id and full.get("session_id") == session_id:
-                    review_diagnostics = V.review_diagnostics(st, session_id)
+                    review_diagnostics = V.review_diagnostics(st, session_id, require_continuous=True)
                     try:
-                        stale = V.review_revision(st, session_id) != int(full.get("review_revision", 0))
-                        gate = V.regression_training_gate(st, session_id)
+                        stale = review_diagnostics["scores_stale"]
+                        gate = V.regression_training_gate(st, session_id, require_continuous=True)
                     except (ValueError, RuntimeError) as exc:
                         gate_error = str(exc)
                 elif session_id:
@@ -215,7 +215,7 @@ def register(app, st, protected, no_auth):
         if jobs.busy():
             raise HTTPException(409, "Wait for the active workstation job to finish")
         try:
-            V.regression_training_gate(st, body.session_id)
+            V.regression_training_gate(st, body.session_id, require_continuous=True)
             return jobs.start("regression", {
                 "tap_score_v2_session": body.session_id,
                 "trials": body.trials_per_family,
