@@ -19,7 +19,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
 <nav aria-label="Workstation">
 <a href="/">V10</a><a href="/fit-check">FIT CHECK</a><a href="/muscle-activity">MUSCLE ACTIVITY</a><a href="/tap-score-v2" aria-current="page">TAP SCORE V2</a>
 </nav>
-<header><h1>TAP peak learning</h1><p>Peak-anchor active learning · temporal regression · cadence-aware 1.0 readiness targets · observed replay proxy</p></header>
+<header><h1>TAP peak learning</h1><p>V10 continuous impact profiles · human event verification · regression RFE · observed replay proxy</p></header>
 <section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
 <div id="error" role="alert"></div>
 <section class="card">
@@ -39,7 +39,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
  </div>
  <progress id="progress" value="0" max="1"></progress>
  <p id="jobInfo" class="small"></p>
- <p id="scoreInfo" class="small">Only TAP and SWIPE recordings enter review and provide positive events. FINGER, WRIST, ARM, BAND and NOTHING stay locked negative. Your peak decisions become temporal regression targets: a designed 1.0 readiness core adapted to recorded cadence, short release shoulders and uncertain regions excluded. Historical log replay approximates the firmware Q20 rule; actual device parity remains unverified.</p>
+ <p id="scoreInfo" class="small">Only TAP and SWIPE recordings enter review and provide positive events. FINGER, WRIST, ARM, BAND and NOTHING stay locked negative. Your peak decisions correct continuous V10 impact profiles. Compare the original Gaussian confidence and cadence-aware flat-top scores; fractional targets are preserved through RFE and model fitting. Historical log replay approximates the firmware Q20 rule; actual device parity remains unverified.</p>
  <p id="trainInfo" class="small" role="status">Training readiness will show the exact TAP/SWIPE counts and any blocker here.</p>
  <details><summary class="small">Server log</summary><pre id="log"></pre></details>
 </section>
@@ -57,7 +57,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
   <button id="notTap" class="negative" disabled>NO · NOT TAP</button>
   <button id="unsure" class="uncertain" disabled>UNCERTAIN</button>
  </div>
- <p class="small">Only the two strongest disagreement anchors per recording are reviewed. YES preserves your peak anchor and teaches a short 1.0 readiness core on the observed rows, even for a narrow impact. Partial anchors remain usable when a gap prevents a complete core. NO supplies local negative evidence; UNCERTAIN is excluded. Target coverage is checked before Optuna. The regression model learns the complete temporal readiness shape.</p>
+ <p class="small">Only the two strongest disagreement anchors per recording are reviewed. YES preserves your peak anchor and corrects a continuous local score profile. Confirmed peaks remain usable even when logging is sparse. NO supplies local negative evidence; UNCERTAIN is excluded. Target coverage is checked before Optuna. The regression model learns the complete temporal readiness shape.</p>
  <p class="small" id="reviewStatus"></p>
  <details style="margin-top:10px"><summary class="small">Recording navigation</summary>
   <div class="bar" style="margin:10px 0">
@@ -237,8 +237,17 @@ function computeCandidates(data){
  let autoPositiveEvents=0,autoNegativeRows=0,reviewPositiveEvents=0,reviewModelEvents=0;
  // Existing V10-positive event anchors. Merge fragmented labels and use
  // the maximum score inside the event as the single human-review anchor.
- const positiveRuns=runs(i=>base[i]===1),mergedPositiveRuns=[];
- for(const run of positiveRuns){
+ const positiveRuns=runs(i=>base[i]>0),mergedPositiveRuns=[];
+ if(data.continuous&&Array.isArray(data.tap_id)){
+  // Event identity, not a thresholded confidence, defines each impact.
+  let i=0;
+  while(i<n){
+   const id=data.tap_id[i],lo=i;
+   while(i+1<n&&data.tap_id[i+1]===id)i++;
+   if(id>0)mergedPositiveRuns.push({lo,hi:i});
+   i++;
+  }
+ }else for(const run of positiveRuns){
   const last=mergedPositiveRuns[mergedPositiveRuns.length-1];
   if(last&&run.lo-last.hi-1<=4)last.hi=run.hi;
   else mergedPositiveRuns.push({...run});
@@ -272,7 +281,7 @@ function computeCandidates(data){
  for(const run of modelRuns){
   const last=mergedModelRuns[mergedModelRuns.length-1];
   let seedTapInGap=false;
-  if(last)for(let j=last.hi+1;j<run.lo;j++)if(base[j]===1){seedTapInGap=true;break}
+  if(last)for(let j=last.hi+1;j<run.lo;j++)if(base[j]>0){seedTapInGap=true;break}
   if(last&&run.lo-last.hi-1<=minPeakSeparation&&!seedTapInGap)last.hi=run.hi;
   else mergedModelRuns.push({...run});
  }
@@ -300,8 +309,8 @@ function computeCandidates(data){
    for(const p of cluster)if(Number(score[p])>Number(score[peak]))peak=p;
    let lo=Math.max(0,cluster[0]-eventHalfWidth);
    let hi=Math.min(n-1,cluster[cluster.length-1]+eventHalfWidth);
-   while(lo<cluster[0]&&base[lo]===1)lo++;
-   while(hi>cluster[cluster.length-1]&&base[hi]===1)hi--;
+   while(lo<cluster[0]&&base[lo]>0)lo++;
+   while(hi>cluster[cluster.length-1]&&base[hi]>0)hi--;
    const item=event(lo,hi,peak,'model-positive',Number(score[peak]));
    reviewModelEvents++;
    if(!overlapsReview(item.lo,item.hi))out.push(item);
@@ -420,7 +429,7 @@ function draw(){
  ov.x.strokeStyle='#5c646d';ov.x.setLineDash([4,4]);ov.x.beginPath();ov.x.moveTo(30,oy(.5));ov.x.lineTo(ov.w-10,oy(.5));ov.x.stroke();ov.x.setLineDash([]);
  for(let i=0;i<n;i++){
   const x=xAt(i,0,n-1,ov.w);
-  if(base[i]===1){ov.x.fillStyle='#d3d9df';ov.x.fillRect(x,ov.h-7,2,4)}
+  if(base[i]>0){ov.x.fillStyle='#d3d9df';ov.x.fillRect(x,ov.h-7,2,4)}
   if(wave.human[i]){ov.x.fillStyle='#fff';ov.x.fillRect(x,ov.h-12,2,3)}
  }
  ov.x.lineWidth=1.5;
@@ -540,7 +549,7 @@ function randomAudit(){
  for(let attempt=0;attempt<256;attempt++){
   const center=Math.floor(Math.random()*wave.t.length);
   const value=Number(wave.score[center]);
-  if(!Number.isFinite(value)||value>=.50||wave.baseline[center]===1)continue;
+  if(!Number.isFinite(value)||value>=.50||wave.baseline[center]>0)continue;
   const a=Math.max(0,center-half),b=Math.min(wave.t.length-1,center+half);
   if((wave.reviews||[]).some(r=>a<=r.hi&&b>=r.lo))continue;
   contextRange={lo:Math.max(0,a-contextPad),hi:Math.min(wave.t.length-1,b+contextPad)};
