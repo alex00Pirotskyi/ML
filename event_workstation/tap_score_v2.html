@@ -55,7 +55,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
   <button id="notTap" class="negative" disabled>NO · NOT TAP</button>
   <button id="unsure" class="uncertain" disabled>UNCERTAIN</button>
  </div>
- <p class="small">Only the automatically selected event window is labeled; surrounding waveform is context only. YES is allowed only for TAP and SWIPE recordings. FINGER, WRIST, ARM, BAND and NOTHING are always negative and never enter this review queue.</p>
+ <p class="small">V10 + cross-fit agreement keeps clear events automatically. Only disagreements are sent for review. YES is allowed only for TAP and SWIPE recordings. FINGER, WRIST, ARM, BAND and NOTHING remain locked negatives.</p>
  <p class="small" id="reviewStatus"></p>
  <details style="margin-top:10px"><summary class="small">Recording navigation</summary>
   <div class="bar" style="margin:10px 0">
@@ -77,6 +77,7 @@ const $=id=>document.getElementById(id);
 let token='',connected=OPEN_ACCESS,sessionId=null,latest=null,scoreRun=null,all=[],visible=[],wave=null;
 let selectedSha=null,selectedRange=null,contextRange=null,candidates=[],candidateIndex=-1,lo=0,hi=0,viewCenter=0;
 let busy=false,saving=false,requestSeq=0,sessionRows=[],resumeIndex=null,student=null,currentRun=null;
+let candidateStats={autoPositiveEvents:0,autoNegativeRows:0,reviewPositiveEvents:0,reviewModelEvents:0};
 try{
  token=sessionStorage.getItem('v10-token')||'';
  const z=localStorage.getItem('tap-score-v2-zoom');if(z)$('zoom').value=z;
@@ -189,52 +190,85 @@ function refreshList(prefer){
  if(visible.some(r=>r.sha===prefer))$('recordings').value=prefer;
 }
 function computeCandidates(data){
- if(!data)return [];
+ if(!data)return {candidates:[],auditCandidates:[],stats:{autoPositiveEvents:0,autoNegativeRows:0,reviewPositiveEvents:0,reviewModelEvents:0}};
  const score=data.score||[],base=data.baseline||[],reviews=data.reviews||[];
- const n=Math.min(score.length,base.length),eligible=new Uint8Array(n),peaks=[];
- const scoreFloor=.35,eventHalfWidth=4,contextPad=12;
- for(let i=0;i<n;i++){
-  const value=Number(score[i]);
-  if((Number.isFinite(value)&&value>=scoreFloor)||base[i]===1)eligible[i]=1;
+ const n=Math.min(score.length,base.length);
+ const isSwipe=data.record?.kind==='SWIPE';
+ // Reuse the workstation's established agreement thresholds:
+ // TAP: >.95; SWIPE: >.98; negative agreement: <.50.
+ const autoTapThreshold=isSwipe?.98:.95,autoNotTapThreshold=.50;
+ const eventHalfWidth=4,contextPad=16,minPeakSeparation=12;
+ const out=[],auditCandidates=[];
+ const overlapsReview=(lo,hi)=>reviews.some(r=>lo<=r.hi&&hi>=r.lo);
+ const event=(lo,hi,peak,source)=>{
+  lo=Math.max(0,lo);hi=Math.min(n-1,hi);
+  return {lo,hi,peak,score:Number(score[peak]||0),source,
+   contextLo:Math.max(0,lo-contextPad),contextHi:Math.min(n-1,hi+contextPad)};
+ };
+ const runs=(predicate)=>{
+  const result=[];let i=0;
+  while(i<n){
+   if(!predicate(i)){i++;continue}
+   const start=i;
+   while(i+1<n&&predicate(i+1))i++;
+   result.push({lo:start,hi:i});i++;
+  }
+  return result;
+ };
+ let autoPositiveEvents=0,autoNegativeRows=0,reviewPositiveEvents=0,reviewModelEvents=0;
+ // V10-positive event runs are the event anchors. A strong cross-fit score
+ // confirms the existing V10 label without asking a human to click it.
+ for(const run of runs(i=>base[i]===1)){
+  let peak=run.lo;
+  for(let j=run.lo+1;j<=run.hi;j++)if(Number(score[j])>Number(score[peak]))peak=j;
+  const maxScore=Number(score[peak]);
+  const item=event(run.lo,run.hi,peak,'v10-positive');
+  if(Number.isFinite(maxScore)&&maxScore>=autoTapThreshold){
+   autoPositiveEvents++;
+   if(!overlapsReview(item.lo,item.hi))auditCandidates.push(item);
+  }else{
+   reviewPositiveEvents++;
+   if(!overlapsReview(item.lo,item.hi))out.push(item);
+  }
  }
- let i=0;
- while(i<n){
-  if(!eligible[i]){i++;continue}
-  const start=i;
-  while(i+1<n&&eligible[i+1])i++;
-  const end=i,regionPeaks=[];
-  for(let j=start;j<=end;j++){
+ // V10-negative rows with a low cross-fit score are already in agreement.
+ // Only contiguous model-positive disagreement regions need human attention.
+ autoNegativeRows=runs(i=>base[i]===0&&Number.isFinite(Number(score[i]))&&Number(score[i])<autoNotTapThreshold)
+  .reduce((sum,r)=>sum+r.hi-r.lo+1,0);
+ for(const run of runs(i=>base[i]===0&&Number.isFinite(Number(score[i]))&&Number(score[i])>=autoNotTapThreshold)){
+  const peaks=[];
+  for(let j=run.lo;j<=run.hi;j++){
    const value=Number(score[j]);
-   const previous=j>start?Number(score[j-1]):-Infinity;
-   const next=j<end?Number(score[j+1]):-Infinity;
-   if(Number.isFinite(value)&&value>=previous&&value>next)regionPeaks.push(j);
+   const previous=j>run.lo?Number(score[j-1]):-Infinity;
+   const next=j<run.hi?Number(score[j+1]):-Infinity;
+   if(value>=previous&&value>next)peaks.push(j);
   }
-  if(!regionPeaks.length){
-   let best=start;
-   for(let j=start+1;j<=end;j++){
-    const value=Number(score[j]),bestValue=Number(score[best]);
-    if(Number.isFinite(value)&&(!Number.isFinite(bestValue)||value>bestValue))best=j;
-   }
-   regionPeaks.push(best);
+  if(!peaks.length){
+   let best=run.lo;
+   for(let j=run.lo+1;j<=run.hi;j++)if(Number(score[j])>Number(score[best]))best=j;
+   peaks.push(best);
   }
-  for(const peak of regionPeaks)peaks.push(peak);
-  i++;
+  // Nearby local maxima are one physical event, not separate review tasks.
+  // At 4.4 ms/sample, 12 samples is about 53 ms.
+  const clusters=[];
+  for(const peak of peaks){
+   const last=clusters[clusters.length-1];
+   if(last&&peak-last[last.length-1]<=minPeakSeparation)last.push(peak);
+   else clusters.push([peak]);
+  }
+  for(const cluster of clusters){
+   let peak=cluster[0];
+   for(const p of cluster)if(Number(score[p])>Number(score[peak]))peak=p;
+   const lo=Math.max(run.lo,cluster[0]-eventHalfWidth);
+   const hi=Math.min(run.hi,cluster[cluster.length-1]+eventHalfWidth);
+   const item=event(lo,hi,peak,'model-positive');
+   reviewModelEvents++;
+   if(!overlapsReview(item.lo,item.hi))out.push(item);
+  }
  }
- peaks.sort((a,b)=>a-b);
- const out=[];
- for(let k=0;k<peaks.length;k++){
-  const peak=peaks[k];
-  let lo=Math.max(0,peak-eventHalfWidth),hi=Math.min(n-1,peak+eventHalfWidth);
-  if(k>0)lo=Math.max(lo,Math.floor((peaks[k-1]+peak)/2)+1);
-  if(k+1<peaks.length)hi=Math.min(hi,Math.floor((peak+peaks[k+1])/2));
-  if(lo>hi)continue;
-  if(reviews.some(r=>lo<=r.hi&&hi>=r.lo))continue;
-  out.push({
-   lo,hi,peak,score:Number.isFinite(Number(score[peak]))?Number(score[peak]):0,
-   contextLo:Math.max(0,lo-contextPad),contextHi:Math.min(n-1,hi+contextPad)
-  });
- }
- return out;
+ out.sort((a,b)=>a.lo-b.lo);
+ auditCandidates.sort((a,b)=>a.lo-b.lo);
+ return {candidates:out,auditCandidates,stats:{autoPositiveEvents,autoNegativeRows,reviewPositiveEvents,reviewModelEvents}};
 }
 async function loadPlot(sha,focus){
  if(!sha||!scoreRun||!sessionId)return false;
@@ -245,12 +279,13 @@ async function loadPlot(sha,focus){
   wave=v;selectedSha=sha;
   try{localStorage.setItem('tap-score-v2-file',sha)}catch(e){}
   $('recordings').value=sha;lo=0;hi=wave.t.length-1;viewCenter=0;
-  selectedRange=null;contextRange=null;candidates=computeCandidates(wave);candidateIndex=-1;
+  selectedRange=null;contextRange=null;
+  const candidateResult=computeCandidates(wave);
+  candidates=candidateResult.candidates;candidateStats=candidateResult.stats;
+  wave.auditCandidates=candidateResult.auditCandidates;candidateIndex=-1;
   $('fileInfo').textContent=v.record.kind+' · '+v.record.subtype+' · fold '+v.record.fold+' · '+num(v.t.length)+' samples · '+v.record.path;
-  $('reviewCounts').textContent=num(v.reviews.length)+' saved decisions';
-  $('reviewStatus').textContent='Original V10 TAP rows: '+num(v.baseline.filter(x=>x===1).length)+
-    ' · Human TAP rows: '+num(v.human.filter(x=>x===1).length)+
-    ' · Human NOT TAP rows: '+num(v.human.filter((x,i)=>x===1&&v.state[i]===0).length);
+  $('reviewCounts').textContent=num(v.reviews.length)+' saved decisions · '+num(candidates.length)+' disagreements';
+  $('reviewStatus').textContent='Automatically kept: '+num(candidateStats.autoPositiveEvents)+' clear TAP events (TAP >0.95, SWIPE >0.98) and '+num(candidateStats.autoNegativeRows)+' NOT TAP samples (<0.50). Manual review: '+num(candidateStats.reviewPositiveEvents+candidateStats.reviewModelEvents)+' disagreement events.';
   if(focus!=null){
    let ix=candidates.findIndex(c=>c.lo<=focus&&c.hi>=focus);
    if(ix<0)ix=candidates.findIndex(c=>c.lo>=focus);
@@ -272,7 +307,7 @@ async function advanceToNextFileWithCandidates(){
  selectedRange=null;contextRange=null;candidateIndex=-1;
  updateSelection();draw();controls();
  $('decision').textContent='Review queue complete';
- $('selectionInfo').textContent='No automatically detected candidates remain in the TAP / SWIPE review queue. You can still use Random low-score check to audit possible missed taps.';
+ $('selectionInfo').textContent='All V10 / cross-fit disagreements have been reviewed. Clear agreements were kept automatically. Use Random audit to sample the automatically kept labels.';
  return false;
 }
 function setView(center){
@@ -434,18 +469,26 @@ function stepFile(delta){
 
 function randomAudit(){
  if(!wave||busy||saving)return;
+ const audit=wave.auditCandidates||[];
+ const remaining=audit.filter(item=>!(wave.reviews||[]).some(r=>item.lo<=r.hi&&item.hi>=r.lo));
+ if(remaining.length){
+  const item=remaining[Math.floor(Math.random()*remaining.length)];
+  contextRange={lo:item.contextLo,hi:item.contextHi};
+  selectedRange={lo:item.lo,hi:item.hi};candidateIndex=-1;
+  setView(item.peak);updateSelection();draw();controls();return;
+ }
  const half=4,contextPad=32;
  for(let attempt=0;attempt<256;attempt++){
   const center=Math.floor(Math.random()*wave.t.length);
   const value=Number(wave.score[center]);
-  if(!Number.isFinite(value)||value>=.35||wave.baseline[center]===1)continue;
+  if(!Number.isFinite(value)||value>=.50||wave.baseline[center]===1)continue;
   const a=Math.max(0,center-half),b=Math.min(wave.t.length-1,center+half);
   if((wave.reviews||[]).some(r=>a<=r.hi&&b>=r.lo))continue;
   contextRange={lo:Math.max(0,a-contextPad),hi:Math.min(wave.t.length-1,b+contextPad)};
   selectedRange={lo:a,hi:b};candidateIndex=-1;
   setView(center);updateSelection();draw();controls();return;
  }
- error('No unreviewed low-score window found in this recording. Choose another recording or undo a previous decision.');
+ error('No unreviewed auto-kept event or negative window is available in this recording.');
 }
 function renderStudent(m){
  $('model').hidden=!m;if(!m)return;
