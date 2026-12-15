@@ -25,16 +25,18 @@ learns row-level TAP / NOT TAP labels, not a recording-folder shortcut.
 1. Run the existing V10 scan first; TAP SCORE V2 refuses an unchecked inventory.
 2. Open /tap-score-v2 and create or resume a named review session.
 3. Generate cross-fitted scores.
-4. Review TAP and SWIPE development recordings. SWIPE files are shown first.
-5. Drag only the exact event interval, then choose TAP, NOT TAP or UNCERTAIN.
-6. For a SWIPE no-contact motion artifact, use the MOTION_ONLY reason.
-7. After making corrections, generate a fresh score run. Final training is
-   blocked until the score run includes the latest review revision.
+4. Review only TAP and SWIPE development recordings. SWIPE files are shown first.
+5. Each candidate is selected automatically as a short event window. Press YES, NO or UNCERTAIN; the decision is saved and the next candidate opens automatically.
+6. Use Random low-score check only as an optional audit for possible missed taps.
+7. Final training is blocked until the score run includes the latest review revision.
 
-Candidate context is only a navigation aid. It is not labeled. Only the exact
-white selected interval changes; samples outside it retain their previous V10
-seed labels. This avoids accidentally marking another tap in the same moving
-recording as negative.
+There is no manual interval dragging or reason selection. The surrounding waveform
+is visual context only; only the automatically selected event window is labeled.
+
+FINGER, WRIST, ARM, BAND and NOTHING are locked negative categories. They never
+enter the review queue and cannot receive positive labels. TAP and SWIPE are the
+only reviewable sources; SWIPE is a TAP source with motion artifacts, not a
+folder to reject.
 
 ## Cross-fitted score
 
