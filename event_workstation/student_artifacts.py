@@ -70,7 +70,7 @@ def runs(st,jobs,requested=None):
     active=st.get("active_student")
     latest=st.get("latest_student")
     job=jobs.status()
-    running=job.get("action")=="train" and job.get("status")=="running"
+    running=job.get("action") in ("train","regression") and job.get("status")=="running"
     entries=[]
     if not root.is_symlink() and root.is_dir():
         for p in sorted(root.iterdir(),reverse=True):
@@ -82,7 +82,7 @@ def runs(st,jobs,requested=None):
             elif (p/"report.json").is_file() and not (p/"report.json").is_symlink():
                 state="partial" if stage else "complete"
             else:state="interrupted"
-            if p.name==active and job.get("action")=="train" and job.get("status") in ("failed","interrupted"):
+            if p.name==active and job.get("action") in ("train","regression") and job.get("status") in ("failed","interrupted"):
                 state=job["status"]
             entries.append({"id":p.name,"state":state})
     available={x["id"] for x in entries}
