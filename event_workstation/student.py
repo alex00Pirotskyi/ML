@@ -227,11 +227,20 @@ def one_to_one(ref,clicks,lo=-100,hi=250):
 def replay(t,p):
     q=np.clip(np.floor(np.clip(p,0,1)*20+.5),0,20).astype(np.int16)
     if len(t)<2:return np.zeros(0)
-    rate=min(1.,(len(t)-1)/max((t[-1]-t[0])/1000*225,1))
-    cfg=TG.Config(fire=17,second=14,rearm=10,window=max(1,round(4*rate)),
-                  second_runs=max(1,round(120*rate)))
-    start=np.searchsorted(t,1100.)
-    return t[np.asarray(TG.simulate(q[start:],cfg),dtype=int)+start]
+    # Four actual recorded rows, not a reduced window on sparse BLE logs.
+    # Missing inference runs cannot be reconstructed. Reset the observed
+    # replay at discontinuities and disclose this limitation in the report.
+    t=np.asarray(t,dtype=np.float64)
+    start=int(np.searchsorted(t,1100.))
+    indices=np.arange(start,len(t))
+    dt=np.diff(t[indices])
+    groups=np.split(indices,np.flatnonzero((dt<=0)|(dt>MAX_GAP))+1)
+    clicks=[]
+    for group in groups:
+        if len(group)<4:continue
+        local=TG.simulate(q[group],TG.FIRMWARE)
+        clicks.extend(t[group[np.asarray(local,dtype=int)]].tolist())
+    return np.asarray(clicks,dtype=np.float64)
 
 def robust_peak(t,p,at):
     # Conservative observed-sample proxy for the real firmware rule:
@@ -367,8 +376,23 @@ def _merge_v2_anchor_reviews(events,reviews,t,kind,sha):
 def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None):
     with st.connect() as c:
         recs=list(c.execute("SELECT * FROM rec WHERE fold IN(1,2,3) AND quality='checked' ORDER BY sha"))
-    xx=[];yy=[];ww=[];n=omitted=0
+    xx=[];yy=[];ww=[];priority_rows=[];n=omitted=0
     totals=Counter();by_kind=defaultdict(Counter);by_subtype=defaultdict(Counter)
+    if v2_score_run is not None:
+        from . import tap_score_v2 as V2
+        manifest=V2.manifest(st,v2_score_run)
+        expected={r["sha"]:r for r in manifest["recordings"] if r["fold"] in DEV}
+        if set(expected)!={r["sha"] for r in recs}:
+            raise RuntimeError("Checked development inventory changed; regenerate scores")
+        # Use the same logical category as score generation, including
+        # TapOnMotion recordings whose effective category is SWIPE.
+        effective=[]
+        for r in recs:
+            saved=expected[r["sha"]]
+            if saved["path"]!=r["path"] or saved["fold"]!=r["fold"]:
+                raise RuntimeError("Score recording metadata changed: "+r["path"])
+            effective.append(dict(r,kind=saved["kind"],subtype=saved["subtype"]))
+        recs=effective
     for i,r in enumerate(recs):
         path=data_path(r["path"])
         df,_=read_df(path,r["sha"])
@@ -426,19 +450,34 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None):
         if r["subtype"] in ("fist","hand","finger"):w[neg]*=2
         ix=np.flatnonzero(keep)
         xx.append(features(df)[ix]);yy.append(y[ix]);ww.append(w[ix])
+        if v2_score_run is not None:
+            priority_rows.append((y[ix]>0)|((y[ix]==0)&(w[ix]>=3.)))
         # Existing measured placement augmentation, training only.
         xx.append(features(df,AUG.draw(path.name))[ix]);yy.append(y[ix]);ww.append(w[ix]*.7)
+        if v2_score_run is not None:
+            priority_rows.append(priority_rows[-1].copy())
         if i%100==0:print("STUDENT DATA",i,len(recs),"events",n,"omitted",omitted,flush=True)
-    if not xx or n==0:raise RuntimeError("No trainable positive events")
+    if not xx or (n==0 and v2_score_run is None):raise RuntimeError("No trainable positive events")
     X=np.concatenate(xx);y=np.concatenate(yy);w=np.concatenate(ww)
     # Limit memory deterministically while preserving positives and hard negatives.
     # Selection only on development recordings.
     if len(y)>600000:
         rng=np.random.default_rng(20261203)
         pos=np.flatnonzero(y>0);neg=np.flatnonzero(y==0)
-        pi=rng.choice(pos,min(len(pos),250000),replace=False)
-        ni=rng.choice(neg,min(len(neg),600000-len(pi)),replace=False)
-        ix=np.sort(np.r_[pi,ni]);X,y,w=X[ix],y[ix],w[ix]
+        if v2_score_run is not None:
+            priority=np.concatenate(priority_rows)
+            fixed=np.flatnonzero(priority)
+            rest=np.flatnonzero(~priority)
+            # Never randomly thin an individual readiness core or manual
+            # NO. If necessary, allow the cap to grow to retain supervision.
+            budget=max(600000,len(fixed)+min(50000,len(rest)))
+            chosen=rng.choice(rest,min(len(rest),budget-len(fixed)),replace=False)
+            ix=np.sort(np.r_[fixed,chosen])
+        else:
+            pi=rng.choice(pos,min(len(pos),250000),replace=False)
+            ni=rng.choice(neg,min(len(neg),600000-len(pi)),replace=False)
+            ix=np.sort(np.r_[pi,ni])
+        X,y,w=X[ix],y[ix],w[ix]
     if not (y==0).any():raise RuntimeError("No supervised negatives")
     info={"trainable_events":n,"untrainable_events":omitted,"rows":len(y)}
     if v2_score_run is not None:
@@ -670,8 +709,16 @@ def train(st,settings):
                 covered=counts.get("human_v2_usable",0)
                 if yes!=v2_gate["tap_decisions"]:
                     raise RuntimeError(f"V2 training snapshot did not consume every YES: {yes}/{v2_gate['tap_decisions']}")
-                if not yes or covered/yes<.80:
-                    raise RuntimeError(f"Temporal target preflight: only {covered}/{yes} human YES anchors covered. Inspect label_summary.json; do not add more reviews blindly.")
+                for kind in ("TAP","SWIPE"):
+                    subset=info["by_kind"].get(kind,{})
+                    count=subset.get("human_yes",0)
+                    retained=subset.get("human_v2_usable",0)
+                    if not count or retained/count<.80:
+                        raise RuntimeError(f"Temporal target preflight: {kind} {retained}/{count} human YES anchors covered. Inspect label_summary.json; do not add more reviews blindly.")
+                if n:=info.get("trainable_events",0):
+                    print("PREFLIGHT PASSED",shape,"human YES coverage",covered,yes,"unique events",n,flush=True)
+                else:
+                    raise RuntimeError("Temporal target preflight: no unique usable events")
             else:
                 X,y,w,info=assemble(st,shape=="wide")
             for name,arr in (("X",X),("y",y),("w",w)):
@@ -794,7 +841,7 @@ def train(st,settings):
                 "label_diagnostics":matrices,
                 "four_sample_metric":"Q20 mean of four consecutive observed rows >= FIRE=17/20; sparse BLE logs remain an observed-sample proxy",
                 "peak_metric":"fraction of reference TAP events with a model readiness peak >= 0.98 in the event window",
-                "firmware":"temporal regression readiness output; clamp and quantize to Q20 before the exact tap_gestures state machine; not deployed"}
+                "firmware":"Fixed four-run Q20 state machine on contiguous observed rows; gaps reset the proxy. Missing device inference runs are not reconstructed; not deployed"}
         atomic_json(out/"report.json",report)
         st.set("latest_student",stamp)
         train_progress(out,"mining",len(reports),total=trials,exported=len(selected),export_total=TOP_MODELS)
