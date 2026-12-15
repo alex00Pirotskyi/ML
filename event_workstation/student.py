@@ -179,13 +179,27 @@ def make_targets(t,events,kind,s,p,wide=False,diagnostics=None):
         breaks=(np.diff(ii)>1)|(np.diff(t[ii])>MAX_GAP)
         groups=np.split(ii,np.flatnonzero(breaks)+1)
         return any(len(z)>=4 and t[z[-1]]-t[z[0]]>=3*RUN_MS for z in groups)
-    usable=sum(usable_core(a,b) for _,_,a,b,_,_,_ in positive)
+    valid_flags=[usable_core(a,b) for _,_,a,b,_,_,_ in positive]
+    # If overlap/conflict destroys the four-sample core, do not train on the
+    # surviving tapered shoulders as if they were a valid tap event. Preserve
+    # any independently usable neighboring core; ambiguous tails stay -1.
+    invalid_windows=np.zeros(len(t),bool)
+    valid_cores=np.zeros(len(t),bool)
+    for (_,_,a,b,_,_,_),valid in zip(positive,valid_flags):
+        left=35 if wide else 20
+        right=55 if wide else 30
+        if valid:
+            valid_cores|=(t>=a)&(t<=b)
+        else:
+            invalid_windows|=(t>=a-left)&(t<=b+right)
+    discard=invalid_windows&(y>0)&~valid_cores
+    y[discard]=-1;weight[discard]=0
+    usable=sum(valid_flags)
     if diagnostics is not None:
-        for r,at,a,b,peak,axis,strength in positive:
+        for (r,at,a,b,peak,axis,strength),valid in zip(positive,valid_flags):
             core=(t>=a)&(t<=b)
             surviving=core&(y==1)
             after=surviving&(t>=1100)
-            valid=usable_core(a,b)
             if valid:reason="usable_four_sample_core"
             elif np.any(core&conflict):reason="overlapping_or_negative_conflict"
             elif np.any(core&unknown&~gold_core):reason="unresolved_neighbor_mask"
