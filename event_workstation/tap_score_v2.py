@@ -6,7 +6,8 @@ measures the nearby ACC event core, builds a target-1.0 plateau with tapered
 onset/offset readiness, and leaves disputed boundaries unknown. The UI never
 asks the operator to draw event boundaries.
 
-The review-priority models are one LightGBM classifier per development fold.
+The review-priority models are continuous LightGBM regressors fitted to
+V10's original regression profiles plus human event annotations.
 Each fold is scored only by a model trained on the other two development
 folds. Fold 4 remains untouched during scoring and is later used only for
 temporal-regression model selection. Fold 0 is never opened.
@@ -28,6 +29,7 @@ from joblib import dump
 
 from . import engine as E, selflearn as M, selflearn_review as H
 from . import binary_f1 as BF
+from . import continuous_tap as CT
 
 POLICY = "tap-score-v2-human-exact-interval-v2"
 ROOT_NAME = "tap_score_v2"
@@ -384,20 +386,22 @@ def generate(st, sid):
     ))
 
     try:
-        fake_state = SimpleNamespace(path=root(st))
+        from . import student as S
         for i, row in enumerate(dev_rows, 1):
-            item = M.prepare(fake_state, row, names, cache)
+            path=E.data_path(row["path"])
+            df, _ = E.read_df(path, row["sha"])
+            item = CT.prepare(df,path,row,names,S.RAW,cache)
             item["human"] = _all_reviews(st, sid, row["sha"])
             items[row["fold"]].append(item)
-            records.append(dict(**row, rows=len(item["y"]), score_available=True,
+            records.append(dict(**row, rows=len(item["seed"]), score_available=True,
                                 validation_original=False))
-            df, _ = E.read_df(E.data_path(row["path"]), row["sha"])
             acc, emg, t, timestamp = _extract_signals(df)
             if not np.array_equal(t, item["t"]) or not np.array_equal(timestamp, item["ts"]):
                 raise RuntimeError("Signal timestamps differ from prepared features: " + row["path"])
             _write_npz(
                 folder / "scores" / (row["sha"] + ".npz"),
-                t=t.astype(np.float32), timestamp=timestamp, baseline=item["y"].astype(np.int8),
+                t=t.astype(np.float32), timestamp=timestamp, baseline=item["seed"].astype(np.float32),
+                tap_id=item["ids"].astype(np.int64),
                 acc=acc, emg=emg, score=np.full(len(t), np.nan, np.float32),
             )
             E.atomic_json(root(st) / "progress.json", dict(
@@ -414,20 +418,19 @@ def generate(st, sid):
         score_count = 0
         for fold in E.DEV:
             training = [item for other in E.DEV if other != fold for item in items[other]]
-            pool = M.training_pool(training)
             training_folds = sorted({item["row"]["fold"] for item in training})
             if fold in training_folds or len(training_folds) != 2:
                 raise RuntimeError("Cross-fit fold isolation failed")
-            model, model_bytes = M.fit([pool], [np.ones(len(pool["y"]), bool)])
+            model, training_rows = CT.fit(training, S.threads())
             dump(model, folder / "models" / f"fold-{fold}.joblib", compress=3)
             score_models.append(dict(
                 fold=fold, training_folds=training_folds,
-                training_rows=int(len(pool["y"])), model_bytes=int(model_bytes),
+                training_rows=int(training_rows), objective="regression",
             ))
             for j, item in enumerate(items[fold], 1):
                 with np.load(item["feature"], allow_pickle=False) as z:
-                    score = M.predict(model, z["x"])
-                if (score.shape != item["y"].shape or not np.isfinite(score).all()
+                    score = CT.predict(model, z["x"])
+                if (score.shape != item["seed"].shape or not np.isfinite(score).all()
                         or np.any((score < 0) | (score > 1))):
                     raise RuntimeError("Invalid cross-fitted TAP score: " + item["row"]["path"])
                 path = folder / "scores" / (item["row"]["sha"] + ".npz")
@@ -443,14 +446,14 @@ def generate(st, sid):
                     ))
 
         report = dict(
-            policy=POLICY, run=run, session_id=sid, review_revision=revision,
+            policy=POLICY, score_target_policy=CT.POLICY, run=run, session_id=sid, review_revision=revision,
             created=time.time(), duration_s=time.time() - started,
             recordings=records, development_recordings=len(dev_rows),
             validation_recordings=len(holdout_rows), score_recordings=score_count,
             score_models=score_models, feature_count=len(names),
-            feature_policy="V10 legacy binary inputs plus 15 relative firmware cload_lite fields; absolute/direct WL excluded.",
-            score_policy="One LightGBM model per development fold; each fold scored only by the other two development folds. Scores prioritize review and never become labels.",
-            swipe_policy="SWIPE is a mixed positive/negative recording category. Exact human TAP intervals are positive; explicitly reviewed motion-only intervals are negative; unreviewed samples retain V10 seed labels.",
+            feature_policy="V10 firmware inputs plus 15 relative cload_lite fields; absolute/direct WL excluded.",
+            score_policy="Continuous V10 impact confidence and human-corrected event profiles. One LightGBM regressor per development fold; no binary classifier or thresholded training labels.",
+            swipe_policy="SWIPE contains real taps with motion. Human annotations correct continuous event profiles; unreviewed V10 profiles retain their original values.",
             fold_policy="Only folds 1–3 are opened for score generation. Fold 4 is metadata-only and fold 0 is never opened.",
         )
         E.atomic_json(folder / "manifest.json", report)
@@ -491,7 +494,14 @@ def plot(st, sid, run, sha):
     n = int(row["rows"])
     if arrays["score"].shape != (n,) or arrays["baseline"].shape != (n,):
         raise ValueError("Invalid TAP score arrays")
-    state, human, reviews = apply_reviews(st, sid, sha, arrays["baseline"])
+    continuous=data.get("score_target_policy")==CT.POLICY
+    if continuous:
+        reviews=_all_reviews(st,sid,sha)
+        state,_,_,_=CT.build(arrays["t"],arrays["baseline"],arrays["tap_id"],reviews,row["kind"],arrays["score"])
+        human=np.zeros(n,bool)
+        for review in reviews:human[int(review["lo"]):int(review["hi"])+1]=True
+    else:
+        state, human, reviews = apply_reviews(st, sid, sha, arrays["baseline"])
 
     def series(value):
         a = np.asarray(value)
@@ -503,6 +513,8 @@ def plot(st, sid, run, sha):
         record=row, t=series(arrays["t"]), timestamp=series(arrays["timestamp"]),
         score=series(arrays["score"]), baseline=series(arrays["baseline"]),
         state=series(state), human=series(human.astype(np.int8)),
+        tap_id=series(arrays.get("tap_id",np.zeros(n,np.int64))) if continuous else None,
+        continuous=continuous,
         acc=series(arrays["acc"]), emg=series(arrays["emg"]),
         reviews=[dict(
             lo=r["lo"], hi=r["hi"], decision=r["decision"],
@@ -575,7 +587,7 @@ def training_gate(st, sid):
     )
 
 
-def review_diagnostics(st, sid):
+def review_diagnostics(st, sid, require_continuous=False):
     """Expose session/category counts even when the score run is stale.
 
     This is deliberately separate from the training gate so the UI can tell
@@ -610,6 +622,9 @@ def review_diagnostics(st, sid):
     tap_yes = int(counts[("TAP", 1)])
     swipe_yes = int(counts[("SWIPE", 1)])
     blockers = []
+    old_scores=require_continuous and data.get("score_target_policy")!=CT.POLICY
+    if old_scores:
+        blockers.append("Scores are stale: upgrade to continuous V10 regression scores. Regenerate once; saved reviews are preserved.")
     if revision != scored_revision:
         blockers.append("Scores are stale. Regenerate cross-fitted scores after the latest decisions.")
     if not tap_yes:
@@ -627,14 +642,14 @@ def review_diagnostics(st, sid):
         tap_uncertain=int(counts[("TAP", -1)]),
         swipe_uncertain=int(counts[("SWIPE", -1)]),
         revision=revision, scored_revision=scored_revision,
-        scores_stale=revision != scored_revision,
+        scores_stale=bool(old_scores or revision != scored_revision),
         hard_negative_kinds=hard_negative_kinds,
         by_kind=by_kind, blockers=blockers,
         ready=not blockers,
     )
 
 
-def regression_training_gate(st, sid):
+def regression_training_gate(st, sid, require_continuous=False):
     """Gate temporal-regression training on real TAP anchors, not manual negatives.
 
     FINGER/WRIST/ARM/BAND/NOTHING recordings are immutable hard negatives.
@@ -646,6 +661,8 @@ def regression_training_gate(st, sid):
         raise RuntimeError("Generate cross-fitted TAP scores before training")
     if data["session_id"] != sid:
         raise RuntimeError("Generate scores for the selected review session first")
+    if require_continuous and data.get("score_target_policy")!=CT.POLICY:
+        raise RuntimeError("Regenerate continuous V10 regression scores once. Saved reviews remain valid.")
     revision = review_revision(st, sid)
     if revision != int(data.get("review_revision", 0)):
         raise RuntimeError("Human labels changed after scoring. Generate fresh cross-fitted scores before training.")
