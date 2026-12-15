@@ -15,6 +15,7 @@ import optuna
 from scipy.optimize import linear_sum_assignment
 from joblib import dump,load
 from xgboost import XGBRegressor,XGBClassifier
+from lightgbm import LGBMRegressor
 
 from . import temporal_targets as TT, log_cadence as LC
 from .engine import (ROOT,State,SELECT,LIGHT,DEV,VALID,FINAL,POS,NEG,TS,LG,digest,
@@ -631,6 +632,25 @@ def violation(m,caps):
     # Report this diagnostic separately; do not use it as ground truth.
     return float(v+len(absent)*100),absent
 
+def cap_details(m,caps):
+    """Expose the exact false-activation evidence and exposure per subtype."""
+    result={}
+    for k,z in m["by_kind"].items():
+        if not z.get("total_minutes",0) and k not in ("finger","fist","hand"):
+            continue
+        limit=caps[k] if k in ("finger","fist","hand") else caps["other"]
+        fp=z.get("fp_min")
+        exposure=z.get("observed_fraction")
+        result[k]=dict(fp=int(z.get("fp",0)),fp_min=fp,cap=limit,
+                       observed_minutes=float(z.get("minutes",0)),
+                       exposure=exposure,
+                       passed=bool(fp is not None and exposure is not None and exposure>=.80 and fp<=limit))
+    for k in ("finger","fist","hand"):
+        if k not in result:
+            result[k]=dict(fp=None,fp_min=None,cap=caps[k],observed_minutes=0.,exposure=None,passed=False)
+    return result
+
+
 def rank(m,stress,caps,size):
     a,missing=violation(m,caps);b,missing2=violation(stress,caps)
     # Strict cap first. Then robust peak coverage, actual firmware recall,
@@ -738,9 +758,11 @@ def _export_candidate(model,row,path,schema,caps,names=NAMES):
     export=export_to_c_header(container,trial,path/"TAP_EVENT.h",path/"feature_schema.json",validate=True)
     size=int(export["total_static_data_bytes"])
     if size>BUDGET:raise ValueError("Export exceeds budget")
-    result=dict(row,size_bytes=size,export=export,readiness=readiness(row),
+    ready=readiness(row)
+    result=dict(row,size_bytes=size,export=export,readiness=ready,
                 caps=caps,decision_threshold=FIRE,validation_fold=VALID,
-                status="experimental_pass" if row["passes_caps"] else "experimental_caps_failed")
+                status=("experimental_development_pass" if ready["passed"] else
+                        "experimental_recall_failed" if row["passes_caps"] else "experimental_caps_failed"))
     atomic_json(path/"report.json",result)
     return result
 
@@ -866,43 +888,62 @@ def train(st,settings):
         study=optuna.create_study(
             study_name="tap_event_regression",
             directions=["minimize","maximize","minimize"],
-            sampler=optuna.samplers.TPESampler(seed=SEARCH_SEED),
+            sampler=optuna.samplers.TPESampler(seed=SEARCH_SEED,n_startup_trials=4),
             storage="sqlite:///"+str((out/"optuna_study.sqlite3").resolve()))
-        # Explicit conservative starting points, then adaptive exploration.
-        # Shallow trees help keep enough distinct candidates under 14 KiB.
+        # Use both exporter-supported continuous tree regression families.
+        # Seed a small set spanning the budget and asymmetric protection
+        # weights. Avoid spending 10 trials on near-identical weak models.
         seeds=[
-            ("tight",3,100,1.5),("wide",3,100,1.5),
-            ("tight",2,60,4.),("wide",2,80,4.),
-            ("tight",3,64,6.),("wide",3,64,6.),
-            ("tight",2,100,8.),("wide",2,100,8.),
-            ("tight",3,80,3.),("wide",3,80,3.),
-        ]
-        for shape,depth,trees,core in seeds[:trials]:
-            study.enqueue_trial(dict(target_shape=shape,max_depth=depth,n_estimators=trees,
-                core_weight=core,learning_rate=.07,min_child_weight=12.,
-                subsample=.9,colsample_bytree=.85,reg_lambda=3.,reg_alpha=.001))
+            ("xgb","tight",3,100,4.,1.),
+            ("lgbm","wide",4,100,4.,2.),
+            ("xgb","wide",4,80,6.,2.),
+            ("lgbm","tight",3,144,6.,1.),
+        ] if v2_session else [("xgb","tight",3,100,1.5,1.)]
+        for family,shape,depth,trees,core,hard in seeds[:trials]:
+            seed=dict(target_shape=shape,max_depth=depth,n_estimators=trees,
+                core_weight=core,learning_rate=.10,
+                subsample=.9,colsample_bytree=.9,reg_lambda=2.,reg_alpha=.001)
+            if v2_session:seed.update(family=family,hard_weight=hard)
+            if family=="xgb":seed["min_child_weight"]=8.
+            else:seed.update(num_leaves=8,min_child_samples=24)
+            study.enqueue_trial(seed)
 
         def objective(trial):
+            family=trial.suggest_categorical("family",["xgb","lgbm"]) if v2_session else "xgb"
             shape=trial.suggest_categorical("target_shape",["tight","wide"])
-            depth=trial.suggest_int("max_depth",2,4)
-            trees=trial.suggest_int("n_estimators",24,144,step=4)
-            core=trial.suggest_float("core_weight",1.5,12.,log=True)
+            depth=trial.suggest_int("max_depth",2,5 if v2_session else 4)
+            trees=trial.suggest_int("n_estimators",24,192 if v2_session else 144,step=4)
+            core=trial.suggest_float("core_weight",.75 if v2_session else 1.5,12.,log=True)
+            hard=trial.suggest_float("hard_weight",.75,5.,log=True) if v2_session else 1.
             params=dict(n_estimators=trees,max_depth=depth,
-                learning_rate=trial.suggest_float("learning_rate",.035,.16,log=True),
-                min_child_weight=trial.suggest_float("min_child_weight",4.,64.,log=True),
+                learning_rate=trial.suggest_float("learning_rate",.035,.20,log=True),
                 subsample=trial.suggest_float("subsample",.75,1.),
                 colsample_bytree=trial.suggest_float("colsample_bytree",.65,1.),
                 reg_lambda=trial.suggest_float("reg_lambda",.1,24.,log=True),
                 reg_alpha=trial.suggest_float("reg_alpha",.001,1.,log=True),
-                random_state=SEARCH_SEED,n_jobs=threads(),tree_method="hist",max_bin=128)
+                random_state=SEARCH_SEED,n_jobs=threads(),max_bin=128)
+            if family=="xgb":
+                params.update(min_child_weight=trial.suggest_float("min_child_weight",2.,64.,log=True),
+                              tree_method="hist")
+                model=XGBRegressor(objective="reg:squarederror",**params)
+            else:
+                # Bound the leaf count independently of depth for a
+                # flexible asymmetric tree within the flash budget.
+                params.update(num_leaves=min(2**depth,trial.suggest_int("num_leaves",4,24)),
+                              min_child_samples=trial.suggest_int("min_child_samples",8,128,log=True),
+                              subsample_freq=1,verbosity=-1,deterministic=True,force_col_wise=True)
+                model=LGBMRegressor(objective="regression",**params)
             train_progress(out,"optuna",len(reports),total=trials,trial=trial.number+1)
             X,y,w=[np.load(work/f"{shape}_{name}.npy",mmap_mode="r",allow_pickle=False) for name in ("X","y","w")]
-            model=XGBRegressor(objective="reg:squarederror",**params)
-            model.fit(X,y,sample_weight=w*np.where(y>=FIRE,core,1.))
+            weights=w*np.where(y==1,core,1.)
+            if v2_session:
+                hard_mask=np.load(work/f"{shape}_hard.npy",mmap_mode="r",allow_pickle=False)
+                weights*=np.where(hard_mask,hard,1.)
+            model.fit(X,y,sample_weight=weights)
             size=int(estimate_compact_tree_payload(model)["total_static_data_bytes"])
-            row=dict(trial=trial.number,model=f"regression-{shape}-d{depth}-n{trees}",
-                     bytes=size,target_shape=shape,core_weight=core,params=params,
-                     data=matrices[shape])
+            row=dict(trial=trial.number,model=f"regression-{family}-{shape}-d{depth}-n{trees}",
+                     family=family,bytes=size,target_shape=shape,core_weight=core,hard_weight=hard,
+                     feature_count=len(names),params=params,data=matrices[shape])
             if size>BUDGET:
                 row["skipped"]="over budget"
                 reports.append(row);atomic_json(out/"progress.json",reports)
@@ -912,7 +953,9 @@ def train(st,settings):
             m=metrics(model,val,"nominal",cadence_proxy=bool(v2_session))
             stress=metrics(model,val,"stress",cadence_proxy=bool(v2_session))
             key=rank(m,stress,caps,size)
-            row.update(nominal=m,placement=stress,passes_caps=bool(key[0]),rank_key=list(key))
+            protection={"nominal":cap_details(m,caps),"placement":cap_details(stress,caps)}
+            row.update(nominal=m,placement=stress,passes_caps=bool(key[0]),rank_key=list(key),
+                       protection=protection,cap_violation=float(-key[1]))
             trial.set_user_attr("size_bytes",size)
             trial.set_user_attr("passes_caps",bool(key[0]))
             trial.set_user_attr("nominal_recall",float(m["recall"]))
@@ -926,7 +969,9 @@ def train(st,settings):
             reports.append(row);atomic_json(out/"progress.json",reports)
             print("OPTUNA",trial.number+1,"/",trials,row["model"],size,
                   "recall",m["recall"],"proxy_four" if v2_session else "four",m["four_fraction"],
-                  "strict_four",m["strict_four_observed_fraction"],"caps",key[0],flush=True)
+                  "strict_four",m["strict_four_observed_fraction"],"caps",key[0],
+                  "stress_recall",stress["recall"],"violation",float(-key[1]),flush=True)
+            print("PROTECTION",json.dumps(protection,separators=(",",":")),flush=True)
             # Multi-objective search: violation, worst recall / robust peak
             # coverage, model size. Final ranking keeps caps first.
             return float(-key[1]),float(key[2]),float(size)
@@ -971,7 +1016,7 @@ def train(st,settings):
                 "tap_score_v2_session":v2_session,"tap_score_v2_review":v2_snapshot,
                 "label_snapshot":v2_snapshot,
                 "readiness":winner["readiness"],"selected_models":selected,
-                "search":{"method":"Optuna TPE multi-objective temporal regression","requested_trials":trials,
+                "search":{"method":"Optuna TPE multi-objective temporal regression (XGBoost and LightGBM)" if v2_session else "Optuna TPE temporal regression","requested_trials":trials,
                     "completed_trials":len(reports),"within_budget":len(candidates),
                     "requested_models":TOP_MODELS,"exported_models":len(selected),
                     "export_errors":export_errors,"threshold_optimized":False},
