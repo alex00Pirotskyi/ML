@@ -52,6 +52,24 @@ def test_human_yes_anchor_becomes_one_point_zero_temporal_core():
     assert np.all(weight[49:54] >= 1.0)
 
 
+def test_untrainable_gapped_core_does_not_leave_positive_taper_rows():
+    t = np.arange(160, dtype=np.float64) * S.RUN_MS + 1200.0
+    t[51:] += 10.0  # A missing-run-sized gap splits the measured core.
+    ex = np.zeros((len(t), 3), dtype=np.float64)
+    ex[49:54, 0] = [1.75, 1.85, 2.0, 1.9, 1.8]
+    p = {"ex": ex, "exE": np.zeros((len(t), 3, 5), dtype=np.float64)}
+    signals = {"ptr": np.zeros(len(t), dtype=np.int8)}
+
+    y, weight, usable, omitted = S.make_targets(
+        t, [_event(float(t[49]))], "TAP", signals, p
+    )
+
+    assert usable == 0
+    assert omitted == 1
+    assert not np.any(y > 0), "do not train on tapered fragments without a valid 4-sample core"
+    assert np.all(weight[y < 0] == 0)
+
+
 def test_firmware_peak_metric_uses_q20_mean_of_four_not_four_independent_thresholds():
     t = np.arange(4, dtype=np.float64) * S.RUN_MS + 1200.0
     assert S.robust_peak(t, np.array([1.0, 1.0, 1.0, 0.8]), float(t[0]))
