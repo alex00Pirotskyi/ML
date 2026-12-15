@@ -225,12 +225,15 @@ function computeCandidates(data){
  }
  for(let k=0;k<mergedPositiveRuns.length;k++){
   const run=mergedPositiveRuns[k];
-  let peak=run.lo;
-  for(let j=run.lo+1;j<=run.hi;j++)if(Number(score[j])>Number(score[peak]))peak=j;
-  const maxScore=Number(score[peak]);
-  let lo=Math.max(0,run.lo-eventHalfWidth),hi=Math.min(n-1,run.hi+eventHalfWidth);
+  // V10's positive label can sit on the shoulder of the real score peak.
+  // Search a small neighborhood and anchor the review at the true maximum.
+  let lo=Math.max(0,run.lo-minPeakSeparation);
+  let hi=Math.min(n-1,run.hi+minPeakSeparation);
   if(k>0)lo=Math.max(lo,Math.floor((mergedPositiveRuns[k-1].hi+run.lo)/2)+1);
   if(k+1<mergedPositiveRuns.length)hi=Math.min(hi,Math.floor((run.hi+mergedPositiveRuns[k+1].lo)/2));
+  let peak=run.lo;
+  for(let j=lo;j<=hi;j++)if(Number(score[j])>Number(score[peak]))peak=j;
+  const maxScore=Number(score[peak]);
   const item=event(lo,hi,peak,'v10-positive',1-(Number.isFinite(maxScore)?maxScore:0));
   if(Number.isFinite(maxScore)&&maxScore>=autoTapThreshold){
    autoPositiveEvents++;
