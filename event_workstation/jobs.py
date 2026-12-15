@@ -108,7 +108,8 @@ def worker(st,action,settings):
             # Automatic self-learning is independent of all previous review
             # policies. Do not migrate or mutate the old event database.
             if action not in ("selflearn","tap_score_v2") and not (
-                action=="train" and (settings.get("selflearn") or settings.get("tap_score_v2"))
+                (action=="train" and (settings.get("selflearn") or settings.get("tap_score_v2"))) or
+                (action=="regression" and settings.get("tap_score_v2_session"))
             ):
                 apply_truth_policy(st)
             if action=="initialize":
@@ -143,11 +144,12 @@ def worker(st,action,settings):
                 train(st,settings)
             elif action=="regression":
                 st.set("active_student",None)
-                expand_impacts(st)
-                if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
-                    teacher(st)
-                elif st.get("review_revision",0)!=st.get("acceptance_revision",-1):
-                    refresh_acceptance(st)
+                if not settings.get("tap_score_v2_session"):
+                    expand_impacts(st)
+                    if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
+                        teacher(st)
+                    elif st.get("review_revision",0)!=st.get("acceptance_revision",-1):
+                        refresh_acceptance(st)
                 from .student import train
                 train(st,settings)
             elif action=="final":
