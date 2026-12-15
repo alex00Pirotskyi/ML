@@ -113,24 +113,23 @@ def test_score_generation_is_cross_fitted_and_never_opens_fold4(tmp_path,monkeyp
     monkeypatch.setattr(V.BF.B.F,"is_wl_derived",lambda name:False)
     monkeypatch.setattr(V.BF.B.F,"assert_no_wl",lambda names:None)
 
-    def prepare(_st,row,names,cache):
+    def prepare(df,path,row,names,raw,cache):
         prepared.append(row["fold"])
         feature=tmp_path/(row["sha"]+".npz")
         x=np.arange(32,dtype=np.float32).reshape(-1,1)
-        y=np.tile(np.array([0,1],np.int8),16)
+        y=np.tile(np.array([0,.3,.8,1],np.float32),8)
+        ids=np.where(y>0,np.arange(32)//4+1,0)
         np.savez(feature,t=np.arange(32,dtype=np.float64)*4,x=x,aug=x)
-        return dict(row=row,feature=feature,y=y,t=np.arange(32,dtype=np.float64)*4,
-                    ts=np.arange(32,dtype=np.int64)*4,info={})
-    monkeypatch.setattr(V.M,"prepare",prepare)
+        return dict(row=row,feature=feature,seed=y,ids=ids,t=np.arange(32,dtype=np.float64)*4,
+                    ts=np.arange(32,dtype=np.int64)*4)
+    monkeypatch.setattr(V.CT,"prepare",prepare)
 
-    def training_pool(items):
-        folds=sorted({it["row"]["fold"] for it in items})
-        trained.append(folds)
-        return dict(x=np.ones((32,1),np.float32),y=np.tile([0,1],16),
-                    w=np.ones(32),nominal=np.ones((32,1),np.float32),locked=np.zeros(32,bool))
-    monkeypatch.setattr(V.M,"training_pool",training_pool)
-    monkeypatch.setattr(V.M,"fit",lambda pools,masks:({"folds":pools[0]["x"].shape[0]},100))
-    monkeypatch.setattr(V.M,"predict",lambda model,x:np.full(len(x),.73,np.float32))
+    def fit(items,threads):
+        trained.append(sorted({it["row"]["fold"] for it in items}))
+        assert any(np.any((it["seed"]>0)&(it["seed"]<1)) for it in items)
+        return {"objective":"regression"},100
+    monkeypatch.setattr(V.CT,"fit",fit)
+    monkeypatch.setattr(V.CT,"predict",lambda model,x:np.full(len(x),.73,np.float32))
     monkeypatch.setattr(V,"_extract_signals",lambda frame:(
         np.zeros((3,32),np.float32),np.zeros((3,32),np.float32),
         np.arange(32,dtype=np.float64)*4,np.arange(32,dtype=np.int64)*4))
@@ -140,6 +139,12 @@ def test_score_generation_is_cross_fitted_and_never_opens_fold4(tmp_path,monkeyp
     assert set(opened)=={r["sha"] for r in rows if r["fold"] in E.DEV}
     assert trained==[[2,3],[1,3],[1,2]]
     assert report["score_recordings"]==3 and report["validation_recordings"]==1
+    assert report["score_target_policy"]==V.CT.POLICY
+    assert all(r["objective"]=="regression" for r in report["score_models"])
+    with np.load(V.root(st)/"runs"/report["run"]/"scores"/(rows[0]["sha"]+".npz")) as z:
+        assert z["baseline"].dtype==np.float32
+        assert np.any((z["baseline"]>0)&(z["baseline"]<1))
+        assert "tap_id" in z.files
     assert all(r["fold"]!=4 for r in report["score_models"])
     holdout=next(r for r in report["recordings"] if r["fold"]==4)
     assert "rows" not in holdout
