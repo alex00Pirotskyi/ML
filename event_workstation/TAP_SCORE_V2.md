@@ -10,8 +10,8 @@ live under the workstation state directory in `tap_score_v2/`.
 The final firmware model predicts a continuous TAP-readiness score for every
 sample. The target is a temporal shape:
 
-- Measured contact core: target **1.0** for several consecutive samples.
-- Onset and release shoulders: tapered readiness targets between 0 and 1.
+- Designed readiness core: target **1.0** for several consecutive samples.
+- Short causal release shoulders: tapered readiness targets between 0 and 1.
 - Confirmed background: target 0.
 - Ambiguous or conflicting boundaries: -1, excluded from regression loss.
 
@@ -47,29 +47,42 @@ recording is correct. Random audits remain available. If the new regression
 model or a later score round finds important disagreements, review another
 batch rather than pretending the remaining rows are verified.
 
-## How a human peak becomes a temporal target
+## How a human peak becomes a temporal target (V2 causal readiness)
 
-For YES, the saved point is an event anchor, not the final training label.
-During regression dataset construction:
+A human YES identifies a real event, not its physical acceleration width.
+The saved peak is the start of a designed causal readiness core: four
+consecutive observed samples have target **1.0**. A narrow or weak impact is
+not rejected solely because its ACC maximum is narrow or low.
 
-1. Search a narrow +/-20 ms neighborhood for the strongest measured ACC
-   excess peak. This corrects a score marker that sits on a peak's shoulder
-   without accidentally jumping to a nearby fast second tap.
-2. Use the measured ACC core around that maximum; do not fabricate a wider
-   core when the physical signal is too narrow.
-3. Require at least four consecutive observed samples spanning at least
-   three nominal sample intervals, with no timestamp gap above 1.5 runs.
-   If a conflict or missing-run gap destroys that core, the remaining positive
-   shoulders are also excluded; they are never trained as a fragmentary tap.
-4. Assign target 1.0 to the measured core.
-5. Add tapered readiness shoulders (tight: 20 ms before / 30 ms after;
-   wide: 35 ms / 55 ms as an Optuna A/B target-shape experiment).
-6. Leave unresolved overlaps and disputed boundaries at -1.
+- Use the saved single-point anchor without relocating it. Older manually
+  reviewed intervals use the strongest score inside the interval.
+- Validate timestamp ordering and gaps; 4/5 ms timestamp quantization is
+  allowed. Never invent observations across a missing-run gap.
+- Two short release shapes (0.30, 0.10, 0.00 or 0.40, 0.20, 0.10) are
+  compared. These are designed readiness targets, not physical labels.
+- Deduplicate nearby silver hypotheses. Explicit review takes priority;
+  truly conflicting or too-close distinct events remain unknown.
+- Keep locked negative recording categories at zero. NO provides local
+  negative evidence; UNCERTAIN is excluded. Other disputed rows stay unknown.
+- Preserve complete positive cores and reviewed negative rows during sampling.
 
-A YES therefore teaches the model a short, strong temporal plateau, not one
-isolated positive CSV row. NO creates a local negative event window around the
-anchor. UNCERTAIN masks its event neighborhood. Human decisions take priority
-over automatic seeds.
+The trainer reads the frozen V2 score artifacts from the session's current
+cross-fit run. V10 positive runs with strong OOF agreement (TAP >= .95,
+SWIPE >= .98) provide silver targets, and accepted teacher hypotheses can
+provide corroborated silver targets. Model-only peaks never become positives.
+Quiet negative rows require baseline/OOF agreement and sensor evidence.
+These rules are development hypotheses, not new physical ground truth.
+
+Before Optuna starts, write `label_summary.json` and print
+`TARGET COVERAGE` / `PREFLIGHT PASSED`. The preflight checks that all saved
+YES decisions are accounted for and at least 80% of YES anchors in each of
+TAP and SWIPE are usable (including duplicate anchors covered by one core).
+This provisional engineering guard prevents a long search on a broken
+training dataset. The summary contains rejection reasons, gesture and
+provenance counts, sampled core/negative rows and weight mass. The base
+core-weight adjustment is capped at 20x and targets 15% of negative weight
+mass before Optuna's existing core-weight search. It is a tunable training
+choice, not an accuracy guarantee.
 
 ## Cross-fitted review scores
 
@@ -78,8 +91,8 @@ over automatic seeds.
   and 3.
 - Human anchors from the selected session are used only when fitting the
   other folds; a recording is never scored by a model trained on its fold.
-- The score model is for finding candidate anchors. It is not the final
-  firmware model and its score is not treated as ground truth.
+- The score model proposes anchors and corroborates existing silver evidence.
+  It is not the final firmware model or physical ground truth.
 - Fold 4 is not used to fit or score the review-priority models.
 - Fold 0 is never opened during development.
 
@@ -99,9 +112,10 @@ search, Optuna and the compact C exporter.
 - Candidate ranking prioritizes false-activation caps, firmware-replayed TAP
   recall, four-sample Q20 peak support, near-one peak readiness, double-tap
   success and model size.
-- Every candidate is replayed through the existing `tap_gestures` firmware
+- Every candidate is replayed on contiguous observed rows through the existing `tap_gestures` firmware
   twin, including Q20 quantization, four-sample mean, FIRE=17/20,
-  SECOND=14/20, REARM=10/20 and the second-tap window.
+  SECOND=14/20, REARM=10/20 and the second-tap window. Missing rows
+  reset the replay proxy; the four-run window is never shortened.
 - The final `TAP_EVENT.h` is a continuous readiness output. It is not a
   binary probability header and must not be installed without firmware ABI,
   flash, cycle and on-device parity checks.
