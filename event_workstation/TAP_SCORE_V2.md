@@ -26,12 +26,19 @@ learns row-level TAP / NOT TAP labels, not a recording-folder shortcut.
 2. Open /tap-score-v2 and create or resume a named review session.
 3. Generate cross-fitted scores.
 4. Review only TAP and SWIPE development recordings. SWIPE files are shown first.
-5. Each candidate is selected automatically as a short event window. Press YES, NO or UNCERTAIN; the decision is saved and the next candidate opens automatically.
-6. Use Random low-score check only as an optional audit for possible missed taps.
-7. Final training is blocked until the score run includes the latest review revision.
+5. Clear V10 / cross-fit agreement is kept automatically: TAP positive events at score >= 0.95 (SWIPE >= 0.98), and V10-negative rows at score < 0.50.
+6. Only disagreements enter manual review. A V10-positive event with a low cross-fit score, or a V10-negative region with score >= 0.50, becomes one candidate.
+7. Nearby local maxima within 12 samples (~53 ms at 4.4 ms/sample) are grouped into one physical-event review. Fragmented V10 positive runs separated by at most 4 samples are also merged. This prevents one contact from creating several review clicks while leaving more widely separated events distinct.
+8. Press YES, NO or UNCERTAIN. The decision is saved and the next event opens automatically. Random audit is optional and samples automatically kept events / negative regions.
+9. Final training is blocked until the score run includes the latest review revision.
 
-There is no manual interval dragging or reason selection. The surrounding waveform
-is visual context only; only the automatically selected event window is labeled.
+There is no manual interval dragging or reason selection. The automatically selected
+event window is labeled; the surrounding waveform is context only.
+
+The automatic agreement thresholds reuse the existing workstation policy. They are
+a workload reduction, not independent physical ground truth: the cross-fit model
+was trained on V10 seed labels. Random audits and the final independent evaluation
+remain important.
 
 FINGER, WRIST, ARM, BAND and NOTHING are locked negative categories. They never
 enter the review queue and cannot receive positive labels. TAP and SWIPE are the
