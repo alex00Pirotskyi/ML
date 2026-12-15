@@ -19,7 +19,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
 <nav aria-label="Workstation">
 <a href="/">V10</a><a href="/fit-check">FIT CHECK</a><a href="/muscle-activity">MUSCLE ACTIVITY</a><a href="/tap-score-v2" aria-current="page">TAP SCORE V2</a>
 </nav>
-<header><h1>TAP SCORE V2</h1><p>Cross-fitted TAP candidates · one-click human review · standard binary RFE / Optuna / export_plus</p></header>
+<header><h1>TAP SCORE V2</h1><p>Peak-anchor active learning · two human decisions per recording · standard binary RFE / Optuna / export_plus</p></header>
 <section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
 <div id="error" role="alert"></div>
 <section class="card">
@@ -125,11 +125,12 @@ async function poll(){
   $('progress').max=p.total||1;$('progress').value=p.status==='complete'?$('progress').max:(p.current||0);
   $('jobInfo').textContent=[p.file,p.error,j.error].filter(Boolean).join(' · ');
   $('log').textContent=j.log||'';
+  $('generate').textContent=d.scores_stale?'Learn from anchors · regenerate scores':'Generate cross-fitted TAP scores';
   if(scoreRun&&sessionId&&scoreRun.session_id===sessionId){
    $('scoreInfo').textContent='Score run '+scoreRun.run+' · '+num(scoreRun.score_recordings)+' cross-fitted recordings · '+num(scoreRun.feature_count)+' features'+
-    (d.scores_stale?' · Reviews changed since scoring: regenerate before training.':
-     d.training_gate?' · '+num(d.training_gate.decisions)+' human decisions · '+num(d.training_gate.swipe_tap_decisions)+' SWIPE TAPs · '+num(d.training_gate.swipe_motion_only_negatives)+' motion-only negatives · training gate passed':
-     ' · '+(d.training_gate_error||'Confirm a real TAP in a SWIPE recording and at least one NOT TAP interval. A motion-only SWIPE negative is optional.'));
+    (d.scores_stale?' · Human peak anchors are saved. Regenerate to train the cross-fit models with these answers and refresh the review queue.':
+     d.training_gate?' · '+num(d.training_gate.decisions)+' human anchor decisions · '+num(d.training_gate.swipe_tap_decisions)+' SWIPE TAP anchors · training gate passed':
+     ' · '+(d.training_gate_error||'Review the strongest anchors. A motion-only SWIPE negative is optional.'));
   }else{
    $('scoreInfo').textContent=scoreRun?'A score run exists for another session. Generate scores for the selected session.':'No TAP SCORE V2 score run yet.';
   }
