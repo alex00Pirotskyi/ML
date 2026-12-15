@@ -81,7 +81,7 @@ let candidateStats={autoPositiveEvents:0,autoNegativeRows:0,reviewPositiveEvents
 try{
  token=sessionStorage.getItem('v10-token')||'';
  const z=localStorage.getItem('tap-score-v2-zoom');if(z)$('zoom').value=z;
- const tr=localStorage.getItem('tap-score-v2-trials');if(tr)$('trials').value=tr;
+ const tr=localStorage.getItem('tap-score-v2-regression-trials');if(tr&&Number(tr)>=1&&Number(tr)<=200)$('trials').value=tr;
  sessionId=localStorage.getItem('tap-score-v2-session')||null;
 }catch(e){}
 connected=connected||!!token;$('auth').hidden=connected;
@@ -136,7 +136,7 @@ async function poll(){
   }
   $('sessionInfo').textContent=sessionId?'Active session: '+($('sessionSelect').selectedOptions[0]?.textContent||sessionId):'Create or resume a session.';
   $('train').disabled=busy||saving||!sessionId||!scoreRun||scoreRun.session_id!==sessionId||d.scores_stale||!d.training_gate||
-    !Number.isSafeInteger(Number($('trials').value))||Number($('trials').value)<1||Number($('trials').value)>100000;
+    !Number.isSafeInteger(Number($('trials').value))||Number($('trials').value)<1||Number($('trials').value)>200;
   if(scoreRun&&sessionId&&scoreRun.session_id===sessionId&&scoreRun.run!==currentRun){
    currentRun=scoreRun.run;await loadRecordings(selectedSha);
   }else if(!scoreRun||!sessionId||scoreRun.session_id!==sessionId){
