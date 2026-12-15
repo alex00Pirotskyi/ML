@@ -67,6 +67,7 @@ def register(app, st, protected, no_auth):
         stale = False
         gate = None
         gate_error = None
+        review_diagnostics = None
         if latest:
             try:
                 full = V.manifest(st, latest["run"])
@@ -79,6 +80,7 @@ def register(app, st, protected, no_auth):
                     )
                 }
                 if session_id and full.get("session_id") == session_id:
+                    review_diagnostics = V.review_diagnostics(st, session_id)
                     try:
                         stale = V.review_revision(st, session_id) != int(full.get("review_revision", 0))
                         gate = V.regression_training_gate(st, session_id)
@@ -112,6 +114,7 @@ def register(app, st, protected, no_auth):
             policy=V.POLICY, job=job, progress=progress, latest=latest, score=score,
             sessions=V.list_sessions(st), selected_session=session_id,
             scores_stale=stale, training_gate=gate, training_gate_error=gate_error,
+            review_diagnostics=review_diagnostics,
             student=student, max_regression_trials=200,
         )
 
