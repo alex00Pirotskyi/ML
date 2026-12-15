@@ -145,3 +145,26 @@ def test_assembly_uses_actual_score_file_and_exact_saved_anchors(tmp_path, monke
     assert info["trainable_events"]==2
     assert info["core_rows"]==16 # 2 cores, 4 rows, nominal plus augmented
     assert np.any(y==0) and np.any(y==1)
+
+
+def test_release_targets_even_when_previous_score_stays_high():
+    t,b,s,signals,p=sample()
+    s[50:57]=.99
+    y,w,_,_=build(t,b,s,signals,p,[review(50)])
+    assert np.allclose(y[50:57],[1,1,1,1,.30,.10,0])
+
+
+def test_no_on_v10_seed_teaches_local_negative_core():
+    t,b,s,signals,p=sample()
+    b[50:54]=1;s[50:54]=.99
+    y,w,_,_=build(t,b,s,signals,p,[review(50,0)])
+    assert np.all(y[50:54]==0)
+    assert np.all(w[50:54]==3)
+
+
+def test_sparse_negative_coverage_cannot_pass_caps():
+    m={"by_kind":{k:{"minutes":1.,"total_minutes":10.,"observed_fraction":.1,
+                     "fp_min":0.} for k in ("finger","fist","hand")}}
+    caps={k:1. for k in ("finger","fist","hand","other")}
+    penalty,missing=S.violation(m,caps)
+    assert penalty>0 and set(missing)=={"finger","fist","hand"}
