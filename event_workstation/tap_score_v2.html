@@ -34,6 +34,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
   <button id="generate" class="primary" disabled>Generate cross-fitted TAP scores</button>
   <label for="trials">Regression trials</label><input id="trials" type="number" min="1" max="200" step="1" value="60">
   <button id="train" disabled>Train temporal regression</button>
+  <button id="stopTraining" class="negative" disabled>Stop training</button>
   <span id="jobStage" class="grow">Ready</span>
  </div>
  <progress id="progress" value="0" max="1"></progress>
@@ -78,6 +79,7 @@ const $=id=>document.getElementById(id);
 let token='',connected=OPEN_ACCESS,sessionId=null,latest=null,scoreRun=null,all=[],visible=[],wave=null;
 let selectedSha=null,selectedRange=null,contextRange=null,candidates=[],candidateIndex=-1,lo=0,hi=0,viewCenter=0;
 let busy=false,saving=false,requestSeq=0,sessionRows=[],resumeIndex=null,student=null,currentRun=null;
+let activeJob=null,stopPending=false,stopRequested=null;
 let candidateStats={autoPositiveEvents:0,autoNegativeRows:0,reviewPositiveEvents:0,reviewModelEvents:0};
 try{
  token=sessionStorage.getItem('v10-token')||'';
@@ -113,7 +115,10 @@ function setBusy(v){
  $('createSession').disabled=busy||saving;
  $('resumeSession').disabled=busy||saving||!$('sessionSelect').value;
  $('train').disabled=busy||saving||!sessionId||!scoreRun;
+ $('stopTraining').disabled=!busy||!activeJob?.can_stop||stopPending;
+ $('stopTraining').textContent=stopPending?'Requesting stop…':stopRequested?'Stop again':'Stop training';
  $('randomAudit').disabled=!wave||busy||saving;
+ controls();
 }
 async function poll(){
  if(!connected)return;
@@ -121,10 +126,13 @@ async function poll(){
   const d=await api('status'+(sessionId?'?session_id='+encodeURIComponent(sessionId):''));
   setSessions(d.sessions);latest=d.latest;scoreRun=d.score;student=d.student;
   const j=d.job||{},p=d.progress||{};
+  activeJob=j;
+  if(j.status!=='running'||stopRequested?.pid!==j.pid||stopRequested?.started!==j.started)stopRequested=null;
   setBusy(j.status==='running');
-  $('jobStage').textContent=[j.action,j.status,p.stage].filter(Boolean).join(' · ')||'Ready';
+  const phase=stopRequested?'stopping':j.status;
+  $('jobStage').textContent=[j.action,phase,j.status==='running'?p.stage:null].filter(Boolean).join(' · ')||'Ready';
   $('progress').max=p.total||1;$('progress').value=p.status==='complete'?$('progress').max:(p.current||0);
-  $('jobInfo').textContent=[p.file,p.error,j.error].filter(Boolean).join(' · ');
+  $('jobInfo').textContent=[stopRequested?'Interrupt requested; waiting for the worker to exit.':null,p.file,p.error,j.error,j.message].filter(Boolean).join(' · ');
   $('log').textContent=j.log||'';
   $('generate').textContent=d.scores_stale?'Learn from anchors · regenerate scores':'Generate cross-fitted TAP scores';
   if(scoreRun&&sessionId&&scoreRun.session_id===sessionId){
@@ -577,6 +585,16 @@ $('train').onclick=async()=>{
   try{localStorage.setItem('tap-score-v2-regression-trials',String(trials))}catch(e){}
   await api('train',{session_id:sessionId,trials_per_family:trials});error(null);
  }catch(e){error(e)}finally{saving=false;controls();await poll()}
+};
+$('stopTraining').onclick=async()=>{
+ const job=activeJob;
+ if(!busy||!job?.can_stop||stopPending)return;
+ try{
+  stopPending=true;setBusy(busy);
+  await api('stop',{pid:job.pid,started:job.started});
+  stopRequested={pid:job.pid,started:job.started};
+  error(null);
+ }catch(e){error(e)}finally{stopPending=false;await poll()}
 };
 $('recordings').onchange=()=>loadPlot($('recordings').value);
 $('filter').oninput=()=>{const old=selectedSha;refreshList(old);if(visible.length)loadPlot($('recordings').value)};
