@@ -25,10 +25,10 @@ import select_tap_f1_features as RFE
 import train_tap_f1 as T
 
 
-def candidate_names(base_cols):
+def candidate_names(base_cols, *, include_lite=False):
     # Same full feature universe as the standard TAP RFE, without the
     # TAP-specific exclusions of absolute WL and absolute/cross-channel EMG.
-    names=F.candidates(base_cols,wl=True,lite=False,emg="all")
+    names=F.candidates(base_cols,wl=True,lite=include_lite,emg="all")
     # The standard WL-ratio family is optional in TAP but useful for contact.
     for name in F.TF.RATIO_NAMES:
         try:
@@ -106,6 +106,7 @@ def check_compiled_export(header,group,x,expected):
 
 def train_regression(base,y,w,fold,record,base_cols,out,*,group="fit_3ch",
                      output_names=("CH1","CH2","CH3"),budget=4096,trials=1300,
+                     include_lite=False,
                      threads=None,progress=lambda **kw:None):
     import optuna
     out=Path(out);out.mkdir(parents=True,exist_ok=True)
@@ -125,7 +126,7 @@ def train_regression(base,y,w,fold,record,base_cols,out,*,group="fit_3ch",
     # output targets, so only complete three-channel rows enter training.
     # Partial rows are not relabeled as negatives or fabricated targets.
     B=base[fit];Y=y[fit];W=w[fit].mean(1);FOLD=fold[fit]
-    names=candidate_names(base_cols)
+    names=candidate_names(base_cols,include_lite=include_lite)
     progress(stage="Standard feature extraction / RFE",current=0,total=1)
     selected,rfe=RFE.select_regression(B,Y,FOLD,list(base_cols),names,W,threads=threads)
     (out/"rfe_report.json").write_text(json.dumps(rfe,indent=2))

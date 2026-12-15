@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Muscle Activity · Long Press</title>
+<style>
+:root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--amber:#e3c076;--red:#f28d92;--blue:#82b8f9}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:7px 0;color:var(--muted)}
+nav{display:flex;gap:16px;margin:0 0 24px;border-bottom:1px solid var(--line)}nav a{padding:10px 0;color:var(--muted);text-decoration:none;font-weight:600}nav a[aria-current]{color:var(--green);border-bottom:2px solid var(--green)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1;min-width:0}
+button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:10px 14px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}.primary{background:#237c65;border-color:#459b81;font-weight:700}
+input[type=number]{width:130px}progress{width:100%;height:12px;accent-color:var(--green)}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:10px 0}.metric{padding:12px;background:#252b31;border-radius:8px}.metric b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.metric span,.small{font-size:12px;color:var(--muted)}
+.channel{display:grid;grid-template-columns:52px 1fr 80px;gap:10px;align-items:center;margin:16px 0}.track{height:12px;background:#363d44;border-radius:10px;overflow:hidden}.fill{height:100%;background:var(--green);border-radius:10px}.value{text-align:right;font-variant-numeric:tabular-nums}
+.error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}code{overflow-wrap:anywhere}
+select{width:100%;min-width:0}.notice{padding:10px 12px;background:#252b31;border-radius:8px;color:var(--muted)}[hidden]{display:none!important}
+@media(max-width:600px){main{padding:12px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:12px}}
+</style></head><body><main>
+<nav aria-label="Workstation"><a href="/">TAP</a><a href="/fit-check">FIT CHECK</a><a href="/muscle-activity" aria-current="page">MUSCLE ACTIVITY</a></nav>
+<header><h1>Muscle Activity · 3 channels</h1><p>Independent continuous activity scores · standard feature extraction / RFE / Optuna · export_plus</p></header>
+<section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
+<div class="error" id="error" role="alert"></div><p id="pipelineNotice" role="status"></p>
+<section class="card">
+ <div class="bar"><button id="label" class="primary" disabled>Auto-label with LP V3</button><label for="trialCount">Optuna trials</label><input id="trialCount" type="number" min="1" max="100000" step="1" value="1300"><button id="train" class="primary" disabled>Train 4 KB model</button><span id="stage" class="grow">Ready</span></div>
+ <progress id="progress" max="1" value="0"></progress><p id="jobInfo"></p>
+ <p class="small">The labeler estimates REST / ACTIVE / OFF / UNKNOWN per channel. Only confident REST and ACTIVE samples train the regression. The final model emits three relative activity scores, not a long-press decision or calibrated force.</p>
+ <details><summary class="small">Server log</summary><pre id="log"></pre></details>
+</section>
+<section id="data" class="card" hidden>
+ <h2>V3 activity labels</h2><div id="counts" class="metrics"></div>
+ <p class="small">Fold 0 is reserved by participant and its individual recordings are hidden. Every participant's recordings stay in one fold. Original CSV files are read-only.</p>
+ <select id="recording" aria-label="Development recording"></select><p id="recordInfo" class="small"></p>
+ <div id="channels"></div>
+ <details id="skips"><summary>Skipped, duplicate or conflicting recordings</summary><pre id="skipList"></pre></details>
+</section>
+<section id="model" class="card" hidden>
+ <h2>Trained LP activity model</h2><div class="metrics" id="metrics"></div>
+ <div id="channelMetrics"></div>
+ <p id="features"></p><p id="validation"></p>
+ <p class="small">Regression metrics measure agreement with the V3 silver teacher on held-out participants, not independently measured muscle force or physiological ground truth. Static model data is limited to 4096 bytes; linked firmware flash also includes inference code.</p>
+ <div class="bar"><button id="header" class="primary">Download LP_ACTIVITY.h</button><button id="report">Report</button><button id="modelFile">Model</button><button id="rfeFile">RFE report</button><button id="schemaFile">Feature schema</button><button id="infoFile">Model info</button></div>
+ <p class="small">Output folder: <code id="folder"></code></p>
+</section>
+</main><script>
+'use strict';
+const OPEN_ACCESS = false;
+const $=id=>document.getElementById(id);
+let token='',connected=OPEN_ACCESS,waiting=false,latest=null,labelRun=null,records=[],trialConfigLoaded=false;
+try{token=sessionStorage.getItem('v10-token')||'';const saved=localStorage.getItem('lp-activity-trials');if(saved)$('trialCount').value=saved}catch(e){}
+connected=connected||!!token;$('auth').hidden=connected;
+function error(e){$('error').textContent=e?(e.message||String(e)):''}
+async function request(path,opt={}){
+ const headers={Authorization:'Bearer '+token,...(opt.body?{'Content-Type':'application/json'}:{})};
+ const r=await fetch('/api/muscle-activity/'+path,{...opt,cache:'no-store',headers});
+ if(r.status===401){connected=false;$('auth').hidden=false;throw Error('Enter the server access token')}
+ if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.detail||r.statusText)}
+ return r
+}
+const count=n=>Number(n||0).toLocaleString();
+const pct=n=>n==null?'—':(100*n).toFixed(1)+'%';
+const fixed=n=>n==null?'—':Number(n).toFixed(4);
+function metric(label,value){const d=document.createElement('div');d.className='metric';const s=document.createElement('span');s.textContent=label;const b=document.createElement('b');b.textContent=value;d.append(s,b);return d}
+function inspect(){
+ const r=records.find(v=>v.sha===$('recording').value);$('channels').replaceChildren();
+ $('recordInfo').textContent=r?r.kind+' · '+r.user+' · '+count(r.rows)+' source rows · '+count(r.samples)+' sampled rows':'No development recordings';
+ if(!r)return;
+ for(let c=0;c<3;c++){
+  const row=document.createElement('div');row.className='channel';
+  const label=document.createElement('b');label.textContent='CH '+(c+1);
+  const track=document.createElement('div');track.className='track';
+  const fill=document.createElement('div');fill.className='fill';
+  const v=r.mean_activity[c],coverage=r.coverage[c];
+  fill.style.width=(v==null?0:Math.max(0,Math.min(100,v*100)))+'%';
+  fill.style.background=v==null?'#a6afb9':v<.35?'#82b8f9':v<.7?'#e3c076':'#78d5ad';
+  track.append(fill);const val=document.createElement('div');val.className='value';val.textContent=pct(v);
+  row.append(label,track,val);$('channels').append(row);
+  const cvr=document.createElement('p');cvr.className='small';cvr.textContent='CH '+(c+1)+' confident activity/rest labels: '+pct(coverage);$('channels').append(cvr)
+ }
+}
+function draw(d){
+ if(!trialConfigLoaded){let saved=null;try{saved=localStorage.getItem('lp-activity-trials')}catch(e){}$('trialCount').value=saved||d.trials||1300;trialConfigLoaded=true}
+ if(d.pipeline!=='lp-activity-v1')throw Error('Old LP activity server. Pull the latest branch and restart Uvicorn.');
+ $('pipelineNotice').textContent=d.notice||'';
+ const j=d.job||{},a=d.labels,m=d.model,busy=j.status==='running';
+ $('label').disabled=busy||waiting||!connected;
+ $('trialCount').disabled=busy||waiting;
+ $('train').disabled=busy||waiting||!a||!connected||!Number.isSafeInteger(Number($('trialCount').value))||Number($('trialCount').value)<1||Number($('trialCount').value)>d.max_trials;
+ $('stage').textContent=j.stage||j.status||'Ready';
+ $('progress').max=j.total||1;$('progress').value=j.status==='complete'?$('progress').max:(j.current||0);
+ $('jobInfo').textContent=[j.action,j.status,j.current!=null&&j.total!=null?count(j.current)+' / '+count(j.total):'',j.file,j.error].filter(Boolean).join(' · ');
+ $('log').textContent=j.log||'';
+ $('data').hidden=!a;
+ if(a&&labelRun!==a.run){
+  labelRun=a.run;records=a.development_recordings;
+  $('counts').replaceChildren(
+   metric('Source files',count(a.source_files)),metric('Unique recordings',count(a.total_recordings)),
+   metric('Participants',count(a.participants)),metric('Held-out recordings',count(a.heldout_recordings)),
+   metric('Labeled samples',count(a.labeled_samples)),metric('Complete 3-channel samples',count(a.complete_samples))
+  );
+  $('recording').replaceChildren();
+  for(const r of records){const op=document.createElement('option');op.value=r.sha;op.textContent=r.kind+' · '+r.user+' · '+r.path;$('recording').append(op)}
+  $('skipList').textContent=JSON.stringify({groups:a.groups,folds:a.folds,duplicates:a.duplicates,conflicts:a.conflicts,failed:a.failed},null,2);
+  inspect()
+ }
+ $('model').hidden=!m;latest=m;
+ if(m){
+  $('metrics').replaceChildren(
+   metric('Static model data',count(m.model_bytes)+' / '+count(m.budget_bytes)+' B'),
+   metric('CV RMSE',fixed(m.cv_rmse)),metric('Held-out MAE',fixed(m.holdout?.mae)),
+   metric('Held-out RMSE',fixed(m.holdout?.rmse)),metric('Training rows',count(m.training_rows)),
+   metric('Held-out people',count(m.heldout_recordings))
+  );
+  $('channelMetrics').replaceChildren();
+  for(let c=1;c<=3;c++){
+   const v=m.heldout_by_channel?.[String(c)];
+   $('channelMetrics').append(metric('CH'+c+' · held-out MAE / RMSE',v?fixed(v.mae)+' / '+fixed(v.rmse):'—'));
+  }
+  $('features').textContent='RFE-selected features ('+count(m.features.length)+'): '+m.features.join(', ');
+  $('validation').textContent='Subject-held-out fold 0 · '+count(m.heldout_recordings)+' recordings · C parity: '+m.c_parity.status+(m.c_parity.max_abs_error!=null?' · max error '+m.c_parity.max_abs_error:'')+' · '+count(m.n_candidates)+' candidates → '+count(m.features.length)+' selected · '+count(m.trials)+' Optuna trials · '+count(m.complete_development_rows)+' complete 3-channel development rows · '+count(m.partial_development_rows)+' partial rows excluded from fitting.';
+  $('folder').textContent=m.folder
+ }
+}
+async function poll(){if(!connected)return;try{draw(await (await request('status')).json());error(null)}catch(e){error(e);$('label').disabled=true;$('train').disabled=true}}
+async function start(action){
+ if(waiting)return;waiting=true;$('label').disabled=true;$('train').disabled=true;
+ try{
+  let options={method:'POST'};
+  if(action==='train'){
+   const trials=Number($('trialCount').value);
+   if(!Number.isSafeInteger(trials)||trials<1||trials>100000)throw Error('Enter an integer trial count from 1 to 100000');
+   try{localStorage.setItem('lp-activity-trials',String(trials))}catch(e){}
+   options.body=JSON.stringify({trials});
+  }
+  await request(action,options);error(null)
+ }catch(e){error(e)}finally{waiting=false;await poll()}
+}
+async function download(name){
+ if(!latest)return;
+ try{
+  const r=await request('models/'+latest.run+'/'+name);
+  if(r.headers.get('X-LP-Activity-Pipeline')!=='lp-activity-v1')throw Error('Unexpected LP activity model pipeline');
+  const blob=await r.blob();
+  if(name==='LP_ACTIVITY.h'){
+   const text=await blob.text();
+   if(!text.includes('Task: MULTI_OUTPUT_REGRESSOR')||!text.includes('lp_activity_predict_activity('))throw Error('Invalid LP activity header');
+   const url=URL.createObjectURL(new Blob([text],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return
+  }
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+ }catch(e){error(e)}
+}
+$('login').onsubmit=e=>{e.preventDefault();token=$('token').value;connected=true;try{sessionStorage.setItem('v10-token',token)}catch(e){}$('auth').hidden=true;poll()};
+$('label').onclick=()=>start('label');$('train').onclick=()=>start('train');$('recording').onchange=inspect;
+$('header').onclick=()=>download('LP_ACTIVITY.h');$('report').onclick=()=>download('report.json');$('modelFile').onclick=()=>download('model.pkl');$('rfeFile').onclick=()=>download('rfe_report.json');$('schemaFile').onclick=()=>download('feature_schema.json');$('infoFile').onclick=()=>download('model_info.json');
+poll();setInterval(poll,5000);
+</script></body></html>
