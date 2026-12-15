@@ -28,8 +28,9 @@ FIRE=.85
 BUDGET=14*1024
 RUN_MS=1000/225
 MAX_GAP=1.5*RUN_MS
-OPTUNA_TRIALS=40
+OPTUNA_TRIALS=60
 TOP_MODELS=10
+REGRESSION_POLICY="tap-score-v2-temporal-regression-v1"
 SEARCH_SEED=20261203
 RAW_ACC=[f"p_core->{slot}[{axis}][{z}]" for slot in
          ("acc_psd[0]","acc_psd[ACC_PSD_HISTORY_SIZE - 1]","acc_psd_mean","acc_rate")
@@ -50,6 +51,32 @@ def features(df,aug=None):
     if aug is not None:B=AUG.apply(B,RAW,aug)
     return MAKER(B)
 
+
+def peak_centered_bounds(t,p,at,search_ms=20.):
+    """Find the strongest measured ACC peak near a human/teacher event anchor.
+
+    Anchors can sit on a score shoulder. Search only a small local neighborhood
+    so a nearby second tap is not swallowed, then measure the physical core
+    around the actual ACC maximum. A weak or undersampled core stays untrainable.
+    """
+    t=np.asarray(t,np.float64)
+    ex=np.asarray(p["ex"],np.float64)
+    if ex.ndim!=2 or ex.shape[0]!=len(t) or ex.shape[1]<1:
+        return None,None,None,None,None
+    if not np.isfinite(ex).all() or not np.isfinite(at):
+        return None,None,None,None,None
+    candidates=np.flatnonzero((t>=float(at)-search_ms)&(t<=float(at)+search_ms))
+    if not len(candidates):
+        return None,None,None,None,None
+    local=ex[candidates]
+    flat=int(np.argmax(local))
+    local_row,axis=np.unravel_index(flat,local.shape)
+    peak=int(candidates[local_row])
+    strength=float(ex[peak,axis])
+    a,b=tight_bounds(t,p,peak,int(axis))
+    return peak,int(axis),a,b,strength
+
+
 def make_targets(t,events,kind,s,p,wide=False,diagnostics=None):
     """Frozen event identity -> causal row targets, -1 = not supervised.
 
@@ -62,15 +89,20 @@ def make_targets(t,events,kind,s,p,wide=False,diagnostics=None):
     if kind in NEG:return y,weight,0,0
     positive=[]
     omitted=0
-    def trace(r,at,reason,usable=False,rows=0,rows_after_warmup=0,four_observed=False):
+    def event_at(r):
+        return float(r["human_at"] if r["human_at"] is not None else r["at"])
+    def trace(r,at,reason,usable=False,rows=0,rows_after_warmup=0,four_observed=False,
+              peak_at=None,axis=None,peak_excess=None,core_ms=0.):
         if diagnostics is not None:
             diagnostics.append(dict(id=r["id"],role=r["role"],
                 provenance="human" if r["human"]==1 else "seed" if r["seed"]==1 else "automatic",
-                at=at,reason=reason,usable=bool(usable),core_rows=int(rows),
+                at=at,peak_at=peak_at,anchor_to_peak_ms=None if peak_at is None else float(peak_at-at),
+                peak_axis=axis,peak_excess=peak_excess,core_ms=float(core_ms),
+                reason=reason,usable=bool(usable),core_rows=int(rows),
                 core_after_warmup=int(rows_after_warmup),four_observed=bool(four_observed)))
     for r in events:
         v=decision(r)
-        at=float(r["human_at"] if r["human_at"] is not None else r["at"])
+        at=event_at(r)
         if v==0:
             automatic=r["human"] is None and r["auto"]==0 and r["seed"]<0
             # Automatic non-events are conservative narrow negatives with
@@ -83,16 +115,20 @@ def make_targets(t,events,kind,s,p,wide=False,diagnostics=None):
         if not r["anchor"] and r["human_at"] is None:
             trace(r,at,"no_measured_anchor")
             omitted+=1;continue
-        k=int(np.argmin(abs(t-at)));axis=int(np.argmax(p["ex"][k]))
-        a,b=tight_bounds(t,p,k,axis)
-        if a is None or b-a<3*RUN_MS:
-            trace(r,at,"below_acc_gate" if a is None else "short_measured_core")
+        peak,axis,a,b,strength=peak_centered_bounds(t,p,at)
+        if a is None or b is None:
+            trace(r,at,"below_acc_gate",peak_at=None if peak is None else float(t[peak]),
+                  axis=axis,peak_excess=strength)
             omitted+=1;continue
-        positive.append((r,at,a,b))
+        if b-a<3*RUN_MS:
+            trace(r,at,"short_measured_core",peak_at=float(t[peak]),axis=axis,
+                  peak_excess=strength,core_ms=b-a)
+            omitted+=1;continue
+        positive.append((r,at,a,b,peak,axis,strength))
     # Reliable background from quiet, unpressed segments only and outside
     # every candidate's guard. Keep known hard-negative events elsewhere.
     quiet=(p["ex"].max(1)<.10)&(p["exE"].mean(2).max(1)<1)&(s["ptr"]==0)
-    for r in events:quiet&=abs(t-r["at"])>150
+    for r in events:quiet&=abs(t-event_at(r))>150
     y[quiet]=0
     occupied=np.zeros(len(t),bool)
     conflict=np.zeros(len(t),bool)
@@ -104,10 +140,10 @@ def make_targets(t,events,kind,s,p,wide=False,diagnostics=None):
     # Mask disputed event neighborhoods without erasing unrelated hard negatives.
     for r in events:
         if decision(r)==-1:
-            at=r["at"]
+            at=event_at(r)
             unknown|=(t>=at-55)&(t<=at+65)
     y[unknown]=-1
-    for r,at,a,b in positive:
+    for r,at,a,b,peak,axis,strength in positive:
         # Wider is an A/B ablation only, same verified core.
         left=35 if wide else 20
         right=55 if wide else 30
@@ -139,24 +175,26 @@ def make_targets(t,events,kind,s,p,wide=False,diagnostics=None):
     # do not count an isolated surviving positive sample as trainable.
     def usable_core(a,b):
         ii=np.flatnonzero((t>=a)&(t<=b)&(y==1))
-        if not len(ii):return False
-        groups=np.split(ii,np.flatnonzero(np.diff(ii)>1)+1)
-        return any(len(z)>1 and t[z[-1]]-t[z[0]]>=3*RUN_MS for z in groups)
-    usable=sum(usable_core(a,b) for _,_,a,b in positive)
+        if len(ii)<4:return False
+        breaks=(np.diff(ii)>1)|(np.diff(t[ii])>MAX_GAP)
+        groups=np.split(ii,np.flatnonzero(breaks)+1)
+        return any(len(z)>=4 and t[z[-1]]-t[z[0]]>=3*RUN_MS for z in groups)
+    usable=sum(usable_core(a,b) for _,_,a,b,_,_,_ in positive)
     if diagnostics is not None:
-        for r,at,a,b in positive:
+        for r,at,a,b,peak,axis,strength in positive:
             core=(t>=a)&(t<=b)
             surviving=core&(y==1)
             after=surviving&(t>=1100)
             valid=usable_core(a,b)
-            if valid:reason="usable_by_current_rule"
+            if valid:reason="usable_four_sample_core"
             elif np.any(core&conflict):reason="overlapping_or_negative_conflict"
             elif np.any(core&unknown&~gold_core):reason="unresolved_neighbor_mask"
-            else:reason="fragmented_core"
-            # Same observed four-sample proxy as model validation; never
-            # infer invisible firmware runs from the BLE trace.
+            else:reason="fragmented_or_too_short_core"
+            # Match the device's mean-of-four Q20 rule, not four independent
+            # threshold crossings. Never infer missing BLE samples.
             four=robust_peak(t,np.where(after,y,-1),at)
-            trace(r,at,reason,valid,np.count_nonzero(surviving),np.count_nonzero(after),four)
+            trace(r,at,reason,valid,np.count_nonzero(surviving),np.count_nonzero(after),four,
+                  peak_at=float(t[peak]),axis=axis,peak_excess=strength,core_ms=b-a)
     return y,weight,usable,omitted+len(positive)-usable
 
 def one_to_one(ref,clicks,lo=-100,hi=250):
@@ -179,14 +217,18 @@ def replay(t,p):
     return t[np.asarray(TG.simulate(q[start:],cfg),dtype=int)+start]
 
 def robust_peak(t,p,at):
-    # Conservative OBSERVED-sample proxy, not inferred missing BLE runs.
-    # Four values >= 0.85, consecutive in log with no gap >1.5 runs.
+    # Conservative observed-sample proxy for the real firmware rule:
+    # quantize to Q20, then require the mean of four consecutive runs >= FIRE.
     k=np.flatnonzero((t>=at-45)&(t<=at+80))
     if len(k)<4:return False
+    q=np.clip(np.floor(np.clip(np.asarray(p)[k],0,1)*20+.5),0,20).astype(np.int16)
     for a in range(len(k)-3):
         idx=k[a:a+4]
-        if np.all(np.diff(idx)==1) and np.all(p[idx]>=FIRE) and np.all(np.diff(t[idx])>0) and np.max(np.diff(t[idx]))<=MAX_GAP:
-            if t[idx[-1]]-t[idx[0]]>=2.5*RUN_MS:return True
+        if not np.all(np.diff(idx)==1):continue
+        dt=np.diff(t[idx])
+        if not np.all(dt>0) or np.max(dt)>MAX_GAP:continue
+        if t[idx[-1]]-t[idx[0]]<3*RUN_MS:continue
+        if int(q[a:a+4].sum())>=17*4:return True
     return False
 
 def recording_refs(df,kind,name,events=None):
@@ -206,21 +248,25 @@ def recording_refs(df,kind,name,events=None):
     return refs,like
 
 def metrics(model,records,mode):
-    result={"ref":0,"matched":0,"four":0,"unmatched_positive":0,"like":0,"like_clicked":0,
+    result={"ref":0,"matched":0,"four":0,"peak_near_one":0,"unmatched_positive":0,"like":0,"like_clicked":0,
             "pair":0,"pair_both":0,"by_kind":{}}
     lat=[]
     for r in records:
         X=r["X"] if mode=="nominal" else r["stress"]
         p=model.predict_proba(X)[:,1] if isinstance(model,XGBClassifier) else np.clip(model.predict(X),0,1)
         t=r["t"];clicks=replay(t,p);kind=r["kind"];sub=r["subtype"]
-        k=result["by_kind"].setdefault(sub,{"ref":0,"matched":0,"four":0,"fp":0,"minutes":0.})
+        k=result["by_kind"].setdefault(sub,{"ref":0,"matched":0,"four":0,"peak_near_one":0,"fp":0,"minutes":0.})
         if kind in NEG:
             k["fp"]+=len(clicks);k["minutes"]+=float(max(0,t[-1]-1100)/60000)
             continue
         ref=r["refs"];matches=one_to_one(ref,clicks)
         count=len(matches);robust=sum(robust_peak(t,p,at) for at in ref)
-        k["ref"]+=len(ref);k["matched"]+=count;k["four"]+=robust
-        result["ref"]+=len(ref);result["matched"]+=count;result["four"]+=robust
+        near_one=0
+        for at in ref:
+            ix=np.flatnonzero((t>=at-45)&(t<=at+80))
+            near_one+=int(bool(len(ix)) and float(np.max(p[ix]))>=.98)
+        k["ref"]+=len(ref);k["matched"]+=count;k["four"]+=robust;k["peak_near_one"]+=near_one
+        result["ref"]+=len(ref);result["matched"]+=count;result["four"]+=robust;result["peak_near_one"]+=near_one
         result["unmatched_positive"]+=len(clicks)-count
         result["like"]+=len(r["like"])
         matched_clicks={j for _,j in matches}
@@ -236,6 +282,7 @@ def metrics(model,records,mode):
                 else:i+=1
     result["recall"]=result["matched"]/max(result["ref"],1)
     result["four_fraction"]=result["four"]/max(result["ref"],1)
+    result["peak_near_one_fraction"]=result["peak_near_one"]/max(result["ref"],1)
     result["taplike_rate"]=result["like_clicked"]/max(result["like"],1)
     result["double_both"]=result["pair_both"]/max(result["pair"],1)
     result["latency_p50_ms"]=float(np.median(lat)) if lat else None
@@ -243,6 +290,7 @@ def metrics(model,records,mode):
         k["fp_min"]=k["fp"]/k["minutes"] if k["minutes"] else None
         k["recall"]=k["matched"]/k["ref"] if k["ref"] else None
         k["four_fraction"]=k["four"]/k["ref"] if k["ref"] else None
+        k["peak_near_one_fraction"]=k["peak_near_one"]/k["ref"] if k["ref"] else None
     return result
 
 def validation_records(st,fold,final=False):
@@ -265,7 +313,42 @@ def validation_records(st,fold,final=False):
     if not out:raise RuntimeError("No eligible validation recordings")
     return out
 
-def assemble(st,wide=False):
+def _merge_v2_anchor_reviews(events,reviews,t,kind,sha):
+    """Merge peak-only V2 decisions into event identities for temporal targets."""
+    out=[dict(e) for e in events]
+    used=set()
+    for review in sorted(reviews,key=lambda r:(int(r["lo"]),int(r["seq"]))):
+        lo=int(review["lo"]);hi=int(review["hi"])
+        if not 0<=lo<=hi<len(t):
+            raise RuntimeError(f"V2 anchor outside {sha}: {lo}..{hi}")
+        row=int(round((lo+hi)/2))
+        at=float(t[row])
+        decision_value=int(review["decision"])
+        candidates=[]
+        for i,event in enumerate(out):
+            if i in used:continue
+            event_at=float(event.get("human_at") if event.get("human_at") is not None else event["at"])
+            delta=abs(event_at-at)
+            if delta<=25.:
+                candidates.append((delta,i))
+        if candidates:
+            _,index=min(candidates)
+            event=out[index]
+            event.update(human=decision_value,human_at=at,auto=-1,anchor=1,
+                         source="tap_score_v2",role="tap_score_v2_anchor")
+            used.add(index)
+        else:
+            out.append(dict(
+                id=f"tap-score-v2:{review['session_id']}:{review['seq']}:{sha}",
+                sha=sha,at=at,role="tap_score_v2_anchor",source="tap_score_v2",
+                beat="",anchor=1,seed=-1,audit=0,feat=b"",a=None,b=None,
+                score=None,auto=-1,kind=kind,subtype=kind.lower(),
+                human=decision_value,human_at=at,
+            ))
+    return out
+
+
+def assemble(st,wide=False,v2_reviews_by_sha=None):
     with st.connect() as c:
         recs=list(c.execute("SELECT * FROM rec WHERE fold IN(1,2,3) AND quality='checked' ORDER BY sha"))
     xx=[];yy=[];ww=[];n=omitted=0
@@ -274,9 +357,11 @@ def assemble(st,wide=False):
         df,_=read_df(path,r["sha"])
         s=TS.signals(df);p=TS.prepare(s)
         with st.connect() as c:
-            ev=list(c.execute(LIGHT+" AND e.sha=? ORDER BY e.at",(r["sha"],)))
+            ev=[dict(z) for z in c.execute(LIGHT+" AND e.sha=? ORDER BY e.at",(r["sha"],))]
             mined=[z[0] for z in c.execute("SELECT at FROM gold_hard_negative WHERE sha=?",(r["sha"],))]
         t=s["t"]
+        if v2_reviews_by_sha and r["sha"] in v2_reviews_by_sha:
+            ev=_merge_v2_anchor_reviews(ev,v2_reviews_by_sha[r["sha"]],t,r["kind"],r["sha"])
         y,w,k,skip=make_targets(t,ev,r["kind"],s,p,wide)
         n+=k;omitted+=skip
         # Stratified row sampling: all supervised positives/edges, dense
@@ -334,7 +419,8 @@ def rank(m,stress,caps,size):
     # Strict cap first. Then robust peak coverage, actual firmware recall,
     # and small size. No hidden threshold sweep.
     return (bool(a+b<=1e-12),-(a+b),min(m["recall"],stress["recall"],m["four_fraction"],stress["four_fraction"]),
-            min(m["recall"],stress["recall"]),min(m["four_fraction"],stress["four_fraction"]),m["double_both"],-size)
+            min(m["recall"],stress["recall"]),min(m["four_fraction"],stress["four_fraction"]),
+            min(m["peak_near_one_fraction"],stress["peak_near_one_fraction"]),m["double_both"],-size)
 
 def readiness(row,model_budget=BUDGET):
     """Proposed development targets, not a physical-ground-truth claim."""
