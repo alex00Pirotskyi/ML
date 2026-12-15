@@ -19,7 +19,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
 <nav aria-label="Workstation">
 <a href="/">V10</a><a href="/fit-check">FIT CHECK</a><a href="/muscle-activity">MUSCLE ACTIVITY</a><a href="/tap-score-v2" aria-current="page">TAP SCORE V2</a>
 </nav>
-<header><h1>TAP peak learning</h1><p>Peak-anchor active learning · temporal regression · measured 1.0 tap cores · exact firmware replay</p></header>
+<header><h1>TAP peak learning</h1><p>Peak-anchor active learning · temporal regression · four-sample 1.0 readiness cores · observed firmware replay</p></header>
 <section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
 <div id="error" role="alert"></div>
 <section class="card">
@@ -38,7 +38,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
  </div>
  <progress id="progress" value="0" max="1"></progress>
  <p id="jobInfo" class="small"></p>
- <p id="scoreInfo" class="small">Only TAP and SWIPE recordings enter review and provide positive events. FINGER, WRIST, ARM, BAND and NOTHING stay locked negative. Your peak decisions become temporal regression targets: a measured 1.0 core, tapered shoulders and uncertain boundaries excluded. The exported model is evaluated through the firmware's Q20 four-sample rule.</p>
+ <p id="scoreInfo" class="small">Only TAP and SWIPE recordings enter review and provide positive events. FINGER, WRIST, ARM, BAND and NOTHING stay locked negative. Your peak decisions become temporal regression targets: a designed four-sample 1.0 readiness core, short release shoulders and uncertain regions excluded. The exported model is evaluated through the firmware's Q20 four-sample rule.</p>
  <p id="trainInfo" class="small" role="status">Training readiness will show the exact TAP/SWIPE counts and any blocker here.</p>
  <details><summary class="small">Server log</summary><pre id="log"></pre></details>
 </section>
@@ -56,7 +56,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
   <button id="notTap" class="negative" disabled>NO · NOT TAP</button>
   <button id="unsure" class="uncertain" disabled>UNCERTAIN</button>
  </div>
- <p class="small">Only the two strongest disagreement anchors per recording are reviewed. YES locates the nearby ACC maximum, builds a measured core with target 1.0 and tapers the onset/offset. NO labels a local non-event; UNCERTAIN masks the neighborhood. The regression model learns the complete temporal readiness shape.</p>
+ <p class="small">Only the two strongest disagreement anchors per recording are reviewed. YES preserves your peak anchor and teaches four consecutive 1.0 readiness scores, even for a narrow physical impact. NO supplies local negative evidence; UNCERTAIN is excluded. Target coverage is checked before Optuna. The regression model learns the complete temporal readiness shape.</p>
  <p class="small" id="reviewStatus"></p>
  <details style="margin-top:10px"><summary class="small">Recording navigation</summary>
   <div class="bar" style="margin:10px 0">
