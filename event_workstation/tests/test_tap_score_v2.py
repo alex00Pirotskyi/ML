@@ -159,7 +159,8 @@ def test_copy_labels_keeps_swipe_taps_and_motion_only_negatives_and_fold4_v10(tm
         rel=f"DATA_TAP/{source_kind}/rec{i}.csv"
         src=tmp_path/(f"source-{i}.csv")
         frame=pd.DataFrame({"Timestamp":np.arange(32,dtype=np.int64)*4,
-                            "class_id":1,"PointerState":0})
+                            "class_id":1,"PointerState":0,
+                            "recording_fixture_id":np.full(32,i,dtype=np.int16)})
         frame.to_csv(src,index=False)
         sha=hashlib.sha256(src.read_bytes()).hexdigest()
         sources[rel]=src
