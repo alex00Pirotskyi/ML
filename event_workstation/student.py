@@ -1,4 +1,4 @@
-"""Experimental causal regression student with a fixed event-level validation protocol."""
+"""Causal temporal TAP-regression student with firmware-level event validation."""
 from __future__ import annotations
 import json
 import math
