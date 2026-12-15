@@ -19,7 +19,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
 <nav aria-label="Workstation">
 <a href="/">V10</a><a href="/fit-check">FIT CHECK</a><a href="/muscle-activity">MUSCLE ACTIVITY</a><a href="/tap-score-v2" aria-current="page">TAP SCORE V2</a>
 </nav>
-<header><h1>TAP SCORE V2</h1><p>Peak-anchor active learning · two human decisions per recording · standard binary RFE / Optuna / export_plus</p></header>
+<header><h1>TAP peak learning</h1><p>Peak-anchor active learning · temporal regression · measured 1.0 tap cores · exact firmware replay</p></header>
 <section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
 <div id="error" role="alert"></div>
 <section class="card">
@@ -32,13 +32,13 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
  <p id="sessionInfo" class="small">Create a session to begin. Human decisions are saved immediately in an isolated V2 database.</p>
  <div class="bar" style="margin-top:10px">
   <button id="generate" class="primary" disabled>Generate cross-fitted TAP scores</button>
-  <label for="trials">Optuna trials / family</label><input id="trials" type="number" min="1" max="100000" step="1" value="1300">
-  <button id="train" disabled>Train final binary model</button>
+  <label for="trials">Regression trials</label><input id="trials" type="number" min="1" max="200" step="1" value="60">
+  <button id="train" disabled>Train temporal regression</button>
   <span id="jobStage" class="grow">Ready</span>
  </div>
  <progress id="progress" value="0" max="1"></progress>
  <p id="jobInfo" class="small"></p>
- <p id="scoreInfo" class="small">Only TAP and SWIPE recordings enter review. All other gesture categories are locked as NOT TAP. The score finds candidates; your YES / NO / UNCERTAIN decisions provide the reviewed labels.</p>
+ <p id="scoreInfo" class="small">Only TAP and SWIPE provide positive events. FINGER, WRIST, ARM, BAND and NOTHING stay locked negative. Your peak decisions become temporal regression targets: a measured 1.0 core, tapered shoulders and uncertain boundaries excluded. The exported model is evaluated through the firmware's Q20 four-sample rule.</p>
  <details><summary class="small">Server log</summary><pre id="log"></pre></details>
 </section>
 <section id="review" class="card" hidden>
@@ -55,7 +55,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
   <button id="notTap" class="negative" disabled>NO · NOT TAP</button>
   <button id="unsure" class="uncertain" disabled>UNCERTAIN</button>
  </div>
- <p class="small">Only the two strongest disagreement anchors per recording are reviewed: the strongest possible missed TAP and the weakest V10-positive event. The exact score maximum is selected automatically. Your anchors feed the next cross-fit training round; the model handles the remaining events.</p>
+ <p class="small">Only the two strongest disagreement anchors per recording are reviewed. YES locates the nearby ACC maximum, builds a measured core with target 1.0 and tapers the onset/offset. NO labels a local non-event; UNCERTAIN masks the neighborhood. The regression model learns the complete temporal readiness shape.</p>
  <p class="small" id="reviewStatus"></p>
  <details style="margin-top:10px"><summary class="small">Recording navigation</summary>
   <div class="bar" style="margin:10px 0">
@@ -66,7 +66,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
  </details>
 </section>
 <section id="model" class="card" hidden>
- <h2>Final binary model</h2><div id="modelMetrics" class="metrics"></div>
+ <h2>Final temporal TAP regression</h2><div id="modelMetrics" class="metrics"></div>
  <p id="modelInfo" class="small"></p>
  <div class="bar"><button id="downloadHeader" class="primary">Download TAP_EVENT.h</button><button id="downloadReport">Report</button><button id="downloadFeatures">Selected features</button></div>
 </section>
@@ -533,10 +533,13 @@ function randomAudit(){
 function renderStudent(m){
  $('model').hidden=!m;if(!m)return;
  $('modelMetrics').replaceChildren(
-  metric('CV F1',pct(m.cv_f1)),metric('Fold 4 F1',pct(m.holdout_f1)),
-  metric('Model bytes',num(m.bytes)),metric('Readiness',m.readiness?.passed?'Passed':'Needs review')
+  metric('Fold 4 TAP recall',pct(m.fold4_recall)),
+  metric('Placement recall',pct(m.placement_recall)),
+  metric('Peak ≥0.98',pct(m.peak_near_one)),
+  metric('Model bytes',num(m.bytes)),
+  metric('Readiness',m.readiness?.passed?'Passed':'Needs review')
  );
- $('modelInfo').textContent='Final model '+m.run+' · '+num(m.label_snapshot?.decisions)+' human decisions · '+num(m.label_snapshot?.reviewed_rows)+' reviewed samples · '+m.folder;
+ $('modelInfo').textContent='Temporal regression '+m.run+' · '+num(m.label_snapshot?.decisions)+' human peak anchors · '+num(m.label_snapshot?.reviewed_rows)+' reviewed samples · '+m.folder;
 }
 async function download(name){
  if(!student)return;
@@ -557,10 +560,10 @@ $('sessionSelect').onchange=()=>{$('resumeSession').disabled=!$('sessionSelect')
 $('generate').onclick=generate;
 $('train').onclick=async()=>{
  const trials=Number($('trials').value);
- if(!Number.isSafeInteger(trials)||trials<1||trials>100000){error('Enter an integer from 1 to 100000 trials');return}
+ if(!Number.isSafeInteger(trials)||trials<1||trials>200){error('Enter an integer from 1 to 200 regression trials');return}
  try{
   saving=true;controls();
-  try{localStorage.setItem('tap-score-v2-trials',String(trials))}catch(e){}
+  try{localStorage.setItem('tap-score-v2-regression-trials',String(trials))}catch(e){}
   await api('train',{session_id:sessionId,trials_per_family:trials});error(null);
  }catch(e){error(e)}finally{saving=false;controls();await poll()}
 };
@@ -576,8 +579,8 @@ $('zoom').onchange=()=>{
 };
 $('downloadHeader').onclick=()=>download('TAP_EVENT.h');
 $('downloadReport').onclick=()=>download('report.json');
-$('downloadFeatures').onclick=()=>download('selected_features.json');
-$('trials').onchange=()=>{try{localStorage.setItem('tap-score-v2-trials',$('trials').value)}catch(e){}};
+$('downloadFeatures').onclick=()=>download('feature_schema.json');
+$('trials').onchange=()=>{try{localStorage.setItem('tap-score-v2-regression-trials',$('trials').value)}catch(e){}};
 window.addEventListener('resize',draw);
 document.addEventListener('keydown',e=>{
  if(!wave||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(e.target.tagName))return;
