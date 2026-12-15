@@ -50,14 +50,20 @@ batch rather than pretending the remaining rows are verified.
 ## How a human peak becomes a temporal target (V2 causal readiness)
 
 A human YES identifies a real event, not its physical acceleration width.
-The saved peak is the start of a designed causal readiness core: four
-consecutive observed samples have target **1.0**. A narrow or weak impact is
-not rejected solely because its ACC maximum is narrow or low.
+The saved peak starts a designed causal readiness core with target **1.0**.
+Historical CSV timestamps do not identify consecutive device inference runs.
+Estimate each recording's cadence from 32-row spans, then use two to four
+observed rows to approximate the intended four-run firmware duration. A
+narrow or weak impact is not rejected solely because its ACC maximum is
+narrow or low.
 
 - Use the saved single-point anchor without relocating it. Older manually
   reviewed intervals use the strongest score inside the interval.
-- Validate timestamp ordering and gaps; 4/5 ms timestamp quantization is
-  allowed. Never invent observations across a missing-run gap.
+- Preserve ordered observations despite host/BLE delivery jitter. Truncate
+  a core at a large timestamp gap, recording end, or explicit conflicting
+  review. Retain a valid observed anchor even if the full proxy core is
+  unavailable; partial and complete targets are counted separately.
+  Never synthesize missing feature vectors.
 - Two short release shapes (0.30, 0.10, 0.00 or 0.40, 0.20, 0.10) are
   compared. These are designed readiness targets, not physical labels.
 - Deduplicate nearby silver hypotheses. Explicit review takes priority;
@@ -76,10 +82,11 @@ These rules are development hypotheses, not new physical ground truth.
 Before Optuna starts, write `label_summary.json` and print
 `TARGET COVERAGE` / `PREFLIGHT PASSED`. The preflight checks that all saved
 YES decisions are accounted for and at least 80% of YES anchors in each of
-TAP and SWIPE are usable (including duplicate anchors covered by one core).
-This provisional engineering guard prevents a long search on a broken
-training dataset. The summary contains rejection reasons, gesture and
-provenance counts, sampled core/negative rows and weight mass. The base
+TAP and SWIPE receive supervision (including partial observed anchors).
+Full proxy cores, partial anchors, warmup and conflicting-label rejections
+are counted separately. This provisional guard prevents a long search on a
+broken training dataset. The summary includes cadence-window counts,
+rejection reasons, gesture and provenance counts, sampled rows and weight mass. The base
 core-weight adjustment is capped at 20x and targets 15% of negative weight
 mass before Optuna's existing core-weight search. It is a tunable training
 choice, not an accuracy guarantee.
@@ -109,21 +116,24 @@ search, Optuna and the compact C exporter.
 
 - Default search: 60 Optuna trials (configurable from 1 to 200).
 - Static exported model-data budget: 14 KiB.
-- Candidate ranking prioritizes false-activation caps, firmware-replayed TAP
-  recall, four-sample Q20 peak support, near-one peak readiness, double-tap
+- Candidate ranking prioritizes false-activation caps, cadence-adjusted
+  replay recall, Q20 peak support, near-one peak readiness, double-tap
   success and model size.
-- Every candidate is replayed on contiguous observed rows through the existing `tap_gestures` firmware
-  twin, including Q20 quantization, four-sample mean, FIRE=17/20,
-  SECOND=14/20, REARM=10/20 and the second-tap window. Missing rows
-  reset the replay proxy; the four-run window is never shortened.
+- Legacy-log replay scales the observed-row moving mean (two to four rows)
+  and the second-tap window to estimated logging cadence. FIRE=17/20,
+  SECOND=14/20 and REARM=10/20 remain unchanged. Large gaps reset the
+  observed proxy. Report strict four-row availability and success separately.
+  Neither result verifies device inference continuity; the actual firmware
+  rule remains four inference runs. No firmware behavior is modified.
 - The final `TAP_EVENT.h` is a continuous readiness output. It is not a
   binary probability header and must not be installed without firmware ABI,
   flash, cycle and on-device parity checks.
 
 The regression target core is 1.0. The model's predicted maximum is measured
 separately (near-one means >=0.98); the output is not calibrated as a
-probability. The actual firmware replay remains the decisive event-level
-metric.
+probability. Cadence-adjusted replay is a development proxy, not device acceptance.
+Sequence-numbered inference logs and real device tests remain necessary
+to verify the actual four-run firmware behavior.
 
 ## Evaluation and safety
 
