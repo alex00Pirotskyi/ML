@@ -1,7 +1,7 @@
 """Standard relative TAP feature pipeline for continuous readiness regression.
 
-RFE uses the established binary core-vs-confirmed-negative discrimination
-metric on folds 1-3. The final model still fits continuous temporal targets.
+RFE preserves every fractional target and uses weighted regression error
+on folds 1-3. The final model fits continuous temporal targets.
 Never use absolute EMG/WL as model inputs or fold 4/0 for feature selection.
 """
 from __future__ import annotations
@@ -17,6 +17,7 @@ import select_tap_f1_features as RFE
 
 
 POLICY = "standard-robust-relative-rfe-v1"
+CONTINUOUS_POLICY = "standard-continuous-regression-rfe-v2"
 
 
 def base_columns(raw):
@@ -86,7 +87,7 @@ def hard_rows(t,score,limit=256):
 
 
 def sample_indices(y,fold,hard,max_rows=160000,seed=20261203):
-    """Development-fold-stratified RFE sample; exclude uncertain shoulders."""
+    """Development-fold-stratified RFE sample retaining fractional scores."""
     y=np.asarray(y);fold=np.asarray(fold);hard=np.asarray(hard,dtype=bool)
     if not (y.shape==fold.shape==hard.shape):
         raise ValueError("Feature selection sample alignment")
@@ -97,7 +98,7 @@ def sample_indices(y,fold,hard,max_rows=160000,seed=20261203):
     # Equal fold quotas, roughly equal core/background, and keep hard
     # negatives at least as well represented as easy negatives.
     for f in (1,2,3):
-        masks=[(fold==f)&(y==1),(fold==f)&(y==0)&hard,
+        masks=[(fold==f)&(y>0),(fold==f)&(y==0)&hard,
                (fold==f)&(y==0)&~hard]
         groups=[np.flatnonzero(m) for m in masks]
         if not len(groups[0]) or not (len(groups[1])+len(groups[2])):
@@ -108,17 +109,20 @@ def sample_indices(y,fold,hard,max_rows=160000,seed=20261203):
     return np.sort(np.concatenate(blocks))
 
 
-def select_features(base,y,fold,hard,raw,folder,threads):
+def select_features(base,y,fold,hard,raw,folder,threads,weights=None):
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
     ix=sample_indices(y,fold,hard)
     cols=base_columns(raw)
-    np.save(folder/"base.npy",base[ix],allow_pickle=False)
-    np.save(folder/"y.npy",(y[ix]==1).astype(np.int8),allow_pickle=False)
+    target=np.asarray(y[ix],np.float32)
+    if not np.isfinite(target).all() or np.any((target<0)|(target>1)):
+        raise ValueError("Invalid continuous RFE target")
+    w=np.ones(len(ix),np.float64) if weights is None else np.asarray(weights[ix],np.float64)
+    w*=1.+3.*target*target
+    np.save(folder/"y.npy",target,allow_pickle=False)
     np.save(folder/"fold.npy",fold[ix],allow_pickle=False)
-    (folder/"meta.json").write_text(json.dumps({"base_cols":cols}))
-    names,report=RFE.select(folder,candidate_names(raw),
-                          workers=max(1,min(16,threads//2)),threads=threads)
+    (folder/"meta.json").write_text(json.dumps({"base_cols":cols,"target":"continuous"}))
+    names,report=RFE.select_regression(base[ix],target,fold[ix],cols,candidate_names(raw),w,threads=threads)
     F.assert_no_wl(names)
-    report.update(policy=POLICY,supervision="binary peak core versus known negatives; final fit is regression",
-                  hard_rows=int(hard[ix].sum()))
+    report.update(policy=CONTINUOUS_POLICY,supervision="continuous readiness; weighted RMSE and MAE",
+                  hard_rows=int(hard[ix].sum()),fractional_rows=int(((target>0)&(target<1)).sum()))
     return names,report
