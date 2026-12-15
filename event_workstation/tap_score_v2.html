@@ -196,7 +196,7 @@ function computeCandidates(data){
  const isSwipe=data.record?.kind==='SWIPE';
  // Reuse the workstation's established agreement thresholds:
  // TAP: >.95; SWIPE: >.98; negative agreement: <.50.
- const autoTapThreshold=isSwipe?.98:.95,autoNotTapThreshold=.50;
+ const autoTapThreshold=isSwipe ? 0.98 : 0.95,autoNotTapThreshold=0.50;
  const eventHalfWidth=4,contextPad=16,minPeakSeparation=12;
  const out=[],auditCandidates=[];
  const overlapsReview=(lo,hi)=>reviews.some(r=>lo<=r.hi&&hi>=r.lo);
@@ -216,13 +216,23 @@ function computeCandidates(data){
   return result;
  };
  let autoPositiveEvents=0,autoNegativeRows=0,reviewPositiveEvents=0,reviewModelEvents=0;
- // V10-positive event runs are the event anchors. A strong cross-fit score
- // confirms the existing V10 label without asking a human to click it.
- for(const run of runs(i=>base[i]===1)){
+ // V10-positive rows anchor known tap events. Merge tiny label gaps so
+ // one physical contact cannot become several review clicks.
+ const positiveRuns=runs(i=>base[i]===1),mergedPositiveRuns=[];
+ for(const run of positiveRuns){
+  const last=mergedPositiveRuns[mergedPositiveRuns.length-1];
+  if(last&&run.lo-last.hi-1<=4)last.hi=run.hi;
+  else mergedPositiveRuns.push({...run});
+ }
+ for(let k=0;k<mergedPositiveRuns.length;k++){
+  const run=mergedPositiveRuns[k];
   let peak=run.lo;
   for(let j=run.lo+1;j<=run.hi;j++)if(Number(score[j])>Number(score[peak]))peak=j;
   const maxScore=Number(score[peak]);
-  const item=event(run.lo,run.hi,peak,'v10-positive');
+  let lo=Math.max(0,run.lo-eventHalfWidth),hi=Math.min(n-1,run.hi+eventHalfWidth);
+  if(k>0)lo=Math.max(lo,Math.floor((mergedPositiveRuns[k-1].hi+run.lo)/2)+1);
+  if(k+1<mergedPositiveRuns.length)hi=Math.min(hi,Math.floor((run.hi+mergedPositiveRuns[k+1].lo)/2));
+  const item=event(lo,hi,peak,'v10-positive');
   if(Number.isFinite(maxScore)&&maxScore>=autoTapThreshold){
    autoPositiveEvents++;
    if(!overlapsReview(item.lo,item.hi))auditCandidates.push(item);
@@ -259,8 +269,10 @@ function computeCandidates(data){
   for(const cluster of clusters){
    let peak=cluster[0];
    for(const p of cluster)if(Number(score[p])>Number(score[peak]))peak=p;
-   const lo=Math.max(run.lo,cluster[0]-eventHalfWidth);
-   const hi=Math.min(run.hi,cluster[cluster.length-1]+eventHalfWidth);
+   let lo=Math.max(0,cluster[0]-eventHalfWidth);
+   let hi=Math.min(n-1,cluster[cluster.length-1]+eventHalfWidth);
+   while(lo<cluster[0]&&base[lo]===1)lo++;
+   while(hi>cluster[cluster.length-1]&&base[hi]===1)hi--;
    const item=event(lo,hi,peak,'model-positive');
    reviewModelEvents++;
    if(!overlapsReview(item.lo,item.hi))out.push(item);
