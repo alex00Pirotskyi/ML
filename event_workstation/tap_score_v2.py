@@ -575,6 +575,62 @@ def training_gate(st, sid):
     )
 
 
+def regression_training_gate(st, sid):
+    """Gate temporal-regression training on real TAP anchors, not manual negatives.
+
+    FINGER/WRIST/ARM/BAND/NOTHING recordings are immutable hard negatives.
+    A manual NOT TAP inside TAP/SWIPE is useful when a clear non-event exists,
+    but it is not required to start regression training.
+    """
+    data = manifest(st)
+    if data is None:
+        raise RuntimeError("Generate cross-fitted TAP scores before training")
+    if data["session_id"] != sid:
+        raise RuntimeError("Generate scores for the selected review session first")
+    revision = review_revision(st, sid)
+    if revision != int(data.get("review_revision", 0)):
+        raise RuntimeError("Human labels changed after scoring. Generate fresh cross-fitted scores before training.")
+
+    dev = [r for r in data["recordings"] if r["fold"] in E.DEV]
+    rows = {r["sha"]: r for r in dev}
+    reviews = _all_reviews(st, sid)
+    counts = Counter()
+    reviewed_rows = 0
+    for review in reviews:
+        row = rows.get(review["sha"])
+        if row is None:
+            continue
+        kind = row["kind"]
+        decision = int(review["decision"])
+        counts[(kind, decision)] += 1
+        reviewed_rows += int(review["hi"]) - int(review["lo"]) + 1
+
+    tap_decisions = sum(v for (kind, decision), v in counts.items() if decision == 1)
+    tap_source_decisions = counts[("TAP", 1)]
+    swipe_taps = counts[("SWIPE", 1)]
+    not_tap_decisions = sum(v for (kind, decision), v in counts.items() if decision == 0)
+    uncertain_decisions = sum(v for (kind, decision), v in counts.items() if decision == -1)
+    hard_negative_kinds = sorted({r["kind"] for r in dev if r["kind"] in E.NEG})
+    if not tap_source_decisions or not swipe_taps or not hard_negative_kinds:
+        raise RuntimeError(
+            "For temporal TAP regression, confirm at least one real TAP in TAP, "
+            "one real TAP in SWIPE, and keep the locked hard-negative recordings "
+            "in the inventory. A manual NOT TAP or motion-only SWIPE example is "
+            "optional; the negative gesture folders already supply NOT TAP data. "
+            f"Current counts: TAP={tap_source_decisions}, SWIPE_TAP={swipe_taps}, "
+            f"manual_NOT_TAP={not_tap_decisions}, hard_negative_categories={hard_negative_kinds}."
+        )
+    return dict(
+        run=data["run"], session_id=sid, revision=revision,
+        decisions=len(reviews), reviewed_rows=reviewed_rows,
+        tap_decisions=tap_decisions, tap_source_decisions=tap_source_decisions,
+        swipe_tap_decisions=swipe_taps, not_tap_decisions=not_tap_decisions,
+        uncertain_decisions=uncertain_decisions,
+        hard_negative_kinds=hard_negative_kinds,
+        manual_not_tap_required=False,
+    )
+
+
 def training_records(st, sid):
     gate = training_gate(st, sid)
     data = manifest(st, gate["run"])
