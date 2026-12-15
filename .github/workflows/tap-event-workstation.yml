@@ -1,4 +1,5 @@
 name: Tap event workstation smoke
+# Includes temporal regression peak-core and anchor-to-event integration checks.
 on:
   push:
     branches: [tap-event-workstation]
