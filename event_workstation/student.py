@@ -324,7 +324,10 @@ def metrics(model,records,mode,cadence_proxy=False):
     lat=[]
     for r in records:
         X=r["X"] if mode=="nominal" else r["stress"]
-        p=model.predict_proba(X)[:,1] if isinstance(model,XGBClassifier) else np.clip(model.predict(X),0,1)
+        if isinstance(model,LGBMRegressor):
+            p=np.clip(model.booster_.predict(X,num_threads=1),0,1)
+        else:
+            p=model.predict_proba(X)[:,1] if isinstance(model,XGBClassifier) else np.clip(model.predict(X),0,1)
         t=r["t"];kind=r["kind"];sub=r["subtype"]
         strict_groups=observed_runs(t)
         if cadence_proxy:
@@ -884,7 +887,7 @@ def train(st,settings):
         atomic_json(schema,{"feature_names":names,"feature_count":len(names),"feature_map":{str(i):n for i,n in enumerate(names)}})
         atomic_json(out/"label_summary.json",matrices)
         train_progress(out,"validation",total=trials)
-        val=validation_records(st,VALID,names=names if v2_session else None)
+        val=validation_records(st,VALID,names=names) if v2_session else validation_records(st,VALID)
         study=optuna.create_study(
             study_name="tap_event_regression",
             directions=["minimize","maximize","minimize"],
@@ -1069,7 +1072,8 @@ def final_eval(st):
     if saved.get("feature_policy")==RF.POLICY:
         schema=json.loads((out/"feature_schema.json").read_text())
         names=schema["feature_names"]
-    rec=validation_records(st,FINAL,final=True,names=names)
+    rec=(validation_records(st,FINAL,final=True,names=names) if names is not None
+         else validation_records(st,FINAL,final=True))
     cadence_proxy=saved.get("target_policy") in (TT.POLICY,TT.ROBUST_POLICY)
     report={"nominal":metrics(model,rec,"nominal",cadence_proxy=cadence_proxy),
             "placement":metrics(model,rec,"stress",cadence_proxy=cadence_proxy),
