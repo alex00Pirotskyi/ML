@@ -14,8 +14,8 @@ from .jobs import Jobs
 WEB = Path(__file__).with_name("tap_score_v2.html")
 STUDENT_RE = re.compile(r"^\d{8}-\d{6}-\d+$")
 DOWNLOADS = {
-    "TAP_EVENT.h", "report.json", "selected_features.json",
-    "feature_schema.json", "model_info.json",
+    "TAP_EVENT.h", "report.json", "feature_schema.json",
+    "model_info.json", "models.zip",
 }
 
 
@@ -45,7 +45,7 @@ class UndoRequest(BaseModel):
 
 class TrainRequest(BaseModel):
     session_id: str = Field(pattern=r"^[a-f0-9]{32}$")
-    trials_per_family: int = Field(default=1300, strict=True, ge=1, le=100000)
+    trials_per_family: int = Field(default=60, strict=True, ge=1, le=200)
 
 
 def register(app, st, protected, no_auth):
@@ -81,7 +81,7 @@ def register(app, st, protected, no_auth):
                 if session_id and full.get("session_id") == session_id:
                     try:
                         stale = V.review_revision(st, session_id) != int(full.get("review_revision", 0))
-                        gate = V.training_gate(st, session_id)
+                        gate = V.regression_training_gate(st, session_id)
                     except (ValueError, RuntimeError) as exc:
                         gate_error = str(exc)
                 elif session_id:
@@ -93,20 +93,26 @@ def register(app, st, protected, no_auth):
         run = st.get("latest_student")
         if run and STUDENT_RE.fullmatch(str(run)):
             report = V.read_json(st.path / "students" / run / "report.json", {})
-            if report.get("pipeline") == V.POLICY:
+            from . import student as REG
+            if report.get("pipeline") == REG.REGRESSION_POLICY:
                 winner = report.get("winner") or {}
+                nominal = winner.get("nominal") or {}
+                placement = winner.get("placement") or {}
                 student = dict(
-                    run=run, cv_f1=winner.get("cv_f1"), holdout_f1=winner.get("f1"),
-                    bytes=winner.get("bytes", winner.get("size_bytes")),
+                    run=run, fold4_recall=nominal.get("recall"),
+                    placement_recall=placement.get("recall"),
+                    peak_near_one=nominal.get("peak_near_one_fraction"),
+                    bytes=winner.get("size_bytes", report.get("size_bytes")),
                     readiness=report.get("readiness"),
                     label_snapshot=report.get("label_snapshot"),
+                    status=report.get("status"),
                     folder=str(st.path / "students" / run),
                 )
         return dict(
             policy=V.POLICY, job=job, progress=progress, latest=latest, score=score,
             sessions=V.list_sessions(st), selected_session=session_id,
             scores_stale=stale, training_gate=gate, training_gate_error=gate_error,
-            student=student, max_trials_per_family=100000,
+            student=student, max_regression_trials=200,
         )
 
     @app.post("/api/tap-score-v2/sessions", dependencies=protected)
@@ -182,11 +188,10 @@ def register(app, st, protected, no_auth):
         if jobs.busy():
             raise HTTPException(409, "Wait for the active workstation job to finish")
         try:
-            V.training_gate(st, body.session_id)
-            return jobs.start("train", {
-                "tap_score_v2": True,
+            V.regression_training_gate(st, body.session_id)
+            return jobs.start("regression", {
                 "tap_score_v2_session": body.session_id,
-                "trials_per_family": body.trials_per_family,
+                "trials": body.trials_per_family,
             })
         except (ValueError, RuntimeError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
@@ -201,8 +206,9 @@ def register(app, st, protected, no_auth):
             raise HTTPException(404, "This is not the latest completed model")
         folder = st.path / "students" / run
         report = V.read_json(folder / "report.json", {})
-        if report.get("pipeline") != V.POLICY:
-            raise HTTPException(404, "Not a TAP SCORE V2 model")
+        from . import student as REG
+        if report.get("pipeline") != REG.REGRESSION_POLICY:
+            raise HTTPException(404, "Not a TAP SCORE V2 temporal regression model")
         path = folder / name
         if not path.is_file():
             raise HTTPException(404, "Artifact not found")
