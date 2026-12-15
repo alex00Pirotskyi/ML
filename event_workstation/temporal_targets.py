@@ -59,6 +59,7 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     w = np.zeros(n, np.float32)
     human_no = np.zeros(n, bool)
     human_unknown = np.zeros(n, bool)
+    explicit_unknown = np.zeros(n, bool)
     review_guard = np.zeros(n, bool)
     candidates = []
     trace = []
@@ -81,6 +82,7 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
         elif d == 0:
             human_no[lo:hi + 1] = True
         else:
+            explicit_unknown[lo:hi + 1] = True
             human_unknown[max(0, lo - 3):min(n, hi + 4)] = True
         stats[{1: "human_yes", 0: "human_no", -1: "human_uncertain"}[d]] += 1
 
@@ -118,8 +120,16 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
             continue
         if human == 1:
             offer(k, "human_legacy", r.get("id", k), score[k])
-        elif r.get("anchor") and score[k] >= threshold:
-            offer(k, "teacher_oof_agreement", r.get("id", k), score[k])
+        elif r.get("anchor"):
+            # Align only silver events, locally. Moderate OOF support is
+            # allowed only with both a positive teacher and a nearby V10 seed.
+            lo, hi = max(0, k - 3), min(n - 1, k + 3)
+            best = _best(score, lo, hi)
+            if not review_guard[best] and (score[best] >= threshold or
+                    (r.get("seed") == 1 and np.any(baseline[lo:hi + 1] == 1) and score[best] >= .50)):
+                offer(best, "teacher_oof_agreement", r.get("id", k), score[best])
+            else:
+                stats["teacher_disagreement_unresolved"] += 1
         else:
             stats["teacher_disagreement_unresolved"] += 1
 
@@ -140,14 +150,28 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
         if not _valid_core(t, k):
             record(r, False, "warmup" if t[k] < WARMUP_MS else "missing_or_gapped_core")
             continue
-        if human_no[k:k + CORE].any() or human_unknown[k:k + CORE].any():
+        unknown_mask = explicit_unknown if human else human_unknown
+        if human_no[k:k + CORE].any() or unknown_mask[k:k + CORE].any():
             record(r, False, "explicit_review_conflict")
             continue
         # 0..3 row separations refer to overlapping designed cores.
         # Prefer the reviewed event; count redundant confirmations separately.
         near = next((a for a in accepted if abs(k - a["k"]) < CORE), None)
         if near is not None:
+            # A low valley between two human anchors may mean genuinely
+            # distinct contacts rather than redundant review clicks.
+            if human and near["provenance"].startswith("human") and abs(k-near["k"])>1:
+                lo,hi=sorted((k,near["k"]))
+                if np.min(score[lo+1:hi]) < .30:
+                    accepted.append(r)
+                    continue
             duplicates.append((r, near))
+            continue
+        close = next((a for a in accepted if abs(k-a["k"]) < CORE+3), None)
+        if close is not None and not human:
+            # A nearby weaker silver hypothesis is not grounds for
+            # throwing away a confirmed or stronger event.
+            record(r, False, "silver_too_close_to_stronger_anchor")
             continue
         accepted.append(r)
 
@@ -168,9 +192,12 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
 
     # Negatives in TAP/SWIPE need both baseline and score agreement and
     # quiet sensor evidence. Protect all proposed events, including unknowns.
+    # O(n) guard dilation, including the recording edges.
     guarded = protected.copy()
-    for k in np.flatnonzero(protected):
-        guarded[max(0, k - 4):min(n, k + 7)] = True
+    for offset in range(1, 7):
+        guarded[offset:] |= protected[:-offset]
+        if offset <= 4:
+            guarded[:-offset] |= protected[offset:]
     quiet = (np.asarray(prepared["ex"]).max(1) < .10)
     quiet &= (np.asarray(prepared["exE"]).mean(2).max(1) < 1.)
     quiet &= np.asarray(signals["ptr"]) == 0
@@ -189,6 +216,20 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
         w[ix] = 3. if r["provenance"].startswith("human") else 1.
         core_mask[ix] = True
 
+    # A reviewed NO at an event peak also supplies a short causal
+    # negative readiness core when it does not intersect accepted positive
+    # cores or uncertain rows. Never extend through another positive source.
+    for r in reviews:
+        if int(r["decision"]) != 0:
+            continue
+        k = _best(score, int(r["lo"]), int(r["hi"]))
+        if _valid_core(t, k):
+            ix = slice(k, k + CORE)
+            if not (core_mask[ix].any() or explicit_unknown[ix].any() or
+                    (baseline[ix] == 1).any()):
+                y[ix] = 0.; w[ix] = 3.
+                human_no[ix] = True
+
     # Short causal release shoulders, bounded by the next event. Explicit
     # uncertain / negative rows are never overwritten. Two low-score rows
     # cannot satisfy rearm (<.5), so leave at least three rows below .5
@@ -196,12 +237,13 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     for i, r in enumerate(valid):
         k = r["k"]
         next_k = valid[i + 1]["k"] if i + 1 < len(valid) else n
-        tail = (.40, .20, .10) if wide else (.30, .10)
+        tail = (.40, .20, .10) if wide else (.30, .10, 0.)
         for j, target in enumerate(tail, k + CORE):
             if j >= n or j >= next_k or not 0 < t[j] - t[j - 1] <= MAX_GAP:
                 break
             if core_mask[j] or human_no[j] or human_unknown[j]:
                 continue
+            # Do not assign shoulders over unrelated high score hypotheses.
             if protected[j] and score[j] >= .50:
                 continue
             y[j] = max(float(y[j]), target)
@@ -212,7 +254,7 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
         record(r, covered, "duplicate_covered" if covered else "duplicate_conflict", 0)
 
     # Mark all explicit unknown rows; valid cores already checked for conflict.
-    y[human_unknown & ~human_no] = -1.; w[y < 0] = 0.
+    y[(human_unknown & ~core_mask & ~human_no) | explicit_unknown] = -1.; w[y < 0] = 0.
     y[t < WARMUP_MS] = -1.; w[t < WARMUP_MS] = 0.
     stats["unique_trainable_events"] = len(valid)
     stats["candidate_events"] = len(candidates)
