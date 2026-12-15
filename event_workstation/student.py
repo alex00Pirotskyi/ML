@@ -420,7 +420,9 @@ def rank(m,stress,caps,size):
     a,missing=violation(m,caps);b,missing2=violation(stress,caps)
     # Strict cap first. Then robust peak coverage, actual firmware recall,
     # and small size. No hidden threshold sweep.
-    return (bool(a+b<=1e-12),-(a+b),min(m["recall"],stress["recall"],m["four_fraction"],stress["four_fraction"]),
+    return (bool(a+b<=1e-12),-(a+b),
+            min(m["recall"],stress["recall"],m["four_fraction"],stress["four_fraction"],
+                m["peak_near_one_fraction"],stress["peak_near_one_fraction"]),
             min(m["recall"],stress["recall"]),min(m["four_fraction"],stress["four_fraction"]),
             min(m["peak_near_one_fraction"],stress["peak_near_one_fraction"]),m["double_both"],-size)
 
@@ -659,6 +661,7 @@ def train(st,settings):
             trial.set_user_attr("nominal_recall",float(m["recall"]))
             trial.set_user_attr("placement_recall",float(stress["recall"]))
             trial.set_user_attr("four_fraction",float(m["four_fraction"]))
+            trial.set_user_attr("peak_near_one_fraction",float(m["peak_near_one_fraction"]))
             # Keep the original fitted model for each viable trial; do not
             # refit after selecting against fold 4 and change its measured behavior.
             model_path=_save_candidate(model,out,trial.number)
