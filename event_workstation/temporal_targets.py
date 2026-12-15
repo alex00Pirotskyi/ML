@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from collections import Counter
 import numpy as np
+from . import log_cadence as LC
 
-POLICY = "v2-causal-peak-readiness-v2"
+POLICY = "v2-cadence-aware-readiness-v3"
 CORE = 4
 MAX_GAP = 1.5 * (1000.0 / 225.0)
 WARMUP_MS = 1100.0
@@ -36,8 +37,9 @@ def _best(score, lo, hi):
 def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=False):
     """Return readiness, weights, diagnostics and counts for one recording.
 
-    Core begins at the confirmed score anchor (causal); three subsequent
-    actually observed rows carry the same target 1.0. No raw ACC-width gate.
+    Core begins at the confirmed score anchor (causal). The number of
+    supervised observed rows reflects the estimated logging cadence, not
+    a claim that the host log contains every firmware run. No ACC-width gate.
     An unverified disagreement is unknown, never automatically a negative.
     """
     t = np.asarray(t, dtype=np.float64)
@@ -55,6 +57,7 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     if kind not in POS:
         raise ValueError("Unknown TAP recording category: " + str(kind))
 
+    cadence = LC.estimate(t)
     y = np.full(n, -1., np.float32)
     w = np.zeros(n, np.float32)
     human_no = np.zeros(n, bool)
@@ -63,7 +66,10 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     review_guard = np.zeros(n, bool)
     candidates = []
     trace = []
-    stats = Counter()
+    stats = Counter({"recordings": 1, "cadence_period_ms_sum": cadence.period_ms,
+                     f"cadence_window:{cadence.window}": 1})
+    if cadence.period_ms > 2*LC.RUN_MS:
+        stats["cadence_sparser_than_half_rate"] = 1
 
     def offer(k, provenance, identity, support):
         candidates.append(dict(k=int(k), provenance=provenance, id=str(identity),
@@ -140,23 +146,35 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     candidates.sort(key=lambda r: (-priority[r["provenance"]], -r["score"], r["k"], r["id"]))
     accepted = []
     duplicates = []
-    def record(r, usable, reason, core_rows=0):
+    def record(r, usable, reason, core_rows=0, full=False):
         trace.append(dict(id=r["id"], provenance=r["provenance"], peak=int(r["k"]),
                           at=float(t[r["k"]]), score=r["score"], usable=bool(usable),
-                          reason=reason, core_rows=int(core_rows)))
+                          reason=reason, core_rows=int(core_rows),
+                          full_proxy_core=bool(full), expected_rows=cadence.window,
+                          period_ms=cadence.period_ms))
+    def connected(a, b):
+        lo,hi=sorted((int(a),int(b)))
+        return bool(np.all(np.diff(t[lo:hi+1]) <= cadence.gap_ms))
     for r in candidates:
         k = r["k"]
         human = r["provenance"].startswith("human")
-        if not _valid_core(t, k):
-            record(r, False, "warmup" if t[k] < WARMUP_MS else "missing_or_gapped_core")
+        ix = LC.core_indices(t,k,cadence)
+        if not len(ix):
+            record(r, False, "warmup" if t[k] < WARMUP_MS else "no_observed_anchor")
             continue
         unknown_mask = explicit_unknown if human else human_unknown
-        if human_no[k:k + CORE].any() or unknown_mask[k:k + CORE].any():
+        conflicts = np.flatnonzero(human_no[ix] | unknown_mask[ix])
+        if len(conflicts):
+            ix = ix[:conflicts[0]]
+        if not len(ix):
             record(r, False, "explicit_review_conflict")
             continue
-        # 0..3 row separations refer to overlapping designed cores.
-        # Prefer the reviewed event; count redundant confirmations separately.
-        near = next((a for a in accepted if abs(k - a["k"]) < CORE), None)
+        # Preserve an observed verified anchor even if an actual large gap
+        # or explicit neighboring decision truncates its desired plateau.
+        # Partial supervision is counted separately, not as a full core.
+        r["end"] = int(ix[-1])+1
+        near = next((a for a in accepted if abs(k - a["k"]) < cadence.window
+                     and connected(k,a["k"])), None)
         if near is not None:
             # A low valley between two human anchors may mean genuinely
             # distinct contacts rather than redundant review clicks.
@@ -167,7 +185,9 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
                     continue
             duplicates.append((r, near))
             continue
-        close = next((a for a in accepted if abs(k-a["k"]) < CORE+3), None)
+        close = next((a for a in accepted
+                      if abs(k-a["k"]) < cadence.window+cadence.rearm_rows
+                      and connected(k,a["k"])), None)
         if close is not None and (not human or
                 (r["provenance"] == "human_legacy" and close["provenance"] == "human_v2")):
             # A nearby weaker silver hypothesis is not grounds for
@@ -182,7 +202,8 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     # a merged plateau. Conflicts between distinct anchors stay unknown.
     conflicting = set()
     for a, b in zip(accepted, accepted[1:]):
-        if b["k"] - a["k"] < CORE + 3:
+        if (b["k"] - a["k"] < (a["end"]-a["k"])+cadence.rearm_rows
+                and connected(a["k"],b["k"])):
             conflicting.update((a["k"], b["k"]))
     valid = []
     for r in accepted:
@@ -212,7 +233,7 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     core_mask = np.zeros(n, bool)
     for r in valid:
         k = r["k"]
-        ix = slice(k, k + CORE)
+        ix = slice(k, r["end"])
         y[ix] = 1.
         w[ix] = 3. if r["provenance"].startswith("human") else 1.
         core_mask[ix] = True
@@ -224,16 +245,18 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
         if int(r["decision"]) != 0:
             continue
         k = _best(score, int(r["lo"]), int(r["hi"]))
-        if _valid_core(t, k):
-            ix = slice(k, k + CORE)
+        observed = LC.core_indices(t,k,cadence)
+        if len(observed):
+            end = int(observed[-1])+1
+            ix = slice(k,end)
             # A rejected V10 peak is precisely a reason to train a local
             # zero. Only a separate seed run (not the reviewed run) blocks
             # that extension. Unresolved positive candidates also block it.
-            foreign_seed = any(int(run[0]) < k+CORE and int(run[-1]) >= k
+            foreign_seed = any(int(run[0]) < end and int(run[-1]) >= k
                                and (int(run[-1]) < int(r["lo"]) or
                                     int(run[0]) > int(r["hi"]))
                                for run in _runs(baseline == 1))
-            other_positive = any(k <= a["k"] < k+CORE for a in candidates)
+            other_positive = any(k <= a["k"] < end for a in candidates)
             if not (core_mask[ix].any() or explicit_unknown[ix].any() or
                     foreign_seed or other_positive):
                 y[ix] = 0.; w[ix] = 3.
@@ -245,10 +268,12 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     # before a distinct subsequent accepted event.
     for i, r in enumerate(valid):
         k = r["k"]
-        next_k = min((a["k"] for a in candidates if a["k"] >= k+CORE), default=n)
+        end = r["end"]
+        next_k = min((a["k"] for a in candidates if a["k"] >= end), default=n)
         tail = (.40, .20, .10) if wide else (.30, .10, 0.)
-        for j, target in enumerate(tail, k + CORE):
-            if j >= n or j >= next_k or not 0 < t[j] - t[j - 1] <= MAX_GAP:
+        tail = tail[:cadence.rearm_rows]
+        for j, target in enumerate(tail, end):
+            if j >= n or j >= next_k or not 0 <= t[j] - t[j - 1] <= cadence.gap_ms:
                 break
             if core_mask[j] or human_no[j] or human_unknown[j]:
                 continue
@@ -259,10 +284,24 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
                 break
             y[j] = max(float(y[j]), target)
             w[j] = max(float(w[j]), .6 if r["provenance"].startswith("human") else .35)
-        record(r, True, "four_sample_readiness", CORE)
+        core_rows = end-k
+        full = core_rows==cadence.window
+        record(r, True, "cadence_full_readiness" if full else "partial_observed_readiness",
+               core_rows, full)
     for r, representative in duplicates:
-        covered = representative["k"] not in conflicting
-        record(r, covered, "duplicate_covered" if covered else "duplicate_conflict", 0)
+        # Count a duplicate as covered only if its own anchor is supervised.
+        # A manually confirmed adjacent row can supply a real partial target,
+        # but never manufacture missing samples or a separate full plateau.
+        k=r["k"]
+        covered = representative["k"] not in conflicting and bool(y[k]==1.)
+        full = covered and representative["end"]-representative["k"]==cadence.window
+        if (not covered and representative["k"] not in conflicting
+                and r["provenance"]=="human_v2"
+                and not human_no[k] and not explicit_unknown[k]):
+            y[k]=1.; w[k]=3.; core_mask[k]=True
+            record(r,True,"duplicate_anchor_only",1,False)
+        else:
+            record(r, covered, "duplicate_covered" if covered else "duplicate_conflict", 0,full)
 
     # Mark all explicit unknown rows; valid cores already checked for conflict.
     y[(human_unknown & ~core_mask & ~human_no) | explicit_unknown] = -1.; w[y < 0] = 0.
@@ -272,6 +311,11 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     stats["untrainable_events"] = sum(not r["usable"] for r in trace)
     stats["duplicate_covered"] = sum(r["reason"] == "duplicate_covered" for r in trace)
     stats["human_v2_usable"] = sum(r["usable"] and r["provenance"] == "human_v2" for r in trace)
+    stats["human_v2_full_proxy_core"] = sum(r["usable"] and r["full_proxy_core"] and
+                                           r["provenance"]=="human_v2" for r in trace)
+    stats["human_v2_partial"] = stats["human_v2_usable"]-stats["human_v2_full_proxy_core"]
+    stats["full_proxy_events"] = sum(r["reason"]=="cadence_full_readiness" for r in trace)
+    stats["partial_proxy_events"] = sum(r["reason"]=="partial_observed_readiness" for r in trace)
     stats["core_rows"] = int(np.count_nonzero(y == 1))
     stats["positive_rows"] = int(np.count_nonzero(y > 0))
     stats["negative_rows"] = int(np.count_nonzero(y == 0))
@@ -279,4 +323,6 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     for row in trace:
         stats["reason:" + row["reason"]] += 1
         stats["source:" + row["provenance"] + (":usable" if row["usable"] else ":rejected")] += 1
+        if not row["usable"] and row["provenance"]=="human_v2":
+            stats["human_v2_rejected:"+row["reason"]] += 1
     return y, w, trace, dict(stats)
