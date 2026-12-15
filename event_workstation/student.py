@@ -16,7 +16,7 @@ from scipy.optimize import linear_sum_assignment
 from joblib import dump,load
 from xgboost import XGBRegressor,XGBClassifier
 
-from . import temporal_targets as TT
+from . import temporal_targets as TT, log_cadence as LC
 from .engine import (ROOT,State,SELECT,LIGHT,DEV,VALID,FINAL,POS,NEG,TS,LG,digest,
                      read_df,data_path,atomic_json,decision,proposals,contact_quality,
                      tight_bounds,subtype,ContactModel)
@@ -258,6 +258,45 @@ def robust_peak(t,p,at):
         if int(q[a:a+4].sum())>=17*4:return True
     return False
 
+def cadence_replay(t,p,cadence=None,groups=None):
+    """Replay a time-scaled observed-row proxy, not reconstructed device runs."""
+    t=np.asarray(t,dtype=np.float64)
+    cadence=cadence or LC.estimate(t)
+    if groups is None:groups=LC.groups(t,cadence)
+    q=np.clip(np.floor(np.clip(p,0,1)*20+.5),0,20).astype(np.int16)
+    cfg=TG.Config(fire=17,second=14,rearm=10,window=cadence.window,
+                  second_runs=cadence.second_runs)
+    clicks=[]
+    for group in groups:
+        local=TG.simulate(q[group],cfg)
+        clicks.extend(t[group[np.asarray(local,dtype=int)]].tolist())
+    return np.asarray(clicks,dtype=np.float64)
+
+
+def observed_windows(t,p,groups,window):
+    """Return start/end times of observed windows and Q20-pass windows."""
+    q=np.clip(np.floor(np.clip(p,0,1)*20+.5),0,20).astype(np.int16)
+    starts=[];ends=[];good=[]
+    for group in groups:
+        if len(group)<window:continue
+        sums=TG.window_sums(q[group],window)[window-1:]
+        starts.extend(t[group[:len(group)-window+1]])
+        ends.extend(t[group[window-1:]])
+        good.extend(sums>=17*window)
+    starts=np.asarray(starts,dtype=np.float64)
+    ends=np.asarray(ends,dtype=np.float64)
+    good=np.asarray(good,dtype=bool)
+    return starts,ends,good
+
+
+def window_support(windows,at):
+    starts,ends,good=windows
+    # Both endpoints must fall inside the event neighborhood.
+    i=int(np.searchsorted(starts,at-45.,side="left"))
+    j=int(np.searchsorted(ends,at+80.,side="right"))
+    return (bool(j>i),bool(np.any(good[i:j])) if j>i else False)
+
+
 def recording_refs(df,kind,name,events=None):
     if kind not in POS:return [],[]
     s=TS.signals(df)
@@ -274,22 +313,44 @@ def recording_refs(df,kind,name,events=None):
                 if r.get("beat")=="off" and float(r["t"])>=1100)
     return refs,like
 
-def metrics(model,records,mode):
+def metrics(model,records,mode,cadence_proxy=False):
     result={"ref":0,"matched":0,"four":0,"peak_near_one":0,"unmatched_positive":0,"like":0,"like_clicked":0,
-            "pair":0,"pair_both":0,"by_kind":{}}
+            "pair":0,"pair_both":0,"by_kind":{},
+            "four_metric_mode":"cadence_adjusted_observed_proxy" if cadence_proxy else "strict_four_observed",
+            "strict_four_available":0,"strict_four_pass":0,
+            "cadence_window_counts":{}}
     lat=[]
     for r in records:
         X=r["X"] if mode=="nominal" else r["stress"]
         p=model.predict_proba(X)[:,1] if isinstance(model,XGBClassifier) else np.clip(model.predict(X),0,1)
-        t=r["t"];clicks=replay(t,p);kind=r["kind"];sub=r["subtype"]
-        k=result["by_kind"].setdefault(sub,{"ref":0,"matched":0,"four":0,"peak_near_one":0,"fp":0,"minutes":0.,"total_minutes":0.})
+        t=r["t"];kind=r["kind"];sub=r["subtype"]
+        strict_groups=observed_runs(t)
+        if cadence_proxy:
+            cadence=LC.estimate(t)
+            groups=LC.groups(t,cadence)
+            clicks=cadence_replay(t,p,cadence,groups)
+            window=cadence.window
+            key=str(window)
+            result["cadence_window_counts"][key]=result["cadence_window_counts"].get(key,0)+1
+        else:
+            groups=strict_groups;clicks=replay(t,p);window=4
+        k=result["by_kind"].setdefault(sub,{"ref":0,"matched":0,"four":0,"peak_near_one":0,"fp":0,"minutes":0.,"total_minutes":0.,
+                                           "strict_four_available":0,"strict_four_pass":0})
         if kind in NEG:
             k["fp"]+=len(clicks)
             k["total_minutes"]+=float(max(0,t[-1]-max(1100.,t[0]))/60000)
-            k["minutes"]+=float(sum(t[g[-1]]-t[g[0]] for g in observed_runs(t))/60000)
+            k["minutes"]+=float(sum(t[g[-1]]-t[g[0]] for g in groups)/60000)
             continue
         ref=r["refs"];matches=one_to_one(ref,clicks)
-        count=len(matches);robust=sum(robust_peak(t,p,at) for at in ref)
+        count=len(matches)
+        strict=observed_windows(t,p,strict_groups,4)
+        proxy=observed_windows(t,p,groups,window) if cadence_proxy else strict
+        robust=sum(window_support(proxy,at)[1] for at in ref)
+        strict_support=[window_support(strict,at) for at in ref]
+        strict_available=sum(a for a,b in strict_support)
+        strict_pass=sum(b for a,b in strict_support)
+        k["strict_four_available"]+=strict_available;k["strict_four_pass"]+=strict_pass
+        result["strict_four_available"]+=strict_available;result["strict_four_pass"]+=strict_pass
         near_one=0
         for at in ref:
             ix=np.flatnonzero((t>=at-45)&(t<=at+80))
@@ -311,6 +372,9 @@ def metrics(model,records,mode):
                 else:i+=1
     result["recall"]=result["matched"]/max(result["ref"],1)
     result["four_fraction"]=result["four"]/max(result["ref"],1)
+    result["strict_four_observed_availability"]=result["strict_four_available"]/max(result["ref"],1)
+    result["strict_four_observed_fraction"]=result["strict_four_pass"]/max(result["ref"],1)
+    result["strict_four_given_available"]=result["strict_four_pass"]/result["strict_four_available"] if result["strict_four_available"] else None
     result["peak_near_one_fraction"]=result["peak_near_one"]/max(result["ref"],1)
     result["taplike_rate"]=result["like_clicked"]/max(result["like"],1)
     result["double_both"]=result["pair_both"]/max(result["pair"],1)
@@ -320,6 +384,9 @@ def metrics(model,records,mode):
         k["observed_fraction"]=min(1.,k["minutes"]/k["total_minutes"]) if k["total_minutes"] else None
         k["recall"]=k["matched"]/k["ref"] if k["ref"] else None
         k["four_fraction"]=k["four"]/k["ref"] if k["ref"] else None
+        k["strict_four_observed_availability"]=k["strict_four_available"]/k["ref"] if k["ref"] else None
+        k["strict_four_observed_fraction"]=k["strict_four_pass"]/k["ref"] if k["ref"] else None
+        k["strict_four_given_available"]=k["strict_four_pass"]/k["strict_four_available"] if k["strict_four_available"] else None
         k["peak_near_one_fraction"]=k["peak_near_one"]/k["ref"] if k["ref"] else None
     return result
 
@@ -549,7 +616,9 @@ def readiness(row,model_budget=BUDGET):
     checks["false_activation_caps"]=dict(value=bool(row["passes_caps"]),target=True,passed=bool(row["passes_caps"]))
     checks["model_budget"]=dict(value=row["bytes"],target=model_budget,passed=bool(row["bytes"]<=model_budget))
     return {"passed":all(x["passed"] for x in checks.values()),"checks":checks,
-            "scope":"fold 4 development proxy; actual device and independent final evaluation still required"}
+            "scope":"fold 4 development proxy; actual device and independent final evaluation still required",
+            "firmware_parity_verified":False,
+            "four_metric_mode":row["nominal"].get("four_metric_mode","strict_four_observed")}
 
 def mine_student(st,model,stamp):
     """Development hard-example mining, deliberately not evaluation.
@@ -725,7 +794,9 @@ def train(st,settings):
                     if not count or retained/count<.80:
                         raise RuntimeError(f"Temporal target preflight: {kind} {retained}/{count} human YES anchors covered. Inspect label_summary.json; do not add more reviews blindly.")
                 if n:=info.get("trainable_events",0):
-                    print("PREFLIGHT PASSED",shape,"human YES coverage",covered,yes,"unique events",n,flush=True)
+                    print("PREFLIGHT PASSED",shape,"human YES supervised",covered,yes,
+                          "full observed proxy cores",counts.get("human_v2_full_proxy_core",0),
+                          "partial",counts.get("human_v2_partial",0),"unique events",n,flush=True)
                 else:
                     raise RuntimeError("Temporal target preflight: no unique usable events")
             else:
@@ -780,7 +851,8 @@ def train(st,settings):
                 trial.set_user_attr("size_bytes",size)
                 print("OVER BUDGET",trial.number,size,flush=True)
                 raise optuna.TrialPruned("14 KiB budget")
-            m=metrics(model,val,"nominal");stress=metrics(model,val,"stress")
+            m=metrics(model,val,"nominal",cadence_proxy=bool(v2_session))
+            stress=metrics(model,val,"stress",cadence_proxy=bool(v2_session))
             key=rank(m,stress,caps,size)
             row.update(nominal=m,placement=stress,passes_caps=bool(key[0]),rank_key=list(key))
             trial.set_user_attr("size_bytes",size)
@@ -795,7 +867,8 @@ def train(st,settings):
             candidates.append((key,row,model_path))
             reports.append(row);atomic_json(out/"progress.json",reports)
             print("OPTUNA",trial.number+1,"/",trials,row["model"],size,
-                  "recall",m["recall"],"four",m["four_fraction"],"caps",key[0],flush=True)
+                  "recall",m["recall"],"proxy_four" if v2_session else "four",m["four_fraction"],
+                  "strict_four",m["strict_four_observed_fraction"],"caps",key[0],flush=True)
             # Multi-objective search: violation, worst recall / robust peak
             # coverage, model size. Final ranking keeps caps first.
             return float(-key[1]),float(key[2]),float(size)
@@ -848,9 +921,9 @@ def train(st,settings):
                 "reference":"fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing; fold 4 used for selection",
                 "target_policy":TT.POLICY if v2_session else "legacy measured ACC core",
                 "label_diagnostics":matrices,
-                "four_sample_metric":"Q20 mean of four consecutive observed rows >= FIRE=17/20; sparse BLE logs remain an observed-sample proxy",
+                "four_sample_metric":("Cadence-adjusted 2–4 observed-row Q20 moving-mean proxy; strict four-row availability and success reported separately" if v2_session else "Strict four observed rows at nominal cadence; not verified device inference runs"),
                 "peak_metric":"fraction of reference TAP events with a model readiness peak >= 0.98 in the event window",
-                "firmware":"Fixed four-run Q20 state machine on contiguous observed rows; gaps reset the proxy. Missing device inference runs are not reconstructed. FP exposure uses observed contiguous duration; >=80% coverage required per represented negative subtype. Not deployed"}
+                "firmware":"Device rule remains four inference runs. Historical host logs lack verified inference counters; cadence-adjusted replay is approximate, gaps reset it, and no missing feature vectors are synthesized. FP exposure uses observed proxy duration; >=80% coverage per represented negative subtype. Firmware parity unverified; not deployed"}
         atomic_json(out/"report.json",report)
         st.set("latest_student",stamp)
         train_progress(out,"mining",len(reports),total=trials,exported=len(selected),export_total=TOP_MODELS)
@@ -888,7 +961,10 @@ def final_eval(st):
         return
     model=load(out/"model.joblib")["model"]
     rec=validation_records(st,FINAL,final=True)
-    report={"nominal":metrics(model,rec,"nominal"),"placement":metrics(model,rec,"stress"),
-            "reference":"weak repaired pointer/rhythm proxy; no physical truth"}
+    cadence_proxy=saved.get("target_policy")==TT.POLICY
+    report={"nominal":metrics(model,rec,"nominal",cadence_proxy=cadence_proxy),
+            "placement":metrics(model,rec,"stress",cadence_proxy=cadence_proxy),
+            "reference":"weak repaired pointer/rhythm proxy; no physical truth",
+            "firmware_parity_verified":False}
     atomic_json(out/"final_report.json",report)
     print("FINAL EVALUATION COMPLETE",stamp,flush=True)
