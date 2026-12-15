@@ -31,6 +31,17 @@ function setRange(a, lo, hi, value) {
 }
 
 {
+  const score = zeros(64, 0.1);
+  // A short dip below the candidate threshold must not split one tap into two.
+  score[20] = 0.82;
+  score[21] = 0.2;
+  score[22] = 0.76;
+  const result = computeCandidates(fixture('TAP', score, zeros(64)));
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.stats.reviewModelEvents, 1);
+}
+
+{
   const score = zeros(80, 0.1);
   score[20] = 0.8;
   score[45] = 0.9;
