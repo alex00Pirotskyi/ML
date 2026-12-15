@@ -28,7 +28,7 @@ learns row-level TAP / NOT TAP labels, not a recording-folder shortcut.
 4. Review only TAP and SWIPE development recordings. SWIPE files are shown first.
 5. Clear V10 / cross-fit agreement is kept automatically: TAP positive events at score >= 0.95 (SWIPE >= 0.98), and V10-negative rows at score < 0.50.
 6. Only disagreements enter manual review. A V10-positive event with a low cross-fit score, or a V10-negative region with score >= 0.50, becomes one candidate.
-7. Nearby local maxima within 12 samples (~53 ms at 4.4 ms/sample) are grouped into one physical-event review. Fragmented V10 positive runs separated by at most 4 samples are also merged. This prevents one contact from creating several review clicks while leaving more widely separated events distinct.
+7. Nearby local maxima and score-positive regions separated by a short valley within 12 samples (~53 ms at 4.4 ms/sample) are grouped into one physical-event review. Fragmented V10 positive runs separated by at most 4 samples are also merged. This prevents one contact from creating several review clicks while leaving more widely separated events distinct.
 8. Press YES, NO or UNCERTAIN. The decision is saved and the next event opens automatically. Random audit is optional and samples automatically kept events / negative regions.
 9. Final training is blocked until the score run includes the latest review revision.
 
