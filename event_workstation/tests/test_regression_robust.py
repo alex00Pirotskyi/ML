@@ -50,16 +50,18 @@ def test_rfe_sample_never_uses_holdout_and_keeps_hard_negative(tmp_path,monkeypa
     hard=np.tile([True,False,False,False,False,True],3)
     ix=RF.sample_indices(y,folds,hard,max_rows=100)
     assert set(folds[ix])=={1,2,3}
-    assert set(y[ix])=={0.,1.}
+    assert np.any((y[ix]>0)&(y[ix]<1))
+    assert set(y[ix])==set(y)
     assert hard[ix].any()
     with pytest.raises(RuntimeError,match="development folds"):
         RF.sample_indices(y,np.where(folds==3,4,folds),hard)
-    def select(folder,candidates,**kwargs):
-        assert set(np.load(folder/"fold.npy"))=={1,2,3}
-        assert set(np.load(folder/"y.npy"))=={0,1}
-        assert np.load(folder/"base.npy").shape[1]==len(RF.base_columns(S.RAW))
+    def select(base,target,fold,cols,candidates,weights,**kwargs):
+        assert set(fold)=={1,2,3}
+        assert np.any((target>0)&(target<1))
+        assert base.shape[1]==len(RF.base_columns(S.RAW))
+        assert weights.shape==target.shape
         return [S.RAW_ACC[0],F.LITE_COLUMNS[0]],{"selected":[S.RAW_ACC[0],F.LITE_COLUMNS[0]]}
-    monkeypatch.setattr(RF.RFE,"select",select)
+    monkeypatch.setattr(RF.RFE,"select_regression",select)
     base=np.zeros((len(y),len(RF.base_columns(S.RAW))),np.float32)
     names,report=RF.select_features(base,y,folds,hard,S.RAW,tmp_path,2)
     assert names==report["selected"]
