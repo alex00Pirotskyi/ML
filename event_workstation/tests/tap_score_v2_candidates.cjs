@@ -50,6 +50,16 @@ function setRange(a, lo, hi, value) {
 }
 
 {
+  const baseline = zeros(64);
+  const score = zeros(64, 0.2);
+  // Fragmented seed labels around one physical contact remain one review.
+  [1, 1, 0, 1, 1, 0, 1, 1].forEach((v, i) => { baseline[20 + i] = v; });
+  const result = computeCandidates(fixture('TAP', score, baseline));
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.stats.reviewPositiveEvents, 1);
+}
+
+{
   const baseline = zeros(48);
   const score = zeros(48, 0.2);
   setRange(baseline, 10, 18, 1);
