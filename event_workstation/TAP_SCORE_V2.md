@@ -27,23 +27,19 @@ learns row-level TAP / NOT TAP labels, not a recording-folder shortcut.
 3. Generate cross-fitted scores.
 4. Review only TAP and SWIPE development recordings. SWIPE files are shown first.
 5. Clear V10 / cross-fit agreement is kept automatically: TAP positive events at score >= 0.95 (SWIPE >= 0.98), and V10-negative rows at score < 0.50.
-6. Only disagreements enter manual review. A V10-positive event with a low cross-fit score, or a V10-negative region with score >= 0.50, becomes one candidate.
-7. Nearby local maxima and score-positive regions separated by a short valley within 8 samples (~35 ms at 4.4 ms/sample) are grouped into one physical-event review. More widely separated peaks remain separate, preserving fast double taps. Fragmented V10 positive runs separated by at most 4 samples are also merged. This prevents one contact from creating several review clicks while leaving more widely separated events distinct.
-8. Press YES, NO or UNCERTAIN. The decision is saved and the next event opens automatically. Random audit is optional and samples automatically kept events / negative regions.
-9. Final training is blocked until the score run includes the latest review revision.
+6. Only disagreements enter the anchor queue. The interface shows at most two decisions per recording: the strongest possible missed TAP (highest model-positive peak) and the weakest V10-positive event (lowest cross-fit support). If one type is absent, the next strongest disagreement fills the slot.
+7. Each anchor is placed at the highest TAP SCORE sample. For a V10-positive seed, the peak search also checks a small neighborhood because the V10 label may sit on the shoulder rather than at the actual score maximum.
+8. Press YES, NO or UNCERTAIN. Only that one peak sample is human-labeled. The surrounding waveform is context, not a manually labeled interval.
+9. After a batch of anchor decisions, generate fresh cross-fitted scores. The next cross-fit models include the human anchors in their training pools, then re-score the remaining rows. Clear agreements are kept automatically; only the strongest remaining disagreements are shown.
+10. Final training is blocked until the score run includes the latest review revision.
 
-There is no manual interval dragging or reason selection. The automatically selected
-event window is labeled; the surrounding waveform is context only.
+This is active learning, not a requirement to approve every tap. The human supplies a small number of high-information event anchors; the cross-fit model learns from those anchors plus the existing V10 seed labels. The review queue is capped at two anchor decisions per recording per score run.
 
-The automatic agreement thresholds reuse the existing workstation policy. They are
-a workload reduction, not independent physical ground truth: the cross-fit model
-was trained on V10 seed labels. Random audits and the final independent evaluation
-remain important.
+There is no manual interval dragging or reason selection. The selected marker is the score maximum; the surrounding signal provides context. Nearby local maxima and score-positive regions separated by a short valley within 8 samples (~35 ms at 4.4 ms/sample) are grouped into one event. More widely separated peaks remain distinct, preserving fast double taps. Fragmented V10 positive runs separated by at most 4 samples are merged.
 
-FINGER, WRIST, ARM, BAND and NOTHING are locked negative categories. They never
-enter the review queue and cannot receive positive labels. TAP and SWIPE are the
-only reviewable sources; SWIPE is a TAP source with motion artifacts, not a
-folder to reject.
+The automatic agreement thresholds reuse the existing workstation policy. They reduce review workload but are not independent physical ground truth: the cross-fit model was initially trained on V10 seed labels. Random audits and the final independent evaluation remain important.
+
+FINGER, WRIST, ARM, BAND and NOTHING are locked negative categories. They never enter the review queue and cannot receive positive labels. TAP and SWIPE are the only reviewable sources; SWIPE is a TAP source with motion artifacts, not a folder to reject.
 
 ## Cross-fitted score
 
@@ -65,31 +61,20 @@ automatically promotes or rejects its own predictions.
 
 ## Human review and persistence
 
-- TAP labels only the exact selected contact interval positive.
-- NOT TAP labels only the exact selected interval negative and records a reason.
-- UNCERTAIN labels only the exact selected interval -1.
+- A YES, NO or UNCERTAIN decision labels only the selected peak sample.
+- The score maximum is the anchor; the displayed waveform around it is context only.
 - Human decisions are saved immediately in a separate SQLite database.
-- Intervals cannot overlap another active decision; undo before changing an
-  earlier answer.
+- Overlapping active decisions are rejected; undo before changing an earlier answer.
 - Undo reverses the latest decision in the selected session.
-- Sessions are independent and can be resumed from their last recording and
-  sample cursor.
-- Random audit windows allow inspection of low-scoring regions that candidate
-  selection may not surface.
+- Sessions are independent and can be resumed from their last recording and sample cursor.
+- Random audit is optional and samples automatically kept events / low-score regions.
 
 The final-training gate requires:
 - at least one human-confirmed TAP;
 - at least one human-confirmed NOT TAP; and
-- at least one confirmed TAP interval in a SWIPE recording.
+- at least one confirmed TAP anchor in a SWIPE recording.
 
-A MOTION_ONLY/no-contact negative inside a SWIPE recording is useful when a
-real example exists, but it is optional. The system must not pressure the
-reviewer to invent a negative interval in a recording that contains only real
-taps plus motion artifacts.
-
-This is a technical smoke-test gate, not a claim that a tiny reviewed dataset
-is enough for a reliable model. Review examples across participants and
-recording types before relying on model performance.
+A motion-only/no-contact negative inside SWIPE is useful only when a genuine example exists. It is not required.
 
 ## Final binary training
 
