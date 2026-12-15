@@ -42,11 +42,11 @@ function setRange(a, lo, hi, value) {
 }
 
 {
-  const score = zeros(80, 0.1);
+  const score = zeros(64, 0.1);
   score[20] = 0.8;
-  score[45] = 0.9;
-  const result = computeCandidates(fixture('TAP', score, zeros(80)));
-  assert.equal(result.candidates.length, 2, 'separate events remain separate');
+  score[29] = 0.9;
+  const result = computeCandidates(fixture('TAP', score, zeros(64)));
+  assert.equal(result.candidates.length, 2, 'fast double taps 9 samples apart remain separate');
 }
 
 {
