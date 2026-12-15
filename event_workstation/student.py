@@ -461,11 +461,16 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
     with st.connect() as c:
         recs=list(c.execute("SELECT * FROM rec WHERE fold IN(1,2,3) AND quality='checked' ORDER BY sha"))
     robust=v2_score_run is not None and matrix_meta is not None
+    continuous=False
     xx=[];yy=[];ww=[];priority_rows=[];fold_rows=[];hard_rows=[];file_rows=[];n=omitted=0
     totals=Counter();by_kind=defaultdict(Counter);by_subtype=defaultdict(Counter)
     if v2_score_run is not None:
         from . import tap_score_v2 as V2
         manifest=V2.manifest(st,v2_score_run)
+        from . import continuous_tap as CT
+        continuous=manifest.get("score_target_policy")==CT.POLICY
+        if continuous and not robust:
+            raise RuntimeError("Continuous training requires the standard regression feature pipeline")
         expected={r["sha"]:r for r in manifest["recordings"] if r["fold"] in DEV}
         if set(expected)!={r["sha"] for r in recs}:
             raise RuntimeError("Checked development inventory changed; regenerate scores")
@@ -483,10 +488,11 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
         df,_=read_df(path,r["sha"])
         s=TS.signals(df);p=TS.prepare(s)
         with st.connect() as c:
-            ev=[dict(z) for z in c.execute(LIGHT+" AND e.sha=? ORDER BY e.at",(r["sha"],))]
+            ev=[] if continuous else [dict(z) for z in c.execute(LIGHT+" AND e.sha=? ORDER BY e.at",(r["sha"],))]
             mined=[z[0] for z in c.execute("SELECT at FROM gold_hard_negative WHERE sha=?",(r["sha"],))]
         t=s["t"]
         score=None
+        event_ids=None
         if v2_score_run is not None and (r["kind"] in POS or robust):
             from . import tap_score_v2 as V2
             path_score=V2._run_folder(st,v2_score_run)/"scores"/(r["sha"]+".npz")
@@ -495,9 +501,13 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
                     raise RuntimeError("V2 score timestamp mismatch: "+r["path"])
                 baseline=z["baseline"].copy()
                 score=z["score"].copy()
+                if continuous:event_ids=z["tap_id"].copy()
         if v2_score_run is not None and r["kind"] in POS:
             reviews=(v2_reviews_by_sha or {}).get(r["sha"],[])
-            y,w,trace,stats=TT.build(t,baseline,score,reviews,r["kind"],s,p,ev,wide,robust=robust)
+            if continuous:
+                y,w,trace,stats=CT.build(t,baseline,event_ids,reviews,r["kind"],score,flat=wide)
+            else:
+                y,w,trace,stats=TT.build(t,baseline,score,reviews,r["kind"],s,p,ev,wide,robust=robust)
             k=stats["unique_trainable_events"];skip=stats["untrainable_events"]
             totals.update(stats);by_kind[r["kind"]].update(stats);by_subtype[r["subtype"]].update(stats)
         else:
@@ -605,7 +615,7 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
         negative_mass=float(w[negative].sum(dtype=np.float64))
         scale=max(1.,min(20.,.15*negative_mass/max(core_mass,1.)))
         w[core]*=scale
-        info.update(target_policy=TT.ROBUST_POLICY if robust else TT.POLICY,target_counts=dict(totals),
+        info.update(target_policy=CT.TARGET_POLICY if continuous else TT.ROBUST_POLICY if robust else TT.POLICY,target_counts=dict(totals),
                     by_kind={a:dict(b) for a,b in by_kind.items()},
                     by_subtype={a:dict(b) for a,b in by_subtype.items()},
                     core_rows=int(core.sum()),negative_rows=int(negative.sum()),
@@ -613,7 +623,7 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
                     core_mass_before=core_mass,negative_mass=negative_mass,
                     core_mass_after=float(w[core].sum(dtype=np.float64)))
         if robust:
-            info.update(feature_policy=RF.POLICY,hard_negative_rows=int(hard_flags.sum()),
+            info.update(feature_policy=RF.CONTINUOUS_POLICY if continuous else RF.POLICY,hard_negative_rows=int(hard_flags.sum()),
                         represented_files=int(len(np.unique(file_ids))),eligible_files=len(recs),
                         by_fold={str(f):int(np.count_nonzero(folds==f)) for f in DEV})
         print("TARGET COVERAGE",json.dumps(info),flush=True)
@@ -788,7 +798,8 @@ def _bundle(out):
     tmp.replace(out/"models.zip")
 
 def train(st,settings):
-    if not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Run scan and teacher first")
+    if not st.get("scan_complete") or (not settings.get("tap_score_v2_session") and not st.get("round")):
+        raise RuntimeError("Scan the recordings first (legacy training also needs its teacher)")
     if st.get("final_used"):raise RuntimeError("Final fold already opened; use a new independent evaluation set for tuning")
     validate_feature_schema_accessors(NAMES)
     trials=int(settings.get("trials",OPTUNA_TRIALS))
@@ -798,7 +809,8 @@ def train(st,settings):
     v2_gate=None;v2_reviews_by_sha={}
     if v2_session:
         from . import tap_score_v2 as V2
-        v2_gate=V2.regression_training_gate(st,v2_session)
+        from . import continuous_tap as CT
+        v2_gate=V2.regression_training_gate(st,v2_session,require_continuous=True)
         v2_data=V2.manifest(st,v2_gate["run"])
         eligible={r["sha"] for r in v2_data["recordings"]
                   if r["fold"] in DEV and r["kind"] in POS}
@@ -815,7 +827,7 @@ def train(st,settings):
     # Only development folds provide training labels. Fold 4 is reused
     # for model selection, not represented as an independent test set.
     with st.connect() as c:
-        rows=list(c.execute(LIGHT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
+        rows=[] if v2_session else list(c.execute(LIGHT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
     snapshot=[{"id":r["id"],"sha":r["sha"],"at":r["at"],"human_at":r["human_at"],
                "label":decision(r),"seed":r["seed"],"auto":r["auto"],"human":r["human"],
                "fold":r["fold"],"source":r["source"],"anchor":r["anchor"]} for r in rows]
@@ -870,7 +882,7 @@ def train(st,settings):
                     raise RuntimeError("Temporal target preflight: no unique usable events")
                 if feature_report is None:
                     train_progress(out,"rfe_features",total=trials)
-                    names,feature_report=RF.select_features(X,y,meta["folds"],meta["hard"],RAW,work/"rfe",threads())
+                    names,feature_report=RF.select_features(X,y,meta["folds"],meta["hard"],RAW,work/"rfe",threads(),weights=w)
                     validate_feature_schema_accessors(names)
                     atomic_json(out/"selected_features.json",feature_report)
                     print("RFE COMPLETE",len(names),"features",flush=True)
@@ -938,7 +950,8 @@ def train(st,settings):
                 model=LGBMRegressor(objective="regression",**params)
             train_progress(out,"optuna",len(reports),total=trials,trial=trial.number+1)
             X,y,w=[np.load(work/f"{shape}_{name}.npy",mmap_mode="r",allow_pickle=False) for name in ("X","y","w")]
-            weights=w*np.where(y==1,core,1.)
+            # Continuous weight schedule; no thresholded classification target.
+            weights=w*(1.+(core-1.)*y*y) if v2_session else w*np.where(y==1,core,1.)
             if v2_session:
                 hard_mask=np.load(work/f"{shape}_hard.npy",mmap_mode="r",allow_pickle=False)
                 weights*=np.where(hard_mask,hard,1.)
@@ -1025,8 +1038,8 @@ def train(st,settings):
                     "export_errors":export_errors,"threshold_optimized":False},
                 "validation_fold":VALID,"final_fold":FINAL,
                 "reference":"fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing; fold 4 used for selection",
-                "target_policy":TT.ROBUST_POLICY if v2_session else "legacy measured ACC core",
-                "feature_policy":RF.POLICY if v2_session else "legacy fixed features",
+                "target_policy":CT.TARGET_POLICY if v2_session else "legacy measured ACC core",
+                "feature_policy":RF.CONTINUOUS_POLICY if v2_session else "legacy fixed features",
                 "feature_count":len(names),
                 "label_diagnostics":matrices,
                 "four_sample_metric":("Cadence-adjusted 2–4 observed-row Q20 moving-mean proxy; strict four-row availability and success reported separately" if v2_session else "Strict four observed rows at nominal cadence; not verified device inference runs"),
@@ -1069,12 +1082,13 @@ def final_eval(st):
         return
     model=load(out/"model.joblib")["model"]
     names=None
-    if saved.get("feature_policy")==RF.POLICY:
+    if saved.get("feature_policy") in (RF.POLICY,RF.CONTINUOUS_POLICY):
         schema=json.loads((out/"feature_schema.json").read_text())
         names=schema["feature_names"]
     rec=(validation_records(st,FINAL,final=True,names=names) if names is not None
          else validation_records(st,FINAL,final=True))
-    cadence_proxy=saved.get("target_policy") in (TT.POLICY,TT.ROBUST_POLICY)
+    from . import continuous_tap as CT
+    cadence_proxy=saved.get("target_policy") in (TT.POLICY,TT.ROBUST_POLICY,CT.TARGET_POLICY)
     report={"nominal":metrics(model,rec,"nominal",cadence_proxy=cadence_proxy),
             "placement":metrics(model,rec,"stress",cadence_proxy=cadence_proxy),
             "reference":"weak repaired pointer/rhythm proxy; no physical truth",
