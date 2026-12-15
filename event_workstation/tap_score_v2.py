@@ -739,6 +739,8 @@ def training_records(st, sid):
 def copy_labels(st, records, label_dir, sid):
     gate = training_gate(st, sid)
     data = manifest(st, gate["run"])
+    if data.get("score_target_policy")==CT.POLICY:
+        raise RuntimeError("Continuous TAP scores cannot be cast into binary training labels. Use temporal regression.")
     lookup = {r["sha"]: r for r in data["recordings"]}
     summaries = []
     for rec, row in records:
