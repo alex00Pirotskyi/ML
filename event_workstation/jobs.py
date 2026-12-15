@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -35,11 +36,53 @@ class Jobs:
         if not active and r.get("status")=="running":
             r=dict(r,status="interrupted",error="Worker exited or server restarted; see log.")
         if active:r=dict(r,status="running")
+        r["can_stop"]=bool(active and r.get("action")=="regression" and
+                           isinstance(r.get("pid"),int) and r.get("pid",0)>1 and
+                           isinstance(r.get("started"),(int,float)))
         if self.log.exists():
             with self.log.open("rb") as f:
                 f.seek(max(0,self.log.stat().st_size-14000))
                 r["log"]=f.read().decode("utf-8",errors="replace")
         return r
+
+    def stop_regression(self,pid,started):
+        """Interrupt only the identified regression worker for this state.
+
+        A pidfd pins the process identity even if it exits and its PID is
+        reused. Validate the live command line and the saved job identity;
+        never accept a caller-supplied PID as authority to signal a process.
+        Works across web-server restarts on Linux with pidfd support.
+        """
+        job=self.status()
+        if not job.get("can_stop"):
+            raise RuntimeError("No interruptible regression training worker is running")
+        if job.get("pid")!=pid or job.get("started")!=started:
+            raise RuntimeError("Training job changed; refresh the page")
+        if not hasattr(os,"pidfd_open") or not hasattr(signal,"pidfd_send_signal"):
+            raise RuntimeError("Safe browser stop requires Linux pidfd support; use the terminal to interrupt the worker")
+        fd=None
+        try:
+            fd=os.pidfd_open(pid,0)
+            args=Path(f"/proc/{pid}/cmdline").read_bytes().rstrip(b"\\0").split(b"\\0")
+            args=[os.fsdecode(a) for a in args]
+            # Match the actual launcher, not an arbitrary process containing
+            # 'regression' in a command line or a different state directory.
+            m=args.index("-m")
+            if (args[m+1:m+3]!=["event_workstation.jobs","--state"] or
+                    len(args)<=m+4 or Path(args[m+3]).resolve()!=self.st.path.resolve() or
+                    args[m+4]!="regression"):
+                raise RuntimeError("Worker identity could not be verified; no signal sent")
+            current=self.status()
+            if not current.get("can_stop") or (current.get("pid"),current.get("started"))!=(pid,started):
+                raise RuntimeError("Training job changed; no signal sent")
+            signal.pidfd_send_signal(fd,signal.SIGINT)
+        except (FileNotFoundError,ProcessLookupError):
+            raise RuntimeError("Training worker has already exited; refresh the page") from None
+        except (ValueError,IndexError):
+            raise RuntimeError("Worker identity could not be verified; no signal sent") from None
+        finally:
+            if fd is not None:os.close(fd)
+        return {"stop_requested":True,"action":"regression"}
 
     def start(self,action,settings=None):
         if self.busy():raise RuntimeError("A scan or training job is already running")
@@ -110,6 +153,10 @@ def worker(st,action,settings):
                 final_eval(st)
             else:raise ValueError("unknown job")
             atomic_json(st.path/"job.json",{"status":"complete","action":action,"finished":time.time()})
+        except KeyboardInterrupt:
+            atomic_json(st.path/"job.json",{"status":"stopped","action":action,
+                         "finished":time.time(),"message":"Training interrupted by user" if action=="regression" else "Worker interrupted"})
+            print("WORKER INTERRUPTED",action,flush=True)
         except BaseException as e:
             traceback.print_exc()
             atomic_json(st.path/"job.json",{"status":"failed","action":action,"error":str(e),"finished":time.time()})
