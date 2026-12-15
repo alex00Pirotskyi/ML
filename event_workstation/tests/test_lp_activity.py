@@ -94,8 +94,8 @@ def test_dataset_preserves_partial_targets_for_holdout_and_subject_folds(tmp_pat
     X,Y,W,FOLD,REC,names=A.dataset(state,manifest)
     assert X.shape==(20,2) and Y.shape==(20,3) and W.shape==(20,3)
     assert set(FOLD)==set(range(5))
-    assert np.any((Y<0)&(FOLD==0))
-    assert np.any((Y<0)&(FOLD!=0))
+    assert np.any((Y<0)&(FOLD[:,None]==0))
+    assert np.any((Y<0)&(FOLD[:,None]!=0))
     assert set(names)==set(cols.tolist())
 
 
