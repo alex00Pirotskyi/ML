@@ -462,7 +462,8 @@ def create_app(st,token,autostart=True,*,no_auth=False):
                 if not selflearn_status(st)["latest"]:raise HTTPException(409,"Run self-learning first")
             # A baseline from the conservative seeds and locked negatives
             # is useful even before the first human correction.
-            return start("train",body.model_dump(exclude={"confirm"}))
+            action="train" if body.selflearn else "regression"
+            return start(action,body.model_dump(exclude={"confirm"}))
 
     @app.get("/api/results",dependencies=protected)
     def results():
