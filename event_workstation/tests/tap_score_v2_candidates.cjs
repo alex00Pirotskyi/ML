@@ -102,4 +102,49 @@ function setRange(a, lo, hi, value) {
   assert.equal(reviewed.candidates.length, 0, 'saved decision removes the event from the queue');
 }
 
-console.log('TAP SCORE V2 event grouping and auto-agreement checks passed');
+{
+  const baseline = zeros(64);
+  const score = zeros(64, 0.1);
+  // The V10 seed sits on the shoulder; review must point to the nearby maximum.
+  baseline[20] = 1;
+  score[20] = 0.20;
+  score[21] = 0.28;
+  score[22] = 0.35;
+  score[23] = 0.42;
+  score[24] = 0.46;
+  const result = computeCandidates(fixture('TAP', score, baseline));
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0].peak, 24, 'anchor is the nearby score maximum, not the V10 seed row');
+}
+
+{
+  const baseline = zeros(160);
+  const score = zeros(160, 0.1);
+  // Many suspect V10 taps are capped to two representative anchors.
+  for (const p of [10, 35, 60, 85, 110, 135]) {
+    baseline[p] = 1;
+    score[p] = 0.1 + p / 1000;
+  }
+  const result = computeCandidates(fixture('TAP', score, baseline));
+  assert.equal(result.candidates.length, 2, 'never ask for a decision on every tap in a recording');
+  assert.deepEqual(result.candidates.map(x => x.peak), [135, 110], 'show the two strongest V10 disagreements first');
+}
+
+{
+  const baseline = zeros(128);
+  const score = zeros(128, 0.1);
+  baseline[20] = 1;
+  score[20] = 0.2;
+  setRange(score, 70, 76, 0.9);
+  const result = computeCandidates(fixture('TAP', score, baseline));
+  assert.equal(result.candidates.length, 2);
+  assert.equal(result.candidates[0].source, 'model-positive', 'one possible missed tap anchor is included');
+  assert.equal(result.candidates[1].source, 'v10-positive', 'one suspect V10 positive anchor is included');
+}
+
+assert.match(html, /selectedRange=\{lo:candidate\.peak,hi:candidate\.peak\}/,
+  'human review must label only the exact peak anchor sample');
+assert.match(html, /const missed=out\.filter/);
+assert.match(html, /if\(chosen\.length>=2\)break/,
+  'review must be capped at two anchor decisions per recording');
+console.log('TAP SCORE V2 peak anchors, review budget and auto-agreement checks passed');
