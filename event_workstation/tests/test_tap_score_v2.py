@@ -228,7 +228,7 @@ def test_review_api_auth_and_training_gate(tmp_path,monkeypatch):
         lambda self,action,settings=None:started.append((action,settings)) or {"started":action})
     monkeypatch.setattr(W.Jobs,"status",lambda self:{"status":"idle"})
     with TestClient(W.create_app(st,"secret")) as c:
-        assert "SWIPE recordings contain real TAPs with motion artifacts" in c.get("/tap-score-v2").text
+        assert "Only TAP and SWIPE recordings enter review" in c.get("/tap-score-v2").text
         assert c.get("/api/tap-score-v2/status").status_code==401
         auth={"Authorization":"Bearer secret"}
         assert c.get("/api/tap-score-v2/status",headers=auth).status_code==200
@@ -272,3 +272,49 @@ def test_taponmotion_uses_strict_swipe_training_weights(tmp_path,monkeypatch):
     result=B.write_one(("DATA_TAP/TAP/user_TapOnMotion.csv",str(labels),str(out),["feature"],.5,False,(1,1,"all",1,1)))
     assert result["status"]=="written",result
     assert seen==[("thin","SWIPE"),("weight","SWIPE")]
+
+
+def test_locked_negative_categories_cannot_be_reviewed_as_taps(tmp_path):
+    st=E.State(tmp_path)
+    sid=V.create_session(st,"Locked negatives")[ "id" ]
+    run,rows=make_manifest(st,sid)
+    # The API/storage layer accepts only development TAP and SWIPE sources.
+    finger=dict(rows[2],kind="FINGER")
+    data=V.manifest(st,run)
+    data["recordings"][2]["kind"]="FINGER"
+    E.atomic_json(V.root(st)/"runs"/run/"manifest.json",data)
+    with pytest.raises(ValueError,match="Only development TAP/SWIPE"):
+        V.save_review(st,sid,run,finger["sha"],32,2,5,1,[2,5],"locked-negative-tap")
+
+
+def test_rfe_sampling_keeps_human_reviewed_rows_and_human_taps(tmp_path,monkeypatch):
+    import build_tap_f1_dataset as B
+    import tap_f1_features as F
+
+    src=tmp_path/"DATA_TAP"/"SWIPE"/"reviewed_swipe.csv"
+    src.parent.mkdir(parents=True)
+    frame=pd.DataFrame({
+        "Timestamp":np.arange(16,dtype=np.int64)*4,
+        "class_id":np.zeros(16,dtype=np.int8),
+    })
+    frame.to_csv(src,index=False)
+    labels=np.array([1,0]*8,dtype=np.int8)
+    label_path=tmp_path/"labels.npy"
+    np.save(label_path,labels)
+    zone=np.zeros(16,dtype=bool)
+    zone[3]=True
+    zone_path=tmp_path/"labels.zone.npy"
+    np.save(zone_path,zone)
+
+    monkeypatch.setattr(B,"_source",lambda rel:src)
+    monkeypatch.setattr(B,"base_fields",lambda df,rel,lite,aug=False,placement=None:
+                        (np.arange(len(df),dtype=np.float32).reshape(-1,1),["feature"]))
+    monkeypatch.setattr(F,"is_wl",lambda name:False)
+
+    x,y,fold,names=B.sample_one((
+        "DATA_TAP/SWIPE/reviewed_swipe.csv",str(label_path),2,2,.5,False,0,False,str(zone_path)
+    ))
+    assert 3.0 in x[:,0]  # row 3 survives ordinary even-row thinning / RFE stride
+    assert y[np.flatnonzero(x[:,0]==3.0)[0]]==1  # class_id=0 cannot erase human-confirmed TAP
+    assert set(np.unique(y))=={0,1}
+    assert np.all(fold==2)
