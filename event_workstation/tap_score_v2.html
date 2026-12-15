@@ -197,7 +197,7 @@ function computeCandidates(data){
  // Reuse the workstation's established agreement thresholds:
  // TAP: >.95; SWIPE: >.98; negative agreement: <.50.
  const autoTapThreshold=isSwipe ? 0.98 : 0.95,autoNotTapThreshold=0.50;
- const eventHalfWidth=4,contextPad=16,minPeakSeparation=12;
+ const eventHalfWidth=4,contextPad=16,minPeakSeparation=8;
  const out=[],auditCandidates=[];
  const overlapsReview=(lo,hi)=>reviews.some(r=>lo<=r.hi&&hi>=r.lo);
  const event=(lo,hi,peak,source)=>{
