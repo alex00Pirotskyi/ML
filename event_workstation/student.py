@@ -22,6 +22,7 @@ from .engine import (ROOT,State,SELECT,LIGHT,DEV,VALID,FINAL,POS,NEG,TS,LG,diges
                      tight_bounds,subtype,ContactModel)
 import tap_f1_features as F
 import tap_f1_augment as AUG
+from . import regression_features as RF
 from export_plus import estimate_compact_tree_payload,export_to_c_header,validate_feature_schema_accessors
 sys.path.insert(0,str(ROOT/"research"/"gesture"))
 import tap_gestures as TG
@@ -390,7 +391,7 @@ def metrics(model,records,mode,cadence_proxy=False):
         k["peak_near_one_fraction"]=k["peak_near_one"]/k["ref"] if k["ref"] else None
     return result
 
-def validation_records(st,fold,final=False):
+def validation_records(st,fold,final=False,names=None):
     with st.connect() as c:
         rows=list(c.execute("SELECT * FROM rec WHERE fold=? AND quality=? ORDER BY sha",
                             (fold,"reserved" if final else "checked")))
@@ -402,9 +403,16 @@ def validation_records(st,fold,final=False):
             df,_=read_df(path,r["sha"])
             if final and contact_quality(df,contact)!="checked":continue
             t=df.Timestamp.to_numpy(float);t-=t[0]
-            refs,like=recording_refs(df,r["kind"],path.name)
-            out.append(dict(t=t,X=features(df),stress=features(df,AUG.stress(path.name,"placement")),
-                refs=refs,like=like,kind=r["kind"],subtype=r["subtype"]))
+            kind=F.tap_category(r["kind"],path.name) if names is not None else r["kind"]
+            sub="swipe" if kind!=r["kind"] else r["subtype"]
+            refs,like=recording_refs(df,kind,path.name)
+            if names is not None:
+                cols=RF.base_columns(RAW)
+                X=RF.transform(RF.base_fields(df,RAW),cols,names)
+                stress=RF.transform(RF.base_fields(df,RAW,AUG.stress(path.name,"placement")),cols,names)
+            else:
+                X=features(df);stress=features(df,AUG.stress(path.name,"placement"))
+            out.append(dict(t=t,X=X,stress=stress,refs=refs,like=like,kind=kind,subtype=sub))
         except Exception as e:errors.append({"file":path.name,"error":str(e)})
     if errors:raise RuntimeError("Validation schema errors: "+str(errors[:5]))
     if not out:raise RuntimeError("No eligible validation recordings")
@@ -445,10 +453,11 @@ def _merge_v2_anchor_reviews(events,reviews,t,kind,sha):
     return out
 
 
-def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None):
+def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=None):
     with st.connect() as c:
         recs=list(c.execute("SELECT * FROM rec WHERE fold IN(1,2,3) AND quality='checked' ORDER BY sha"))
-    xx=[];yy=[];ww=[];priority_rows=[];n=omitted=0
+    robust=v2_score_run is not None and matrix_meta is not None
+    xx=[];yy=[];ww=[];priority_rows=[];fold_rows=[];hard_rows=[];file_rows=[];n=omitted=0
     totals=Counter();by_kind=defaultdict(Counter);by_subtype=defaultdict(Counter)
     if v2_score_run is not None:
         from . import tap_score_v2 as V2
@@ -473,7 +482,8 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None):
             ev=[dict(z) for z in c.execute(LIGHT+" AND e.sha=? ORDER BY e.at",(r["sha"],))]
             mined=[z[0] for z in c.execute("SELECT at FROM gold_hard_negative WHERE sha=?",(r["sha"],))]
         t=s["t"]
-        if v2_score_run is not None and r["kind"] in POS:
+        score=None
+        if v2_score_run is not None and (r["kind"] in POS or robust):
             from . import tap_score_v2 as V2
             path_score=V2._run_folder(st,v2_score_run)/"scores"/(r["sha"]+".npz")
             with np.load(path_score,allow_pickle=False) as z:
@@ -481,8 +491,9 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None):
                     raise RuntimeError("V2 score timestamp mismatch: "+r["path"])
                 baseline=z["baseline"].copy()
                 score=z["score"].copy()
+        if v2_score_run is not None and r["kind"] in POS:
             reviews=(v2_reviews_by_sha or {}).get(r["sha"],[])
-            y,w,trace,stats=TT.build(t,baseline,score,reviews,r["kind"],s,p,ev,wide)
+            y,w,trace,stats=TT.build(t,baseline,score,reviews,r["kind"],s,p,ev,wide,robust=robust)
             k=stats["unique_trainable_events"];skip=stats["untrainable_events"]
             totals.update(stats);by_kind[r["kind"]].update(stats);by_subtype[r["subtype"]].update(stats)
         else:
@@ -495,6 +506,7 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None):
         keep=(y>0)&(t>=1100)
         neg=(y==0)&(t>=1100)
         near=np.zeros(len(t),bool)
+        hard=np.zeros(len(t),bool)
         for e in ev:
             if decision(e)==0:
                 center=float(e["human_at"] if e["human_at"] is not None else e["at"])
@@ -510,27 +522,52 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None):
         # Mine false activations exclusively in immutable negative files.
         # Do not let student predictions relabel an ambiguous TAP/SWIPE.
         if r["kind"] in NEG and mined:
-            hard=np.zeros(len(t),bool)
             for at in mined:hard|=abs(t-at)<=100
-            near|=hard
-            w[hard&neg]*=2
+        if robust and r["kind"] in NEG:
+            if score is None:raise RuntimeError("Missing locked-negative OOF scores")
+            hard|=RF.hard_rows(t,score)
+        hard&=neg
+        near|=hard
+        w[hard]*=3. if robust else 2.
+        if robust:
+            # Preserve every selected hard-negative row, not every 10th ms.
+            keep|=hard
         for mask,period in ((neg&near,10.),(neg&~near,35.)):
             last=-1e12
             for j in np.flatnonzero(mask):
                 if t[j]-last>=period:keep[j]=True;last=t[j]
         if not keep.any():continue
-        if r["subtype"] in ("fist","hand","finger"):w[neg]*=2
+        if r["subtype"] in ("fist","hand","finger"):
+            w[neg]*=3. if robust and r["subtype"] in ("fist","hand") else 2.
         ix=np.flatnonzero(keep)
-        xx.append(features(df)[ix]);yy.append(y[ix]);ww.append(w[ix])
-        if v2_score_run is not None:
-            priority_rows.append((y[ix]>0)|((y[ix]==0)&(w[ix]>=3.)))
-        # Existing measured placement augmentation, training only.
-        xx.append(features(df,AUG.draw(path.name))[ix]);yy.append(y[ix]);ww.append(w[ix]*.7)
-        if v2_score_run is not None:
-            priority_rows.append(priority_rows[-1].copy())
+        if robust:
+            # Keep representation from every file with supervised rows,
+            # including easy negatives. Preserve explicit NO and hard rows.
+            priority=(y[ix]>0)|((y[ix]==0)&(w[ix]>=3.))|hard[ix]
+            negative_local=np.flatnonzero(y[ix]==0)
+            if len(negative_local):
+                priority[negative_local[np.linspace(0,len(negative_local)-1,min(16,len(negative_local)),dtype=int)]]=True
+            for aug,weight in ((None,1.),(AUG.draw(path.name),.7)):
+                xx.append(RF.base_fields(df,RAW,aug)[ix])
+                yy.append(y[ix]);ww.append(w[ix]*weight)
+                priority_rows.append(priority.copy())
+                fold_rows.append(np.full(len(ix),r["fold"],np.int8))
+                hard_rows.append(hard[ix].copy())
+                file_rows.append(np.full(len(ix),i,np.int32))
+        else:
+            xx.append(features(df)[ix]);yy.append(y[ix]);ww.append(w[ix])
+            if v2_score_run is not None:
+                priority_rows.append((y[ix]>0)|((y[ix]==0)&(w[ix]>=3.)))
+            xx.append(features(df,AUG.draw(path.name))[ix]);yy.append(y[ix]);ww.append(w[ix]*.7)
+            if v2_score_run is not None:
+                priority_rows.append(priority_rows[-1].copy())
         if i%100==0:print("STUDENT DATA",i,len(recs),"events",n,"omitted",omitted,flush=True)
     if not xx or (n==0 and v2_score_run is None):raise RuntimeError("No trainable positive events")
     X=np.concatenate(xx);y=np.concatenate(yy);w=np.concatenate(ww)
+    del xx,yy,ww
+    if robust:
+        folds=np.concatenate(fold_rows);hard_flags=np.concatenate(hard_rows);file_ids=np.concatenate(file_rows)
+        del fold_rows,hard_rows,file_rows
     # Limit memory deterministically while preserving positives and hard negatives.
     # Selection only on development recordings.
     if len(y)>600000:
@@ -550,6 +587,9 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None):
             ni=rng.choice(neg,min(len(neg),600000-len(pi)),replace=False)
             ix=np.sort(np.r_[pi,ni])
         X,y,w=X[ix],y[ix],w[ix]
+        if robust:folds,hard_flags,file_ids=folds[ix],hard_flags[ix],file_ids[ix]
+    if robust:
+        matrix_meta.update(folds=folds,hard=hard_flags)
     if not (y==0).any():raise RuntimeError("No supervised negatives")
     info={"trainable_events":n,"untrainable_events":omitted,"rows":len(y)}
     if v2_score_run is not None:
@@ -561,13 +601,17 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None):
         negative_mass=float(w[negative].sum(dtype=np.float64))
         scale=max(1.,min(20.,.15*negative_mass/max(core_mass,1.)))
         w[core]*=scale
-        info.update(target_policy=TT.POLICY,target_counts=dict(totals),
+        info.update(target_policy=TT.ROBUST_POLICY if robust else TT.POLICY,target_counts=dict(totals),
                     by_kind={a:dict(b) for a,b in by_kind.items()},
                     by_subtype={a:dict(b) for a,b in by_subtype.items()},
                     core_rows=int(core.sum()),negative_rows=int(negative.sum()),
                     shoulder_rows=int(((y>0)&~core).sum()),core_weight_scale=scale,
                     core_mass_before=core_mass,negative_mass=negative_mass,
                     core_mass_after=float(w[core].sum(dtype=np.float64)))
+        if robust:
+            info.update(feature_policy=RF.POLICY,hard_negative_rows=int(hard_flags.sum()),
+                        represented_files=int(len(np.unique(file_ids))),eligible_files=len(recs),
+                        by_fold={str(f):int(np.count_nonzero(folds==f)) for f in DEV})
         print("TARGET COVERAGE",json.dumps(info),flush=True)
     print("DATA READY",X.shape,"positive events",n,"untrainable",omitted,flush=True)
     return X,y,w,info
@@ -676,17 +720,17 @@ def train_progress(out,stage,completed=0,total=None,**extra):
     atomic_json(out/"training_status.json",dict(stage=stage,completed=completed,total=OPTUNA_TRIALS if total is None else total,
                 updated=time.time(),**extra))
 
-def _save_candidate(model,out,number):
+def _save_candidate(model,out,number,names=NAMES):
     path=out/"_work"/f"trial_{number:04d}.joblib"
-    dump({"model":model,"indices":list(range(len(NAMES))),"preprocessing":"none"},path)
+    dump({"model":model,"indices":list(range(len(names))),"preprocessing":"none"},path)
     return path
 
-def _export_candidate(model,row,path,schema,caps):
+def _export_candidate(model,row,path,schema,caps,names=NAMES):
     path.mkdir(parents=True,exist_ok=True)
-    container={"model":model,"indices":list(range(len(NAMES))),"preprocessing":"none"}
+    container={"model":model,"indices":list(range(len(names))),"preprocessing":"none"}
     dump(container,path/"model.joblib")
     trial={"group_name":"tap_event","preprocessing":"none","decision_threshold":FIRE,
-           "selected_indices":list(range(len(NAMES))),"optuna_trial":row["trial"],
+           "selected_indices":list(range(len(names))),"optuna_trial":row["trial"],
            "training_params":row["params"],"target_shape":row["target_shape"],
            "core_weight":row["core_weight"]}
     atomic_json(path/"model_info.json",trial)
@@ -766,19 +810,19 @@ def train(st,settings):
     caps={k:float(settings.get(k,1.0)) for k in ("finger","fist","hand","other")}
     if any(not math.isfinite(v) or v<=0 or v>60 for v in caps.values()):raise ValueError("invalid false/min cap")
     schema=out/"feature_schema.json"
-    atomic_json(schema,{"feature_map":{str(i):n for i,n in enumerate(NAMES)}})
+    names=list(NAMES)
+    feature_report=None
     reports=[];candidates=[];matrices={}
     atomic_json(out/"progress.json",reports)
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     try:
-        train_progress(out,"validation",total=trials)
-        val=validation_records(st,VALID)
         # Generate each target variant once per immutable snapshot. Store
         # sampled matrices on disk; no duplicate giant arrays across trials.
         for shape in ("tight","wide"):
             train_progress(out,"prepare_"+shape,total=trials)
             if v2_session:
-                X,y,w,info=assemble(st,shape=="wide",v2_reviews_by_sha,v2_gate["run"])
+                meta={}
+                X,y,w,info=assemble(st,shape=="wide",v2_reviews_by_sha,v2_gate["run"],meta)
                 # Persist diagnostics BEFORE fitting. A failed preflight must
                 # not waste an entire Optuna search or ask for more labels.
                 atomic_json(out/"label_summary.json",{**matrices,shape:info})
@@ -799,12 +843,26 @@ def train(st,settings):
                           "partial",counts.get("human_v2_partial",0),"unique events",n,flush=True)
                 else:
                     raise RuntimeError("Temporal target preflight: no unique usable events")
+                if feature_report is None:
+                    train_progress(out,"rfe_features",total=trials)
+                    names,feature_report=RF.select_features(X,y,meta["folds"],meta["hard"],RAW,work/"rfe",threads())
+                    validate_feature_schema_accessors(names)
+                    atomic_json(out/"selected_features.json",feature_report)
+                    print("RFE COMPLETE",len(names),"features",flush=True)
+                X=RF.transform(X,RF.base_columns(RAW),names)
+                np.save(work/f"{shape}_hard.npy",meta["hard"],allow_pickle=False)
+                info.update(selected_features=len(names))
+                del meta
             else:
                 X,y,w,info=assemble(st,shape=="wide")
             for name,arr in (("X",X),("y",y),("w",w)):
                 np.save(work/f"{shape}_{name}.npy",arr,allow_pickle=False)
             matrices[shape]=info
             del X,y,w
+        atomic_json(schema,{"feature_names":names,"feature_count":len(names),"feature_map":{str(i):n for i,n in enumerate(names)}})
+        atomic_json(out/"label_summary.json",matrices)
+        train_progress(out,"validation",total=trials)
+        val=validation_records(st,VALID,names=names if v2_session else None)
         study=optuna.create_study(
             study_name="tap_event_regression",
             directions=["minimize","maximize","minimize"],
@@ -863,7 +921,7 @@ def train(st,settings):
             trial.set_user_attr("peak_near_one_fraction",float(m["peak_near_one_fraction"]))
             # Keep the original fitted model for each viable trial; do not
             # refit after selecting against fold 4 and change its measured behavior.
-            model_path=_save_candidate(model,out,trial.number)
+            model_path=_save_candidate(model,out,trial.number,names)
             candidates.append((key,row,model_path))
             reports.append(row);atomic_json(out/"progress.json",reports)
             print("OPTUNA",trial.number+1,"/",trials,row["model"],size,
@@ -894,7 +952,7 @@ def train(st,settings):
             model=load(model_path)["model"]
             folder=out/f"rank_{number:02d}"
             try:
-                detail=_export_candidate(model,row,folder,schema,caps)
+                detail=_export_candidate(model,row,folder,schema,caps,names)
             except Exception as exc:
                 export_errors.append(dict(trial=row["trial"],error=str(exc)))
                 shutil.rmtree(folder,ignore_errors=True)
@@ -919,7 +977,9 @@ def train(st,settings):
                     "export_errors":export_errors,"threshold_optimized":False},
                 "validation_fold":VALID,"final_fold":FINAL,
                 "reference":"fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing; fold 4 used for selection",
-                "target_policy":TT.POLICY if v2_session else "legacy measured ACC core",
+                "target_policy":TT.ROBUST_POLICY if v2_session else "legacy measured ACC core",
+                "feature_policy":RF.POLICY if v2_session else "legacy fixed features",
+                "feature_count":len(names),
                 "label_diagnostics":matrices,
                 "four_sample_metric":("Cadence-adjusted 2–4 observed-row Q20 moving-mean proxy; strict four-row availability and success reported separately" if v2_session else "Strict four observed rows at nominal cadence; not verified device inference runs"),
                 "peak_metric":"fraction of reference TAP events with a model readiness peak >= 0.98 in the event window",
@@ -960,8 +1020,12 @@ def final_eval(st):
         binary_final_eval(st,stamp)
         return
     model=load(out/"model.joblib")["model"]
-    rec=validation_records(st,FINAL,final=True)
-    cadence_proxy=saved.get("target_policy")==TT.POLICY
+    names=None
+    if saved.get("feature_policy")==RF.POLICY:
+        schema=json.loads((out/"feature_schema.json").read_text())
+        names=schema["feature_names"]
+    rec=validation_records(st,FINAL,final=True,names=names)
+    cadence_proxy=saved.get("target_policy") in (TT.POLICY,TT.ROBUST_POLICY)
     report={"nominal":metrics(model,rec,"nominal",cadence_proxy=cadence_proxy),
             "placement":metrics(model,rec,"stress",cadence_proxy=cadence_proxy),
             "reference":"weak repaired pointer/rhythm proxy; no physical truth",
