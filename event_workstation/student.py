@@ -227,7 +227,6 @@ def robust_peak(t,p,at):
         if not np.all(np.diff(idx)==1):continue
         dt=np.diff(t[idx])
         if not np.all(dt>0) or np.max(dt)>MAX_GAP:continue
-        if t[idx[-1]]-t[idx[0]]<3*RUN_MS:continue
         if int(q[a:a+4].sum())>=17*4:return True
     return False
 
@@ -424,7 +423,8 @@ def rank(m,stress,caps,size):
             min(m["recall"],stress["recall"],m["four_fraction"],stress["four_fraction"],
                 m["peak_near_one_fraction"],stress["peak_near_one_fraction"]),
             min(m["recall"],stress["recall"]),min(m["four_fraction"],stress["four_fraction"]),
-            min(m["peak_near_one_fraction"],stress["peak_near_one_fraction"]),m["double_both"],-size)
+            min(m.get("peak_near_one_fraction",m["four_fraction"]),
+                stress.get("peak_near_one_fraction",stress["four_fraction"])),m["double_both"],-size)
 
 def readiness(row,model_budget=BUDGET):
     """Proposed development targets, not a physical-ground-truth claim."""
@@ -602,7 +602,10 @@ def train(st,settings):
         # sampled matrices on disk; no duplicate giant arrays across trials.
         for shape in ("tight","wide"):
             train_progress(out,"prepare_"+shape,total=trials)
-            X,y,w,info=assemble(st,shape=="wide",v2_reviews_by_sha)
+            if v2_session:
+                X,y,w,info=assemble(st,shape=="wide",v2_reviews_by_sha)
+            else:
+                X,y,w,info=assemble(st,shape=="wide")
             for name,arr in (("X",X),("y",y),("w",w)):
                 np.save(work/f"{shape}_{name}.npy",arr,allow_pickle=False)
             matrices[shape]=info
