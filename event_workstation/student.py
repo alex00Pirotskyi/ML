@@ -224,6 +224,13 @@ def one_to_one(ref,clicks,lo=-100,hi=250):
     a,b=linear_sum_assignment(c)
     return [(int(i),int(j)) for i,j in zip(a,b) if valid[i,j]]
 
+def observed_runs(t):
+    t=np.asarray(t,dtype=np.float64)
+    start=int(np.searchsorted(t,1100.))
+    indices=np.arange(start,len(t))
+    dt=np.diff(t[indices])
+    return [g for g in np.split(indices,np.flatnonzero((dt<=0)|(dt>MAX_GAP))+1) if len(g)>=4]
+
 def replay(t,p):
     q=np.clip(np.floor(np.clip(p,0,1)*20+.5),0,20).astype(np.int16)
     if len(t)<2:return np.zeros(0)
@@ -231,13 +238,8 @@ def replay(t,p):
     # Missing inference runs cannot be reconstructed. Reset the observed
     # replay at discontinuities and disclose this limitation in the report.
     t=np.asarray(t,dtype=np.float64)
-    start=int(np.searchsorted(t,1100.))
-    indices=np.arange(start,len(t))
-    dt=np.diff(t[indices])
-    groups=np.split(indices,np.flatnonzero((dt<=0)|(dt>MAX_GAP))+1)
     clicks=[]
-    for group in groups:
-        if len(group)<4:continue
+    for group in observed_runs(t):
         local=TG.simulate(q[group],TG.FIRMWARE)
         clicks.extend(t[group[np.asarray(local,dtype=int)]].tolist())
     return np.asarray(clicks,dtype=np.float64)
@@ -280,9 +282,11 @@ def metrics(model,records,mode):
         X=r["X"] if mode=="nominal" else r["stress"]
         p=model.predict_proba(X)[:,1] if isinstance(model,XGBClassifier) else np.clip(model.predict(X),0,1)
         t=r["t"];clicks=replay(t,p);kind=r["kind"];sub=r["subtype"]
-        k=result["by_kind"].setdefault(sub,{"ref":0,"matched":0,"four":0,"peak_near_one":0,"fp":0,"minutes":0.})
+        k=result["by_kind"].setdefault(sub,{"ref":0,"matched":0,"four":0,"peak_near_one":0,"fp":0,"minutes":0.,"total_minutes":0.})
         if kind in NEG:
-            k["fp"]+=len(clicks);k["minutes"]+=float(max(0,t[-1]-1100)/60000)
+            k["fp"]+=len(clicks)
+            k["total_minutes"]+=float(max(0,t[-1]-max(1100.,t[0]))/60000)
+            k["minutes"]+=float(sum(t[g[-1]]-t[g[0]] for g in observed_runs(t))/60000)
             continue
         ref=r["refs"];matches=one_to_one(ref,clicks)
         count=len(matches);robust=sum(robust_peak(t,p,at) for at in ref)
@@ -313,6 +317,7 @@ def metrics(model,records,mode):
     result["latency_p50_ms"]=float(np.median(lat)) if lat else None
     for k in result["by_kind"].values():
         k["fp_min"]=k["fp"]/k["minutes"] if k["minutes"] else None
+        k["observed_fraction"]=min(1.,k["minutes"]/k["total_minutes"]) if k["total_minutes"] else None
         k["recall"]=k["matched"]/k["ref"] if k["ref"] else None
         k["four_fraction"]=k["four"]/k["ref"] if k["ref"] else None
         k["peak_near_one_fraction"]=k["peak_near_one"]/k["ref"] if k["ref"] else None
@@ -505,6 +510,10 @@ def violation(m,caps):
     # Require evaluation examples of each crucial negative subtype.
     need=("finger","fist","hand")
     absent=[k for k in need if not vals.get(k,{}).get("minutes",0)]
+    # Gaps must not make a silent negative recording look perfect. Require
+    # sufficient observed exposure in every represented negative subtype.
+    absent.extend(k for k,z in vals.items() if z.get("total_minutes",0)
+                  and (z.get("observed_fraction") or 0)<.80 and k not in absent)
     v=sum(max(0,(vals.get(k,{}).get("fp_min") or 0)-caps[k]) for k in need)
     v+=sum(max(0,(z.get("fp_min") or 0)-caps["other"]) for k,z in vals.items() if k not in need)
     # Off-beat events in TAP/SWIPE are not known false activations.
@@ -841,7 +850,7 @@ def train(st,settings):
                 "label_diagnostics":matrices,
                 "four_sample_metric":"Q20 mean of four consecutive observed rows >= FIRE=17/20; sparse BLE logs remain an observed-sample proxy",
                 "peak_metric":"fraction of reference TAP events with a model readiness peak >= 0.98 in the event window",
-                "firmware":"Fixed four-run Q20 state machine on contiguous observed rows; gaps reset the proxy. Missing device inference runs are not reconstructed; not deployed"}
+                "firmware":"Fixed four-run Q20 state machine on contiguous observed rows; gaps reset the proxy. Missing device inference runs are not reconstructed. FP exposure uses observed contiguous duration; >=80% coverage required per represented negative subtype. Not deployed"}
         atomic_json(out/"report.json",report)
         st.set("latest_student",stamp)
         train_progress(out,"mining",len(reports),total=trials,exported=len(selected),export_total=TOP_MODELS)
