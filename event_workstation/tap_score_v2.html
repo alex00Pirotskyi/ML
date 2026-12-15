@@ -59,7 +59,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
   <button id="tap" class="positive" disabled>↑ TAP</button>
   <button id="notTap" class="negative" disabled>↓ NOT TAP</button>
   <button id="unsure" class="uncertain" disabled>−1 UNCERTAIN</button>
-  <label class="small">Reason <select id="reason" style="width:auto"><option value="MOTION_ONLY">Motion-only / no contact</option><option value="SLOW_PINCH">SlowPinch</option><option value="FINGER">Finger</option><option value="FIST">Fist</option><option value="ARM">Arm</option><option value="OTHER">Other</option></select></label>
+  <label class="small">Reason <select id="reason" style="width:auto"><option value="OTHER">Other / choose reason</option><option value="MOTION_ONLY">Motion-only (no contact)</option><option value="SLOW_PINCH">SlowPinch</option><option value="FINGER">Finger</option><option value="FIST">Fist</option><option value="ARM">Arm</option></select></label>
  </div>
  <p class="small">Green = score ≥ 0.50 · Red = score below 0.50 · Grey marks = original V10 seed TAPs · White marks = human-reviewed intervals. A SWIPE file is never rejected as a whole: confirm actual TAP contacts as 1. Mark a motion-only/no-contact interval as 0 only when one is genuinely present; this is optional. Use Random audit to inspect low-scoring regions too.</p>
  <p class="small" id="reviewStatus"></p>
@@ -198,9 +198,12 @@ function computeCandidates(){
   const start=i;let end=i;
   while(end+1<mask.length&&mask[end+1])end++;
   let a=Math.max(0,start-12),b=Math.min(mask.length-1,end+12);
-  const last=out[out.length-1];
-  if(last&&a<=last.hi+3)last.hi=Math.max(last.hi,b);
-  else out.push({lo:a,hi:b});
+  const alreadyReviewed=(wave.reviews||[]).some(r=>a<=r.hi&&b>=r.lo);
+  if(!alreadyReviewed){
+   const last=out[out.length-1];
+   if(last&&a<=last.hi+3)last.hi=Math.max(last.hi,b);
+   else out.push({lo:a,hi:b});
+  }
   i=end+1;
  }
  return out;
@@ -216,7 +219,7 @@ async function loadPlot(sha,focus){
   $('recordings').value=sha;lo=0;hi=wave.t.length-1;viewCenter=0;
   selectedRange=null;candidates=computeCandidates();candidateIndex=-1;
   $('fileInfo').textContent=v.record.kind+' · '+v.record.subtype+' · fold '+v.record.fold+' · '+num(v.t.length)+' samples · '+v.record.path;
-  $('reason').value=v.record.kind==='SWIPE'?'MOTION_ONLY':'OTHER';
+  $('reason').value='OTHER';
   $('reviewCounts').textContent=num(v.reviews.length)+' saved decisions';
   $('reviewStatus').textContent='Original V10 TAP rows: '+num(v.baseline.filter(x=>x===1).length)+
     ' · Human TAP rows: '+num(v.human.filter(x=>x===1).length)+
@@ -404,10 +407,14 @@ function stepCandidate(delta){
 function randomAudit(){
  if(!wave)return;
  const width=Math.min(Number($('zoom').value)||wave.t.length,128);
- const start=Math.floor(Math.random()*Math.max(1,wave.t.length-width));
- contextRange={lo:start,hi:Math.min(wave.t.length-1,start+width-1)};
- selectedRange=null;rangeTouched=false;
- setView(start+Math.floor(width/2));updateSelection();draw();controls();
+ for(let attempt=0;attempt<64;attempt++){
+  const start=Math.floor(Math.random()*Math.max(1,wave.t.length-width));
+  const end=Math.min(wave.t.length-1,start+width-1);
+  if((wave.reviews||[]).some(r=>start<=r.hi&&end>=r.lo))continue;
+  contextRange={lo:start,hi:end};selectedRange=null;rangeTouched=false;
+  setView(start+Math.floor(width/2));updateSelection();draw();controls();return;
+ }
+ error('No unreviewed random-audit window found in this recording. Choose another file or undo a previous decision.');
 }
 function renderStudent(m){
  $('model').hidden=!m;if(!m)return;
