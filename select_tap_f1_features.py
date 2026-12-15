@@ -278,8 +278,12 @@ def select_regression(base, y, fold, base_cols, candidates, weights, *, threads=
     from sklearn.ensemble import RandomForestRegressor
     base=np.asarray(base,np.float32); y=np.asarray(y,np.float32)
     fold=np.asarray(fold); weights=np.asarray(weights,np.float64)
+    scalar=y.ndim==1 or (y.ndim==2 and y.shape[1]==1)
+    if y.ndim==1:y=y[:,None]
     if y.ndim!=2 or len(y)!=len(base) or len(set(fold.tolist()))<2 or (fold==0).any():
-        raise ValueError("Regression RFE requires multi-output targets and development folds only")
+        raise ValueError("Regression RFE requires continuous targets and development folds only")
+    if fold.shape!=(len(y),) or weights.shape!=(len(y),) or not np.isfinite(weights).all() or np.any(weights<=0):
+        raise ValueError("Invalid regression RFE weights or folds")
     if not np.isfinite(y).all() or np.any(y<0) or not np.isfinite(base).all():
         raise ValueError("Unknown/nonfinite values must be excluded before RFE")
     rng=np.random.default_rng(0)
@@ -318,19 +322,29 @@ def select_regression(base, y, fold, base_cols, candidates, weights, *, threads=
     log(f"[rfe] regression: {len(candidates)} candidates, {len(order)} screened, {len(names)} after twin removal")
     def scorer(X,y,tr,va,threads):
         # Compact model during RFE, rather than a large unrelated teacher.
-        model=RandomForestRegressor(n_estimators=8,max_leaf_nodes=20,max_depth=8,
-                                    min_samples_leaf=4,max_features=1.0,random_state=42,n_jobs=threads)
-        model.fit(X[tr],y[tr],sample_weight=weights[tr])
-        d=model.predict(X[va])-y[va]
+        if scalar:
+            import lightgbm as lgb
+            model=lgb.LGBMRegressor(objective="regression",n_estimators=80,num_leaves=20,max_depth=6,
+                                    min_child_samples=20,learning_rate=.12,max_bin=63,
+                                    deterministic=True,force_col_wise=True,verbosity=-1,random_state=42,n_jobs=threads)
+            model.fit(X[tr],y[tr,0],sample_weight=weights[tr])
+            d=model.booster_.predict(X[va],num_threads=threads)[:,None]-y[va]
+            gain=model.booster_.feature_importance(importance_type="gain").astype(float)
+        else:
+            model=RandomForestRegressor(n_estimators=8,max_leaf_nodes=20,max_depth=8,
+                                        min_samples_leaf=4,max_features=1.0,random_state=42,n_jobs=threads)
+            model.fit(X[tr],y[tr],sample_weight=weights[tr])
+            d=np.asarray(model.predict(X[va])).reshape(len(va),y.shape[1])-y[va]
+            gain=model.feature_importances_
         rmse=float(np.sqrt(np.average(np.mean(d*d,axis=1),weights=weights[va])))
         mae=float(np.average(np.mean(np.abs(d),axis=1),weights=weights[va]))
-        return -rmse,mae,model.feature_importances_
-    chosen,rounds,vals=rfe(X,y,fold,names,threads,log,scorer=scorer,min_keep=min(4,len(names)),
+        return -rmse,mae,gain/max(gain.sum(),1e-12)
+    chosen,rounds,vals=rfe(X,y,fold,names,threads,log,scorer=scorer,min_keep=min(20 if scalar else 4,len(names)),
                            max_keep=254,tolerance=.005,regression=True)
     pos={n:i for i,n in enumerate(candidates)}
     for row in rounds:
         row["inputs"]=sorted(row["inputs"],key=pos.__getitem__)
-    report=dict(task="multioutput_regression",n_candidates=len(candidates),n_screened=len(order),
+    report=dict(task="scalar_regression" if scalar else "multioutput_regression",n_candidates=len(candidates),n_screened=len(order),
                 n_after_twins=len(names),validation_folds=vals,chosen_n=chosen["n"],
                 chosen_rmse=chosen["rmse"],rounds=rounds,selected=chosen["inputs"])
     return chosen["inputs"],report
