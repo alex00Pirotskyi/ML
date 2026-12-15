@@ -120,7 +120,7 @@ def make_targets(t,events,kind,s,p,wide=False,diagnostics=None):
             trace(r,at,"below_acc_gate",peak_at=None if peak is None else float(t[peak]),
                   axis=axis,peak_excess=strength)
             omitted+=1;continue
-        if b-a<3*RUN_MS:
+        if b-a+1e-6<3*RUN_MS:
             trace(r,at,"short_measured_core",peak_at=float(t[peak]),axis=axis,
                   peak_excess=strength,core_ms=b-a)
             omitted+=1;continue
@@ -178,7 +178,7 @@ def make_targets(t,events,kind,s,p,wide=False,diagnostics=None):
         if len(ii)<4:return False
         breaks=(np.diff(ii)>1)|(np.diff(t[ii])>MAX_GAP)
         groups=np.split(ii,np.flatnonzero(breaks)+1)
-        return any(len(z)>=4 and t[z[-1]]-t[z[0]]>=3*RUN_MS for z in groups)
+        return any(len(z)>=4 and t[z[-1]]-t[z[0]]+1e-6>=3*RUN_MS for z in groups)
     valid_flags=[usable_core(a,b) for _,_,a,b,_,_,_ in positive]
     # If overlap/conflict destroys the four-sample core, do not train on the
     # surviving tapered shoulders as if they were a valid tap event. Preserve
