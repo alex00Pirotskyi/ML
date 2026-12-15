@@ -370,7 +370,9 @@ def assemble(st,wide=False,v2_reviews_by_sha=None):
         neg=(y==0)&(t>=1100)
         near=np.zeros(len(t),bool)
         for e in ev:
-            if decision(e)==0:near|=abs(t-e["at"])<=90
+            if decision(e)==0:
+                center=float(e["human_at"] if e["human_at"] is not None else e["at"])
+                near|=abs(t-center)<=90
         # Mine false activations exclusively in immutable negative files.
         # Do not let student predictions relabel an ambiguous TAP/SWIPE.
         if r["kind"] in NEG and mined:
