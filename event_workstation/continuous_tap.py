@@ -127,8 +127,18 @@ def build(t,seed,ids,reviews,kind,score=None,flat=False):
             explicit_unknown[lo:hi+1]=True
     # Associate a review with an original V10 event only when it overlaps
     # the event's identity. Do not erase a neighboring genuine tap.
+    associations={}
+    for k,r in human_yes:
+        if not spans:break
+        # The review UI may place an exact anchor on a nearby score maximum
+        # just outside the original V10 support. Associate only the nearest
+        # original event and only within a small observed neighborhood.
+        nearest=min(spans,key=lambda ab:abs(t[k]-t[min(max(k,ab[0]),ab[1]-1)]))
+        a,b=nearest
+        if abs(t[k]-t[min(max(k,a),b-1)])<=20.:
+            associations[r["seq"]]=nearest
     for a,b in spans:
-        local_yes=[(k,r) for k,r in human_yes if a<=k<b]
+        local_yes=[(k,r) for k,r in human_yes if associations.get(r["seq"])==(a,b)]
         if local_yes:
             replaced.add((a,b));y[a:b]=0.;w[a:b]=.5
         elif explicit_no[a:b].any():
@@ -166,6 +176,19 @@ def build(t,seed,ids,reviews,kind,score=None,flat=False):
         mask&=~near
         y[mask]=-1.;w[mask]=0.
         stats["model_disagreement_rows"]=int(mask.sum())
+    # A rejected model-only event supplies actual local negative evidence.
+    # Do not overwrite any other V10 event or a confirmed/uncertain anchor.
+    for review in reviews:
+        if int(review["decision"])!=0:continue
+        lo,hi=int(review["lo"]),int(review["hi"])
+        if (ids[lo:hi+1]>0).any():continue
+        k=(lo+hi)//2
+        ix,_=profile(t,k,cadence,0,n,False)
+        nearby_yes=np.zeros(n,bool)
+        for center,_ in human_yes:
+            nearby_yes[max(0,center-4):min(n,center+5)]=True
+        ix=ix[(ids[ix]==0)&~nearby_yes[ix]&~explicit_unknown[ix]&(np.abs(t[ix]-t[k])<=20.)]
+        y[ix]=0.;w[ix]=3.
     # A manually confirmed missed TAP is not forced to be a V10 event.
     # Use a short continuous profile, and bound it by all other event centers.
     centers=sorted(set([a+int(np.argmax(seed[a:b])) for a,b in spans if (a,b) not in replaced]
@@ -230,6 +253,8 @@ def training_pool(items,max_rows=650000):
     for item in items:
         row=item["row"];t=item["t"]
         y,w,_,_=build(t,item["seed"],item["ids"],item.get("human",[]),row["kind"])
+        if row["kind"] in E.NEG:
+            w*=3. if row.get("subtype") in ("fist","hand") else 2. if row.get("subtype")=="finger" else 1.
         keep=(y>=0)&(t>=WARMUP)
         # Retain every nonzero target and every manually resolved point.
         keep&=((np.arange(len(y))%2==0)|(y>0)|(w>=3))
