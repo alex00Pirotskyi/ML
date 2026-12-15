@@ -245,13 +245,24 @@ function computeCandidates(data){
  // Only contiguous model-positive disagreement regions need human attention.
  autoNegativeRows=runs(i=>base[i]===0&&Number.isFinite(Number(score[i]))&&Number(score[i])<autoNotTapThreshold)
   .reduce((sum,r)=>sum+r.hi-r.lo+1,0);
- for(const run of runs(i=>base[i]===0&&Number.isFinite(Number(score[i]))&&Number(score[i])>=autoNotTapThreshold)){
+ const modelRuns=runs(i=>base[i]===0&&Number.isFinite(Number(score[i]))&&Number(score[i])>=autoNotTapThreshold);
+ const mergedModelRuns=[];
+ for(const run of modelRuns){
+  const last=mergedModelRuns[mergedModelRuns.length-1];
+  let seedTapInGap=false;
+  if(last){
+   for(let j=last.hi+1;j<run.lo;j++)if(base[j]===1){seedTapInGap=true;break}
+  }
+  if(last&&run.lo-last.hi-1<=minPeakSeparation&&!seedTapInGap)last.hi=run.hi;
+  else mergedModelRuns.push({...run});
+ }
+ for(const run of mergedModelRuns){
   const peaks=[];
   for(let j=run.lo;j<=run.hi;j++){
    const value=Number(score[j]);
    const previous=j>run.lo?Number(score[j-1]):-Infinity;
    const next=j<run.hi?Number(score[j+1]):-Infinity;
-   if(value>=previous&&value>next)peaks.push(j);
+   if(value>=autoNotTapThreshold&&value>=previous&&value>next)peaks.push(j);
   }
   if(!peaks.length){
    let best=run.lo;
