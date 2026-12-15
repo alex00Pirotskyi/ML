@@ -48,6 +48,11 @@ class TrainRequest(BaseModel):
     trials_per_family: int = Field(default=60, strict=True, ge=1, le=200)
 
 
+class StopRequest(BaseModel):
+    pid: int = Field(strict=True, gt=1)
+    started: float = Field(gt=0, allow_inf_nan=False)
+
+
 def register(app, st, protected, no_auth):
     jobs = Jobs(st)
 
@@ -62,6 +67,21 @@ def register(app, st, protected, no_auth):
     def status(session_id: str | None = None):
         job = jobs.status()
         progress = V.read_json(V.root(st) / "progress.json", {})
+        # Never display the previous scoring run's completed progress as
+        # regression progress. The worker writes its own stage and count.
+        if job.get("action") == "regression":
+            progress = {}
+            if job.get("status") == "running":
+                active = st.get("active_student")
+                training = {}
+                if active and STUDENT_RE.fullmatch(str(active)):
+                    training = V.read_json(st.path / "students" / active / "training_status.json", {})
+                if training.get("updated", 0) >= job.get("started", float("inf")):
+                    progress = dict(training, current=training.get("completed", 0), status="running")
+                else:
+                    progress = dict(stage="preparing", current=0, total=1, status="running")
+            elif job.get("status") == "complete":
+                progress = dict(stage="complete", status="complete", current=1, total=1)
         latest = V._latest(st)
         score = None
         stale = False
@@ -196,6 +216,13 @@ def register(app, st, protected, no_auth):
                 "tap_score_v2_session": body.session_id,
                 "trials": body.trials_per_family,
             })
+        except (ValueError, RuntimeError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/tap-score-v2/stop", dependencies=protected)
+    def stop(body: StopRequest):
+        try:
+            return jobs.stop_regression(body.pid, body.started)
         except (ValueError, RuntimeError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
 
