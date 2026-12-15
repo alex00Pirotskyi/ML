@@ -299,6 +299,7 @@ def test_rfe_sampling_keeps_human_reviewed_rows_and_human_taps(tmp_path,monkeypa
     })
     frame.to_csv(src,index=False)
     labels=np.array([1,0]*8,dtype=np.int8)
+    labels[3]=1  # human-confirmed contact despite class_id=0
     label_path=tmp_path/"labels.npy"
     np.save(label_path,labels)
     zone=np.zeros(16,dtype=bool)
