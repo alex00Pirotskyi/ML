@@ -146,3 +146,44 @@ def test_regression_gate_does_not_require_manual_not_tap(tmp_path):
     assert gate["not_tap_decisions"] == 0
     assert gate["manual_not_tap_required"] is False
     assert gate["hard_negative_kinds"] == ["FINGER"]
+
+
+def test_review_diagnostics_show_counts_even_when_scores_are_stale(tmp_path):
+    st = State(tmp_path)
+    sid = V.create_session(st, "Visible training blockers")["id"]
+    run = "20261215-123456-abcdef123456"
+    tap_sha = "a" * 64
+    swipe_sha = "b" * 64
+    data = {
+        "policy": V.POLICY,
+        "run": run,
+        "session_id": sid,
+        "review_revision": 0,
+        "recordings": [
+            {"sha": tap_sha, "fold": 1, "kind": "TAP", "rows": 100},
+            {"sha": swipe_sha, "fold": 2, "kind": "SWIPE", "rows": 100},
+            {"sha": "c" * 64, "fold": 3, "kind": "FINGER", "rows": 100},
+        ],
+    }
+    folder = V.root(st) / "runs" / run
+    folder.mkdir(parents=True)
+    atomic_json(folder / "manifest.json", data)
+    atomic_json(V.root(st) / "latest.json", {"run": run})
+
+    V.save_review(st, sid, run, tap_sha, 100, 10, 10, 1, [10, 10], "tap-anchor-0001")
+    V.save_review(st, sid, run, swipe_sha, 100, 20, 20, 1, [20, 20], "swipe-anchor-0002")
+
+    stale = V.review_diagnostics(st, sid)
+    assert stale["decisions"] == 2
+    assert stale["tap_yes"] == 1
+    assert stale["swipe_yes"] == 1
+    assert stale["scores_stale"] is True
+    assert stale["ready"] is False
+    assert any("stale" in blocker.lower() for blocker in stale["blockers"])
+
+    data["review_revision"] = V.review_revision(st, sid)
+    atomic_json(folder / "manifest.json", data)
+    fresh = V.review_diagnostics(st, sid)
+    assert fresh["scores_stale"] is False
+    assert fresh["ready"] is True
+    assert fresh["blockers"] == []
