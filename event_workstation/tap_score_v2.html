@@ -55,7 +55,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
   <button id="notTap" class="negative" disabled>NO · NOT TAP</button>
   <button id="unsure" class="uncertain" disabled>UNCERTAIN</button>
  </div>
- <p class="small">V10 + cross-fit agreement keeps clear events automatically. Only disagreements are sent for review. YES is allowed only for TAP and SWIPE recordings. FINGER, WRIST, ARM, BAND and NOTHING remain locked negatives.</p>
+ <p class="small">Only the two strongest disagreement anchors per recording are reviewed: the strongest possible missed TAP and the weakest V10-positive event. The exact score maximum is selected automatically. Your anchors feed the next cross-fit training round; the model handles the remaining events.</p>
  <p class="small" id="reviewStatus"></p>
  <details style="margin-top:10px"><summary class="small">Recording navigation</summary>
   <div class="bar" style="margin:10px 0">
@@ -190,19 +190,18 @@ function refreshList(prefer){
  if(visible.some(r=>r.sha===prefer))$('recordings').value=prefer;
 }
 function computeCandidates(data){
- if(!data)return {candidates:[],auditCandidates:[],stats:{autoPositiveEvents:0,autoNegativeRows:0,reviewPositiveEvents:0,reviewModelEvents:0}};
+ if(!data)return {candidates:[],auditCandidates:[],stats:{autoPositiveEvents:0,autoNegativeRows:0,reviewPositiveEvents:0,reviewModelEvents:0,totalDisagreements:0}};
  const score=data.score||[],base=data.baseline||[],reviews=data.reviews||[];
  const n=Math.min(score.length,base.length);
  const isSwipe=data.record?.kind==='SWIPE';
- // Reuse the workstation's established agreement thresholds:
- // TAP: >.95; SWIPE: >.98; negative agreement: <.50.
+ // Reuse the established conservative agreement thresholds.
  const autoTapThreshold=isSwipe ? 0.98 : 0.95,autoNotTapThreshold=0.50;
- const eventHalfWidth=4,contextPad=16,minPeakSeparation=8;
+ const eventHalfWidth=4,contextPad=24,minPeakSeparation=8;
  const out=[],auditCandidates=[];
  const overlapsReview=(lo,hi)=>reviews.some(r=>lo<=r.hi&&hi>=r.lo);
- const event=(lo,hi,peak,source)=>{
+ const event=(lo,hi,peak,source,priority)=>{
   lo=Math.max(0,lo);hi=Math.min(n-1,hi);
-  return {lo,hi,peak,score:Number(score[peak]||0),source,
+  return {lo,hi,peak,score:Number(score[peak]||0),source,priority,
    contextLo:Math.max(0,lo-contextPad),contextHi:Math.min(n-1,hi+contextPad)};
  };
  const runs=(predicate)=>{
@@ -216,8 +215,8 @@ function computeCandidates(data){
   return result;
  };
  let autoPositiveEvents=0,autoNegativeRows=0,reviewPositiveEvents=0,reviewModelEvents=0;
- // V10-positive rows anchor known tap events. Merge tiny label gaps so
- // one physical contact cannot become several review clicks.
+ // Existing V10-positive event anchors. Merge fragmented labels and use
+ // the maximum score inside the event as the single human-review anchor.
  const positiveRuns=runs(i=>base[i]===1),mergedPositiveRuns=[];
  for(const run of positiveRuns){
   const last=mergedPositiveRuns[mergedPositiveRuns.length-1];
@@ -232,7 +231,7 @@ function computeCandidates(data){
   let lo=Math.max(0,run.lo-eventHalfWidth),hi=Math.min(n-1,run.hi+eventHalfWidth);
   if(k>0)lo=Math.max(lo,Math.floor((mergedPositiveRuns[k-1].hi+run.lo)/2)+1);
   if(k+1<mergedPositiveRuns.length)hi=Math.min(hi,Math.floor((run.hi+mergedPositiveRuns[k+1].lo)/2));
-  const item=event(lo,hi,peak,'v10-positive');
+  const item=event(lo,hi,peak,'v10-positive',1-(Number.isFinite(maxScore)?maxScore:0));
   if(Number.isFinite(maxScore)&&maxScore>=autoTapThreshold){
    autoPositiveEvents++;
    if(!overlapsReview(item.lo,item.hi))auditCandidates.push(item);
@@ -241,8 +240,8 @@ function computeCandidates(data){
    if(!overlapsReview(item.lo,item.hi))out.push(item);
   }
  }
- // V10-negative rows with a low cross-fit score are already in agreement.
- // Only contiguous model-positive disagreement regions need human attention.
+ // V10-negative rows with a low cross-fit score are agreement negatives.
+ // Contiguous model-positive regions are possible missed taps.
  autoNegativeRows=runs(i=>base[i]===0&&Number.isFinite(Number(score[i]))&&Number(score[i])<autoNotTapThreshold)
   .reduce((sum,r)=>sum+r.hi-r.lo+1,0);
  const modelRuns=runs(i=>base[i]===0&&Number.isFinite(Number(score[i]))&&Number(score[i])>=autoNotTapThreshold);
@@ -250,9 +249,7 @@ function computeCandidates(data){
  for(const run of modelRuns){
   const last=mergedModelRuns[mergedModelRuns.length-1];
   let seedTapInGap=false;
-  if(last){
-   for(let j=last.hi+1;j<run.lo;j++)if(base[j]===1){seedTapInGap=true;break}
-  }
+  if(last)for(let j=last.hi+1;j<run.lo;j++)if(base[j]===1){seedTapInGap=true;break}
   if(last&&run.lo-last.hi-1<=minPeakSeparation&&!seedTapInGap)last.hi=run.hi;
   else mergedModelRuns.push({...run});
  }
@@ -269,8 +266,6 @@ function computeCandidates(data){
    for(let j=run.lo+1;j<=run.hi;j++)if(Number(score[j])>Number(score[best]))best=j;
    peaks.push(best);
   }
-  // Nearby local maxima are one physical event, not separate review tasks.
-  // At 4.4 ms/sample, 12 samples is about 53 ms.
   const clusters=[];
   for(const peak of peaks){
    const last=clusters[clusters.length-1];
@@ -284,14 +279,28 @@ function computeCandidates(data){
    let hi=Math.min(n-1,cluster[cluster.length-1]+eventHalfWidth);
    while(lo<cluster[0]&&base[lo]===1)lo++;
    while(hi>cluster[cluster.length-1]&&base[hi]===1)hi--;
-   const item=event(lo,hi,peak,'model-positive');
+   const item=event(lo,hi,peak,'model-positive',Number(score[peak]));
    reviewModelEvents++;
    if(!overlapsReview(item.lo,item.hi))out.push(item);
   }
  }
- out.sort((a,b)=>a.lo-b.lo);
+ const totalDisagreements=out.length;
+ // Only two high-information anchor decisions per recording:
+ // one possible missed TAP (highest student peak), and one suspect V10 TAP
+ // (lowest student support). Fill unused slots from the remaining strongest
+ // disagreements. This is a review sample, not a label for the other events.
+ const missed=out.filter(x=>x.source==='model-positive').sort((a,b)=>b.priority-a.priority);
+ const suspect=out.filter(x=>x.source==='v10-positive').sort((a,b)=>b.priority-a.priority);
+ const chosen=[];
+ if(missed.length)chosen.push(missed[0]);
+ if(suspect.length)chosen.push(suspect[0]);
+ for(const item of out.sort((a,b)=>b.priority-a.priority)){
+  if(chosen.length>=2)break;
+  if(!chosen.includes(item))chosen.push(item);
+ }
+ chosen.sort((a,b)=>b.priority-a.priority);
  auditCandidates.sort((a,b)=>a.lo-b.lo);
- return {candidates:out,auditCandidates,stats:{autoPositiveEvents,autoNegativeRows,reviewPositiveEvents,reviewModelEvents}};
+ return {candidates:chosen,auditCandidates,stats:{autoPositiveEvents,autoNegativeRows,reviewPositiveEvents,reviewModelEvents,totalDisagreements}};
 }
 async function loadPlot(sha,focus){
  if(!sha||!scoreRun||!sessionId)return false;
@@ -307,11 +316,12 @@ async function loadPlot(sha,focus){
   candidates=candidateResult.candidates;candidateStats=candidateResult.stats;
   wave.auditCandidates=candidateResult.auditCandidates;candidateIndex=-1;
   $('fileInfo').textContent=v.record.kind+' · '+v.record.subtype+' · fold '+v.record.fold+' · '+num(v.t.length)+' samples · '+v.record.path;
-  $('reviewCounts').textContent=num(v.reviews.length)+' saved decisions · '+num(candidates.length)+' disagreements';
-  $('reviewStatus').textContent='Automatically kept: '+num(candidateStats.autoPositiveEvents)+' clear TAP events (TAP >0.95, SWIPE >0.98) and '+num(candidateStats.autoNegativeRows)+' NOT TAP samples (<0.50). Manual review: '+num(candidateStats.reviewPositiveEvents+candidateStats.reviewModelEvents)+' disagreement events.';
+  $('reviewCounts').textContent=num(v.reviews.length)+' saved decisions · '+num(candidates.length)+' anchor reviews';
+  $('reviewStatus').textContent='Auto-agreement: '+num(candidateStats.autoPositiveEvents)+' TAP events and '+num(candidateStats.autoNegativeRows)+' NOT TAP rows. '+num(candidateStats.totalDisagreements)+' total disagreements; showing at most 2: strongest possible missed TAP and weakest V10-positive event.';
   if(focus!=null){
    let ix=candidates.findIndex(c=>c.lo<=focus&&c.hi>=focus);
-   if(ix<0)ix=candidates.findIndex(c=>c.lo>=focus);
+   if(ix<0)ix=candidates.findIndex(c=>c.peak>=focus);
+   if(ix<0&&candidates.length)ix=0;
    if(ix>=0)selectCandidate(ix);
    else{setView(focus);updateSelection();controls();}
   }else if(candidates.length)selectCandidate(0);
@@ -346,7 +356,9 @@ function selectCandidate(i){
  candidateIndex=Math.max(0,Math.min(candidates.length-1,i));
  const candidate=candidates[candidateIndex];
  contextRange={lo:candidate.contextLo,hi:candidate.contextHi};
- selectedRange={lo:candidate.lo,hi:candidate.hi};
+ // The human verifies one exact peak sample. The model learns from this
+ // anchor and the next cross-fitted score round; no hand-drawn interval.
+ selectedRange={lo:candidate.peak,hi:candidate.peak};
  setView(Math.floor((contextRange.lo+contextRange.hi)/2));
  updateSelection();draw();controls();
 }
@@ -364,10 +376,11 @@ function updateSelection(){
   return;
  }
  const a=selectedRange.lo,b=selectedRange.hi;
- const label=candidateIndex>=0?'Candidate '+(candidateIndex+1)+' of '+candidates.length:'Random low-score check';
- const duration=Math.max(0,wave.t[b]-wave.t[a]);
- $('decision').textContent=label+' · '+(b-a+1)+' samples';
- $('selectionInfo').textContent='Automatically selected event window · '+duration.toFixed(1)+' ms. The surrounding waveform is context only; YES, NO or UNCERTAIN labels only these selected samples.';
+ const candidate=candidateIndex>=0?candidates[candidateIndex]:null;
+ const label=candidate?'Anchor '+(candidateIndex+1)+' of '+candidates.length:'Random audit anchor';
+ const peakScore=Number(wave.score[a]);
+ $('decision').textContent=label+' · peak sample '+a;
+ $('selectionInfo').textContent='Highest point selected automatically · TAP SCORE '+(Number.isFinite(peakScore)?peakScore.toFixed(3):'—')+'. YES / NO / UNCERTAIN labels this anchor only. The surrounding waveform is context; the next ML round learns from your answer.';
 }
 function canvas(id){
  const c=$(id),r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
@@ -497,7 +510,7 @@ function randomAudit(){
  if(remaining.length){
   const item=remaining[Math.floor(Math.random()*remaining.length)];
   contextRange={lo:item.contextLo,hi:item.contextHi};
-  selectedRange={lo:item.lo,hi:item.hi};candidateIndex=-1;
+  selectedRange={lo:item.peak,hi:item.peak};candidateIndex=-1;
   setView(item.peak);updateSelection();draw();controls();return;
  }
  const half=4,contextPad=32;
@@ -508,7 +521,7 @@ function randomAudit(){
   const a=Math.max(0,center-half),b=Math.min(wave.t.length-1,center+half);
   if((wave.reviews||[]).some(r=>a<=r.hi&&b>=r.lo))continue;
   contextRange={lo:Math.max(0,a-contextPad),hi:Math.min(wave.t.length-1,b+contextPad)};
-  selectedRange={lo:a,hi:b};candidateIndex=-1;
+  selectedRange={lo:center,hi:center};candidateIndex=-1;
   setView(center);updateSelection();draw();controls();return;
  }
  error('No unreviewed auto-kept event or negative window is available in this recording.');
