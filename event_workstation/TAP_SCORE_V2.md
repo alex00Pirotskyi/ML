@@ -59,6 +59,8 @@ During regression dataset construction:
    core when the physical signal is too narrow.
 3. Require at least four consecutive observed samples spanning at least
    three nominal sample intervals, with no timestamp gap above 1.5 runs.
+   If a conflict or missing-run gap destroys that core, the remaining positive
+   shoulders are also excluded; they are never trained as a fragmentary tap.
 4. Assign target 1.0 to the measured core.
 5. Add tapered readiness shoulders (tight: 20 ms before / 30 ms after;
    wide: 35 ms / 55 ms as an Optuna A/B target-shape experiment).
