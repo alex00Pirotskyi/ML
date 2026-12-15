@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TAP SCORE V2 · Human Review</title>
+<style>
+:root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--red:#f28d92;--amber:#e3c076;--blue:#82b8f9}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}
+main{max-width:1500px;margin:auto;padding:18px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 9px}p{margin:7px 0;color:var(--muted)}
+nav{display:flex;gap:17px;margin-bottom:22px;border-bottom:1px solid var(--line);overflow-x:auto}nav a{padding:10px 0;color:var(--muted);text-decoration:none;font-weight:600;white-space:nowrap}nav a[aria-current]{color:var(--green);border-bottom:2px solid var(--green)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px;margin:12px 0}.bar{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.grow{flex:1;min-width:0}
+button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}.primary{background:#237c65;border-color:#459b81;font-weight:700}.positive{background:#205b47;border-color:#459b81}.negative{background:#713b42;border-color:#a45a62}.uncertain{background:#594b2c;border-color:#987e45}
+input[type=number]{width:115px}progress{width:100%;height:11px;accent-color:var(--green)}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin:10px 0}.metric{background:#252b31;border-radius:8px;padding:10px}.metric span{font-size:11px;color:var(--muted);display:block}.metric b{font-size:21px;font-variant-numeric:tabular-nums}
+#recordings{width:100%;min-width:0}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:180px;overflow:auto;font-size:11px}.small{font-size:12px;color:var(--muted)}.notice{background:#252b31;border-radius:8px;padding:10px 12px;color:var(--muted)}
+canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:pointer}#detail{height:420px;cursor:crosshair}.plot{background:#171b20;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#decision{font-size:16px;font-weight:700}.tag{padding:3px 7px;border-radius:5px;background:#252b31;color:var(--muted);font-size:11px}
+[hidden]{display:none!important}
+@media(max-width:650px){main{padding:10px}.card{padding:11px}#detail{height:360px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style></head><body><main>
+<nav aria-label="Workstation">
+<a href="/">V10</a><a href="/fit-check">FIT CHECK</a><a href="/muscle-activity">MUSCLE ACTIVITY</a><a href="/tap-score-v2" aria-current="page">TAP SCORE V2</a>
+</nav>
+<header><h1>TAP SCORE V2</h1><p>One cross-fitted score · exact human event labels · standard binary RFE / Optuna / export_plus</p></header>
+<section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
+<div id="error" role="alert"></div>
+<section class="card">
+ <div class="bar">
+  <input id="sessionName" class="grow" maxlength="80" placeholder="Review session name">
+  <button id="createSession" class="primary">Create / open session</button>
+  <select id="sessionSelect" style="max-width:260px" aria-label="Saved review sessions"><option value="">Choose saved session</option></select>
+  <button id="resumeSession">Resume</button>
+ </div>
+ <p id="sessionInfo" class="small">Create a session to begin. Human decisions are saved immediately in an isolated V2 database.</p>
+ <div class="bar" style="margin-top:10px">
+  <button id="generate" class="primary" disabled>Generate cross-fitted TAP scores</button>
+  <label for="trials">Optuna trials / family</label><input id="trials" type="number" min="1" max="100000" step="1" value="1300">
+  <button id="train" disabled>Train final binary model</button>
+  <span id="jobStage" class="grow">Ready</span>
+ </div>
+ <progress id="progress" value="0" max="1"></progress>
+ <p id="jobInfo" class="small"></p>
+ <p id="scoreInfo" class="small">The score is a review-priority signal, not a label. SWIPE recordings are mixed: they can contain real TAPs and motion-only artifacts.</p>
+ <details><summary class="small">Server log</summary><pre id="log"></pre></details>
+</section>
+<section id="review" class="card" hidden>
+ <div class="bar"><h2 class="grow">Human review</h2><span id="reviewCounts" class="tag"></span><button id="undo">Undo last decision</button></div>
+ <div class="bar" style="margin:10px 0">
+  <input id="filter" class="grow" type="search" placeholder="Filter recording / gesture">
+  <button id="prevFile">Previous file</button><button id="nextFile">Next file</button>
+ </div>
+ <select id="recordings" aria-label="Development TAP and SWIPE recordings"></select>
+ <div class="bar" style="margin:10px 0">
+  <span id="fileInfo" class="small grow"></span>
+  <label class="small">Zoom <select id="zoom" style="width:auto"><option value="64">64</option><option value="128">128</option><option value="256" selected>256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label>
+  <button id="prevCandidate">← Candidate</button><button id="nextCandidate">Next candidate →</button><button id="randomAudit">Random audit</button>
+ </div>
+ <div class="plot"><canvas id="overview" aria-label="Full recording TAP score overview"></canvas><canvas id="detail" aria-label="TAP score and ACC/EMG signals; drag to select exact event interval"></canvas></div>
+ <div class="bar" style="margin-top:12px">
+  <div class="grow"><div id="decision">Select a candidate window</div><p id="selectionInfo" class="small">The gold outline is only a review context. Drag over the exact contact or motion-only interval. Only the white selected interval is labeled; nothing outside it changes.</p></div>
+  <button id="tap" class="positive" disabled>↑ TAP</button>
+  <button id="notTap" class="negative" disabled>↓ NOT TAP</button>
+  <button id="unsure" class="uncertain" disabled>−1 UNCERTAIN</button>
+  <label class="small">Reason <select id="reason" style="width:auto"><option value="MOTION_ONLY">Motion-only / no contact</option><option value="SLOW_PINCH">SlowPinch</option><option value="FINGER">Finger</option><option value="FIST">Fist</option><option value="ARM">Arm</option><option value="OTHER">Other</option></select></label>
+ </div>
+ <p class="small">Green = score ≥ 0.50 · Red = score below 0.50 · Grey marks = original V10 seed TAPs · White marks = human-reviewed intervals. A SWIPE file is never rejected as a whole: confirm its actual TAP contacts as 1 and only motion-only/no-contact intervals as 0. Use Random audit to inspect low-scoring regions too.</p>
+ <p class="small" id="reviewStatus"></p>
+</section>
+<section id="model" class="card" hidden>
+ <h2>Final binary model</h2><div id="modelMetrics" class="metrics"></div>
+ <p id="modelInfo" class="small"></p>
+ <div class="bar"><button id="downloadHeader" class="primary">Download TAP_EVENT.h</button><button id="downloadReport">Report</button><button id="downloadFeatures">Selected features</button></div>
+</section>
+</main><script>
+'use strict';
+const OPEN_ACCESS = false;
+const $=id=>document.getElementById(id);
+let token='',connected=OPEN_ACCESS,sessionId=null,latest=null,scoreRun=null,all=[],visible=[],wave=null;
+let selectedSha=null,selectedRange=null,contextRange=null,candidates=[],candidateIndex=-1,lo=0,hi=0,viewCenter=0;
+let busy=false,saving=false,requestSeq=0,sessionRows=[],resumeIndex=null,student=null,currentRun=null;
+try{
+ token=sessionStorage.getItem('v10-token')||'';
+ const z=localStorage.getItem('tap-score-v2-zoom');if(z)$('zoom').value=z;
+ const tr=localStorage.getItem('tap-score-v2-trials');if(tr)$('trials').value=tr;
+ sessionId=localStorage.getItem('tap-score-v2-session')||null;
+}catch(e){}
+connected=connected||!!token;$('auth').hidden=connected;
+function error(e){$('error').textContent=e?(e.message||String(e)):''}
+const num=x=>Number(x||0).toLocaleString();
+const pct=x=>x==null?'—':(100*Number(x)).toFixed(2)+'%';
+function remember(){try{if(sessionId)localStorage.setItem('tap-score-v2-session',sessionId);else localStorage.removeItem('tap-score-v2-session')}catch(e){}}
+async function api(path,body,raw=false){
+ const opt={cache:'no-store',headers:{Authorization:'Bearer '+token}};
+ if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
+ const r=await fetch('/api/tap-score-v2/'+path,opt);
+ if(r.status===401){connected=false;$('auth').hidden=false;throw Error('Enter the server access token')}
+ if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.detail||r.statusText)}
+ return raw?r:r.json()
+}
+function metric(label,value){const d=document.createElement('div');d.className='metric';const s=document.createElement('span');s.textContent=label;const b=document.createElement('b');b.textContent=value;d.append(s,b);return d}
+function setSessions(items){
+ sessionRows=items||[];
+ const keep=$('sessionSelect').value||sessionId;
+ $('sessionSelect').replaceChildren();
+ const blank=document.createElement('option');blank.value='';blank.textContent='Choose saved session';$('sessionSelect').append(blank);
+ for(const s of sessionRows){const o=document.createElement('option');o.value=s.id;o.textContent=s.name+' · '+num(s.decisions)+' decisions';$('sessionSelect').append(o)}
+ if(keep&&sessionRows.some(s=>s.id===keep))$('sessionSelect').value=keep;
+}
+function setBusy(v){
+ busy=v;
+ $('generate').disabled=busy||saving||!sessionId;
+ $('createSession').disabled=busy||saving;
+ $('resumeSession').disabled=busy||saving||!$('sessionSelect').value;
+ $('train').disabled=busy||saving||!sessionId||!scoreRun;
+}
+async function poll(){
+ if(!connected)return;
+ try{
+  const d=await api('status'+(sessionId?'?session_id='+encodeURIComponent(sessionId):''));
+  setSessions(d.sessions);latest=d.latest;scoreRun=d.score;student=d.student;
+  const j=d.job||{},p=d.progress||{};
+  setBusy(j.status==='running');
+  $('jobStage').textContent=[j.action,j.status,p.stage].filter(Boolean).join(' · ')||'Ready';
+  $('progress').max=p.total||1;$('progress').value=p.status==='complete'?$('progress').max:(p.current||0);
+  $('jobInfo').textContent=[p.file,p.error,j.error].filter(Boolean).join(' · ');
+  $('log').textContent=j.log||'';
+  if(scoreRun&&sessionId&&scoreRun.session_id===sessionId){
+   $('scoreInfo').textContent='Score run '+scoreRun.run+' · '+num(scoreRun.score_recordings)+' cross-fitted recordings · '+num(scoreRun.feature_count)+' features'+
+    (d.scores_stale?' · Reviews changed since scoring: regenerate before training.':
+     d.training_gate?' · '+num(d.training_gate.decisions)+' human decisions · '+num(d.training_gate.swipe_tap_decisions)+' SWIPE TAPs · '+num(d.training_gate.swipe_motion_only_negatives)+' motion-only negatives · training gate passed':
+     ' · '+(d.training_gate_error||'Review real SWIPE TAPs and motion-only intervals before training.'));
+  }else{
+   $('scoreInfo').textContent=scoreRun?'A score run exists for another session. Generate scores for the selected session.':'No TAP SCORE V2 score run yet.';
+  }
+  $('sessionInfo').textContent=sessionId?'Active session: '+($('sessionSelect').selectedOptions[0]?.textContent||sessionId):'Create or resume a session.';
+  $('train').disabled=busy||saving||!sessionId||!scoreRun||scoreRun.session_id!==sessionId||d.scores_stale||!d.training_gate||
+    !Number.isSafeInteger(Number($('trials').value))||Number($('trials').value)<1||Number($('trials').value)>100000;
+  if(scoreRun&&sessionId&&scoreRun.session_id===sessionId&&scoreRun.run!==currentRun){
+   currentRun=scoreRun.run;await loadRecordings(selectedSha);
+  }else if(!scoreRun||!sessionId||scoreRun.session_id!==sessionId){
+   $('review').hidden=true;
+  }
+  renderStudent(student);
+ }catch(e){error(e)}
+}
+async function createSession(){
+ if(busy||saving)return;
+ try{
+  saving=true;setBusy(busy);
+  const r=await api('sessions',{name:$('sessionName').value.trim()});
+  sessionId=r.id;remember();$('sessionName').value='';selectedSha=null;currentRun=null;
+  error(null);await poll();
+ }catch(e){error(e)}finally{saving=false;setBusy(busy)}
+}
+async function resumeSession(){
+ const id=$('sessionSelect').value;if(!id)return;
+ const row=sessionRows.find(x=>x.id===id);
+ sessionId=id;selectedSha=row?.cursor_sha||null;resumeIndex=row?.cursor_lo??null;
+ remember();currentRun=null;await poll();
+}
+async function generate(){
+ if(!sessionId||busy||saving)return;
+ try{saving=true;setBusy(busy);await api('generate',{session_id:sessionId});error(null)}
+ catch(e){error(e)}finally{saving=false;setBusy(busy);await poll()}
+}
+async function loadRecordings(prefer){
+ if(!scoreRun||!sessionId)return;
+ try{
+  const d=await api('recordings?run='+encodeURIComponent(scoreRun.run));
+  all=d.recordings||[];refreshList(prefer||selectedSha);
+  $('review').hidden=false;
+  if(visible.length){
+   const saved=prefer||selectedSha||(()=>{try{return localStorage.getItem('tap-score-v2-file')}catch(e){return null}})();
+   const chosen=visible.find(r=>r.sha===saved)||visible[0];
+   await loadPlot(chosen.sha,resumeIndex);resumeIndex=null;
+  }else{$('review').hidden=true}
+ }catch(e){error(e)}
+}
+function refreshList(prefer){
+ const q=$('filter').value.toLowerCase();
+ visible=all.filter(r=>(r.path+' '+r.kind+' '+r.subtype).toLowerCase().includes(q));
+ $('recordings').replaceChildren();
+ for(const r of visible){
+  const o=document.createElement('option');o.value=r.sha;
+  o.textContent=r.kind+' · '+r.subtype+' · '+r.path.split('/').pop()+' · '+num(r.reviews)+' reviews';
+  $('recordings').append(o);
+ }
+ if(visible.some(r=>r.sha===prefer))$('recordings').value=prefer;
+}
+function computeCandidates(){
+ if(!wave)return [];
+ const score=wave.score,base=wave.baseline,mask=new Uint8Array(score.length);
+ for(let i=0;i<score.length;i++){
+  const v=score[i];
+  if(v>=.5||base[i]===1||(v>=.35&&v<=.65))mask[i]=1;
+ }
+ const out=[];let i=0;
+ while(i<mask.length){
+  if(!mask[i]){i++;continue}
+  const start=i;let end=i;
+  while(end+1<mask.length&&mask[end+1])end++;
+  let a=Math.max(0,start-12),b=Math.min(mask.length-1,end+12);
+  const last=out[out.length-1];
+  if(last&&a<=last.hi+3)last.hi=Math.max(last.hi,b);
+  else out.push({lo:a,hi:b});
+  i=end+1;
+ }
+ return out;
+}
+async function loadPlot(sha,focus){
+ if(!sha||!scoreRun||!sessionId)return;
+ const seq=++requestSeq;
+ try{
+  const v=await api('plot/'+sha+'?run='+encodeURIComponent(scoreRun.run)+'&session_id='+encodeURIComponent(sessionId));
+  if(seq!==requestSeq)return;
+  wave=v;selectedSha=sha;
+  try{localStorage.setItem('tap-score-v2-file',sha)}catch(e){}
+  $('recordings').value=sha;lo=0;hi=wave.t.length-1;viewCenter=0;
+  selectedRange=null;candidates=computeCandidates();candidateIndex=-1;
+  $('fileInfo').textContent=v.record.kind+' · '+v.record.subtype+' · fold '+v.record.fold+' · '+num(v.t.length)+' samples · '+v.record.path;
+  $('reason').value=v.record.kind==='SWIPE'?'MOTION_ONLY':'OTHER';
+  $('reviewCounts').textContent=num(v.reviews.length)+' saved decisions';
+  $('reviewStatus').textContent='Original V10 TAP rows: '+num(v.baseline.filter(x=>x===1).length)+
+    ' · Human TAP rows: '+num(v.human.filter(x=>x===1).length)+
+    ' · Human NOT TAP rows: '+num(v.human.filter((x,i)=>x===1&&v.state[i]===0).length);
+  if(focus!=null){
+   let ix=candidates.findIndex(c=>c.lo<=focus&&c.hi>=focus);
+   if(ix<0)ix=candidates.findIndex(c=>c.lo>=focus);
+   if(ix>=0)selectCandidate(ix);else if(candidates.length)selectCandidate(0);
+   else setView(focus);
+  }else if(candidates.length)selectCandidate(0);
+  else setView(Math.floor(wave.t.length/2));
+  draw();controls();
+ }catch(e){error(e)}
+}
+function setView(center){
+ if(!wave)return;
+ viewCenter=Math.max(0,Math.min(wave.t.length-1,Math.floor(center)));
+ const requested=Number($('zoom').value)||wave.t.length;
+ const count=requested===0?wave.t.length:Math.min(wave.t.length,requested);
+ lo=Math.max(0,Math.min(wave.t.length-count,viewCenter-Math.floor(count/2)));
+ hi=Math.min(wave.t.length-1,lo+count-1);
+}
+function selectCandidate(i){
+ if(!candidates.length||!wave)return;
+ candidateIndex=Math.max(0,Math.min(candidates.length-1,i));
+ contextRange=candidates[candidateIndex];selectedRange=null;
+ setView(Math.floor((contextRange.lo+contextRange.hi)/2));
+ updateSelection();draw();controls();
+}
+function controls(){
+ const enabled=!!wave&&!busy&&!saving&&!!sessionId&&!!selectedRange&&rangeTouched;
+ $('tap').disabled=!enabled;$('notTap').disabled=!enabled;$('unsure').disabled=!enabled;
+ $('undo').disabled=!wave||busy||saving||!wave.reviews.length;
+ $('prevCandidate').disabled=!wave||candidateIndex<=0;
+ $('nextCandidate').disabled=!wave||candidateIndex<0||candidateIndex>=candidates.length-1;
+}
+let rangeTouched=false;
+function updateSelection(){
+ if(!wave)return;
+ if(!selectedRange){
+  $('decision').textContent=contextRange?'Candidate context · drag the exact event interval':'Select a candidate window';
+  $('selectionInfo').textContent=contextRange?
+   'Context samples '+contextRange.lo+'–'+contextRange.hi+'. Drag only the exact TAP contact or motion-only interval. The rest of this window will not be relabeled.':
+   'Choose a candidate or use Random audit to inspect low-scoring parts of the recording.';
+  return;
+ }
+ const a=selectedRange.lo,b=selectedRange.hi;
+ $('decision').textContent='Exact selected interval: samples '+a+'–'+b;
+ $('selectionInfo').textContent=(wave.t[a]/1000).toFixed(3)+' s – '+(wave.t[b]/1000).toFixed(3)+' s · '+(b-a+1)+
+  ' samples. Only this interval changes; surrounding samples keep their existing labels.';
+}
+function canvas(id){
+ const c=$(id),r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+ c.width=Math.max(1,Math.round(r.width*dpr));c.height=Math.max(1,Math.round(r.height*dpr));
+ const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
+ return {c,x,w:r.width,h:r.height};
+}
+function xAt(k,a,b,w){return 36+(k-a)*Math.max(1,w-48)/Math.max(1,b-a)}
+function draw(){
+ if(!wave)return;
+ const ov=canvas('overview'),q=canvas('detail'),n=wave.t.length,score=wave.score,base=wave.baseline;
+ ov.x.clearRect(0,0,ov.w,ov.h);ov.x.fillStyle='#171b20';ov.x.fillRect(0,0,ov.w,ov.h);
+ const oy=v=>ov.h-15-v*(ov.h-25);
+ ov.x.strokeStyle='#5c646d';ov.x.setLineDash([4,4]);ov.x.beginPath();ov.x.moveTo(30,oy(.5));ov.x.lineTo(ov.w-10,oy(.5));ov.x.stroke();ov.x.setLineDash([]);
+ for(let i=0;i<n;i++){
+  const x=xAt(i,0,n-1,ov.w);
+  if(base[i]===1){ov.x.fillStyle='#d3d9df';ov.x.fillRect(x,ov.h-7,2,4)}
+  if(wave.human[i]){ov.x.fillStyle='#fff';ov.x.fillRect(x,ov.h-12,2,3)}
+ }
+ ov.x.lineWidth=1.5;
+ for(let i=0;i<n-1;i++){
+  ov.x.strokeStyle=score[i]>=.5?'#78d5ad':'#f28d92';
+  ov.x.beginPath();ov.x.moveTo(xAt(i,0,n-1,ov.w),oy(score[i]));ov.x.lineTo(xAt(i+1,0,n-1,ov.w),oy(score[i+1]));ov.x.stroke();
+ }
+ ov.x.strokeStyle='#dce4ef';ov.x.strokeRect(xAt(lo,0,n-1,ov.w),2,Math.max(2,xAt(hi,0,n-1,ov.w)-xAt(lo,0,n-1,ov.w)),ov.h-4);
+
+ q.x.clearRect(0,0,q.w,q.h);q.x.fillStyle='#171b20';q.x.fillRect(0,0,q.w,q.h);
+ const top=15,split=q.h*.43,scoreY=v=>split-10-v*(split-top-14);
+ for(const v of [0,.5,1]){
+  const y=scoreY(v);q.x.strokeStyle=v===.5?'#d69e36':'#47515b';
+  q.x.setLineDash(v===.5?[5,4]:[]);q.x.beginPath();q.x.moveTo(34,y);q.x.lineTo(q.w-10,y);q.x.stroke();
+  q.x.fillStyle='#a6afb9';q.x.font='10px system-ui';q.x.fillText(v.toFixed(1),3,y+3);
+ }
+ q.x.setLineDash([]);
+ for(const r of wave.reviews){
+  const a=Math.max(lo,r.lo),b=Math.min(hi,r.hi);if(a>b)continue;
+  const x=xAt(a,lo,hi,q.w),z=xAt(b,lo,hi,q.w);
+  q.x.fillStyle=r.decision===1?'#78d5ad24':r.decision===0?'#f28d9224':'#e3c07624';
+  q.x.fillRect(x,top,Math.max(1,z-x),q.h-top-22);
+ }
+ if(contextRange){
+  const a=Math.max(lo,contextRange.lo),b=Math.min(hi,contextRange.hi);
+  if(a<=b){
+   q.x.fillStyle='#e3c0760c';q.x.fillRect(xAt(a,lo,hi,q.w),top,Math.max(2,xAt(b,lo,hi,q.w)-xAt(a,lo,hi,q.w)),q.h-top-22);
+   q.x.strokeStyle='#e3c076';q.x.setLineDash([5,4]);
+   q.x.strokeRect(xAt(a,lo,hi,q.w),top,Math.max(2,xAt(b,lo,hi,q.w)-xAt(a,lo,hi,q.w)),q.h-top-22);
+   q.x.setLineDash([]);
+  }
+ }
+ if(selectedRange){
+  const a=Math.max(lo,selectedRange.lo),b=Math.min(hi,selectedRange.hi);
+  if(a<=b){
+   q.x.fillStyle='#ffffff12';q.x.fillRect(xAt(a,lo,hi,q.w),top,Math.max(2,xAt(b,lo,hi,q.w)-xAt(a,lo,hi,q.w)),q.h-top-22);
+   q.x.strokeStyle='#fff';q.x.setLineDash([4,3]);
+   q.x.strokeRect(xAt(a,lo,hi,q.w),top,Math.max(2,xAt(b,lo,hi,q.w)-xAt(a,lo,hi,q.w)),q.h-top-22);
+   q.x.setLineDash([]);
+  }
+ }
+ for(let i=lo;i<hi;i++){
+  const a=score[i],b=score[i+1],x=xAt(i,lo,hi,q.w),z=xAt(i+1,lo,hi,q.w);
+  q.x.strokeStyle=(a+b)/2>=.5?'#78d5ad':'#f28d92';q.x.lineWidth=2;
+  q.x.beginPath();q.x.moveTo(x,scoreY(a));q.x.lineTo(z,scoreY(b));q.x.stroke();
+ }
+ q.x.fillStyle='#a6afb9';q.x.font='11px system-ui';q.x.fillText('TAP SCORE',36,12);
+ const laneTop=split+18,laneH=(q.h-split-48)/6;
+ const lanes=[...wave.acc,...wave.emg],names=['ACC X','ACC Y','ACC Z','EMG CH1','EMG CH2','EMG CH3'];
+ for(let j=0;j<6;j++){
+  const arr=lanes[j]||[];let mn=Infinity,mx=-Infinity;
+  for(let i=lo;i<=hi;i++){mn=Math.min(mn,arr[i]);mx=Math.max(mx,arr[i])}
+  if(!Number.isFinite(mn)||mx-mn<1e-6){mn=0;mx=1}
+  const y0=laneTop+j*laneH,y1=y0+laneH-4;
+  q.x.strokeStyle='#343b43';q.x.beginPath();q.x.moveTo(34,y1);q.x.lineTo(q.w-10,y1);q.x.stroke();
+  q.x.fillStyle='#a6afb9';q.x.font='10px system-ui';q.x.fillText(names[j],36,y0+9);
+  q.x.strokeStyle=j<3?['#69cdb8','#6badd8','#bba1df'][j]:['#e2c081','#dca073','#dca0b8'][j-3];
+  q.x.lineWidth=1.2;q.x.beginPath();
+  for(let i=lo;i<=hi;i++){
+   const x=xAt(i,lo,hi,q.w),y=y1-((arr[i]-mn)/(mx-mn))*(laneH-17);
+   if(i===lo)q.x.moveTo(x,y);else q.x.lineTo(x,y);
+  }
+  q.x.stroke();
+ }
+ q.x.fillStyle='#a6afb9';q.x.fillText((wave.t[lo]/1000).toFixed(2)+' s',36,q.h-5);
+ q.x.textAlign='right';q.x.fillText((wave.t[hi]/1000).toFixed(2)+' s',q.w-10,q.h-5);q.x.textAlign='left';
+}
+function sampleAt(canvasEl,event,a,b){
+ const r=canvasEl.getBoundingClientRect(),px=event.clientX-r.left;
+ return Math.max(a,Math.min(b,Math.round(a+(px-36)/Math.max(1,r.width-48)*(b-a))));
+}
+let dragStart=null;
+$('detail').onpointerdown=e=>{
+ if(!wave||busy||saving)return;
+ dragStart=sampleAt($('detail'),e,lo,hi);
+ $('detail').setPointerCapture(e.pointerId);
+};
+$('detail').onpointerup=e=>{
+ if(dragStart==null||!wave)return;
+ const end=sampleAt($('detail'),e,lo,hi);
+ selectedRange={lo:Math.min(dragStart,end),hi:Math.max(dragStart,end)};
+ rangeTouched=true;dragStart=null;updateSelection();draw();controls();
+};
+$('overview').onclick=e=>{
+ if(!wave)return;
+ const k=sampleAt($('overview'),e,0,wave.t.length-1);setView(k);draw();
+};
+async function saveDecision(decision){
+ if(!wave||!selectedRange||!rangeTouched||saving||busy)return;
+ const a=selectedRange.lo,b=selectedRange.hi;
+ const request=Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join('');
+ const reason=decision===1?'TAP':decision===-1?'UNCERTAIN':$('reason').value;
+ try{
+  saving=true;controls();
+  await api('review',{
+   session_id:sessionId,run:scoreRun.run,sha:selectedSha,lo:a,hi:b,
+   decision,positive:decision===1?[a,b]:null,reason,request
+  });
+  error(null);await loadPlot(selectedSha,b+1);await poll();
+ }catch(e){error(e)}finally{saving=false;controls()}
+}
+async function undo(){
+ if(!sessionId||saving||busy)return;
+ try{
+  saving=true;controls();
+  const result=await api('undo',{session_id:sessionId});
+  await loadPlot(result.cursor?.sha||selectedSha,result.cursor?.lo);
+  await poll();error(null);
+ }catch(e){error(e)}finally{saving=false;controls()}
+}
+function stepFile(delta){
+ const i=visible.findIndex(r=>r.sha===selectedSha),r=visible[i+delta];if(r)loadPlot(r.sha);
+}
+function stepCandidate(delta){
+ if(!candidates.length)return;
+ selectCandidate(Math.max(0,Math.min(candidates.length-1,candidateIndex+delta)));
+}
+function randomAudit(){
+ if(!wave)return;
+ const width=Math.min(Number($('zoom').value)||wave.t.length,128);
+ const start=Math.floor(Math.random()*Math.max(1,wave.t.length-width));
+ contextRange={lo:start,hi:Math.min(wave.t.length-1,start+width-1)};
+ selectedRange=null;rangeTouched=false;
+ setView(start+Math.floor(width/2));updateSelection();draw();controls();
+}
+function renderStudent(m){
+ $('model').hidden=!m;if(!m)return;
+ $('modelMetrics').replaceChildren(
+  metric('CV F1',pct(m.cv_f1)),metric('Fold 4 F1',pct(m.holdout_f1)),
+  metric('Model bytes',num(m.bytes)),metric('Readiness',m.readiness?.passed?'Passed':'Needs review')
+ );
+ $('modelInfo').textContent='Final model '+m.run+' · '+num(m.label_snapshot?.decisions)+' human decisions · '+num(m.label_snapshot?.reviewed_rows)+' reviewed samples · '+m.folder;
+}
+async function download(name){
+ if(!student)return;
+ try{
+  const r=await api('models/'+student.run+'/'+name,undefined,true);
+  const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }catch(e){error(e)}
+}
+$('login').onsubmit=e=>{
+ e.preventDefault();token=$('token').value;connected=true;
+ try{sessionStorage.setItem('v10-token',token)}catch(e){}
+ $('auth').hidden=true;poll();
+};
+$('createSession').onclick=createSession;
+$('resumeSession').onclick=resumeSession;
+$('sessionSelect').onchange=()=>{$('resumeSession').disabled=!$('sessionSelect').value};
+$('generate').onclick=generate;
+$('train').onclick=async()=>{
+ const trials=Number($('trials').value);
+ if(!Number.isSafeInteger(trials)||trials<1||trials>100000){error('Enter an integer from 1 to 100000 trials');return}
+ try{
+  saving=true;controls();
+  try{localStorage.setItem('tap-score-v2-trials',String(trials))}catch(e){}
+  await api('train',{session_id:sessionId,trials_per_family:trials});error(null);
+ }catch(e){error(e)}finally{saving=false;controls();await poll()}
+};
+$('recordings').onchange=()=>loadPlot($('recordings').value);
+$('filter').oninput=()=>{const old=selectedSha;refreshList(old);if(visible.length)loadPlot($('recordings').value)};
+$('prevFile').onclick=()=>stepFile(-1);$('nextFile').onclick=()=>stepFile(1);
+$('prevCandidate').onclick=()=>stepCandidate(-1);$('nextCandidate').onclick=()=>stepCandidate(1);
+$('randomAudit').onclick=randomAudit;
+$('tap').onclick=()=>saveDecision(1);$('notTap').onclick=()=>saveDecision(0);$('unsure').onclick=()=>saveDecision(-1);
+$('undo').onclick=undo;
+$('zoom').onchange=()=>{
+ try{localStorage.setItem('tap-score-v2-zoom',$('zoom').value)}catch(e){}
+ if(wave){setView(viewCenter);draw()}
+};
+$('downloadHeader').onclick=()=>download('TAP_EVENT.h');
+$('downloadReport').onclick=()=>download('report.json');
+$('downloadFeatures').onclick=()=>download('selected_features.json');
+$('trials').onchange=()=>{try{localStorage.setItem('tap-score-v2-trials',$('trials').value)}catch(e){}};
+window.addEventListener('resize',draw);
+document.addEventListener('keydown',e=>{
+ if(!wave||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(e.target.tagName))return;
+ if(e.key==='ArrowLeft')stepCandidate(-1);
+ else if(e.key==='ArrowRight')stepCandidate(1);
+ else if(e.key==='1')saveDecision(1);
+ else if(e.key==='2')saveDecision(0);
+ else if(e.key==='3')saveDecision(-1);
+ else if(e.key.toLowerCase()==='z')undo();
+});
+poll();setInterval(poll,3000);
+</script></body></html>

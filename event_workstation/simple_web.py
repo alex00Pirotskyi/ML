@@ -202,6 +202,8 @@ def create_app(st,token,*,no_auth=False):
     register_fit_check(app, st, protected, no_auth)
     from .lp_activity_web import register as register_lp_activity
     register_lp_activity(app, st, protected, no_auth)
+    from .tap_score_v2_web import register as register_tap_score_v2
+    register_tap_score_v2(app, st, protected, no_auth)
 
     @app.middleware("http")
     async def headers(request,call_next):

@@ -362,10 +362,15 @@ def write_one(job):
     try:
         df = pd.read_csv(src, low_memory=False)
         y_full = np.load(label_path)
-        y = thin_tap_rows(y_full, src.parent.name, share)
+        # TapOnMotion remains in its canonical TAP folder, but is trained
+        # with the strict SWIPE policy. SWIPE is still a mixed source of
+        # genuine TAP contacts and movement-only negatives; never lock the
+        # whole recording to NOT TAP.
+        logical_folder = F.tap_category(src.parent.name, src.name)
+        y = thin_tap_rows(y_full, logical_folder, share)
         if len(y) != len(df):
             raise RuntimeError(f"{len(y)} labels for {len(df)} rows")
-        w = row_weights(y_full, df["Timestamp"].to_numpy(np.float64), src.parent.name, src.name, *wts)
+        w = row_weights(y_full, df["Timestamp"].to_numpy(np.float64), logical_folder, src.name, *wts)
         if zone_path is not None and zone_path.is_file():
             mask=np.load(zone_path,allow_pickle=False)
             if mask.shape!=y.shape or mask.dtype!=np.bool_:raise ValueError("Invalid reviewed-zone row mask")

@@ -1,0 +1,115 @@
+# TAP SCORE V2 — Cross-fitted human review and binary training
+
+TAP SCORE V2 is an isolated workflow alongside V10. It does not delete or
+rewrite V10 recordings, labels, reviews, sessions, models or FIT CHECK data.
+Its review database and score runs live under the existing workstation state
+directory in tap_score_v2/.
+
+## Important category rule: SWIPE is mixed data
+
+SWIPE is NOT a hard-negative class. A SWIPE recording can contain real TAP
+contacts together with movement-only artifacts.
+
+- A human-confirmed contact interval in a SWIPE recording is TAP = 1.
+- A human-confirmed motion-only/no-contact interval is NOT TAP = 0.
+- An ambiguous interval is UNCERTAIN = -1 and is excluded from fitting.
+- No label is inferred for samples outside the exact selected interval.
+- The whole SWIPE recording is never automatically converted to NOT TAP.
+
+The original category remains available as metadata. The final binary model
+learns row-level TAP / NOT TAP labels, not a recording-folder shortcut.
+
+## Start
+
+1. Run the existing V10 scan first; TAP SCORE V2 refuses an unchecked inventory.
+2. Open /tap-score-v2 and create or resume a named review session.
+3. Generate cross-fitted scores.
+4. Review TAP and SWIPE development recordings. SWIPE files are shown first.
+5. Drag only the exact event interval, then choose TAP, NOT TAP or UNCERTAIN.
+6. For a SWIPE no-contact motion artifact, use the MOTION_ONLY reason.
+7. After making corrections, generate a fresh score run. Final training is
+   blocked until the score run includes the latest review revision.
+
+Candidate context is only a navigation aid. It is not labeled. Only the exact
+white selected interval changes; samples outside it retain their previous V10
+seed labels. This avoids accidentally marking another tap in the same moving
+recording as negative.
+
+## Cross-fitted score
+
+- One LightGBM score model is trained for each development fold.
+- Fold 1 is scored by a model trained on folds 2 and 3.
+- Fold 2 is scored by a model trained on folds 1 and 3.
+- Fold 3 is scored by a model trained on folds 1 and 2.
+- Each development sample receives one out-of-fold score.
+- Human decisions from the selected session are included only when fitting
+  the other folds; a recording is never scored by a model trained on its fold.
+- The score uses the V10 WL-free feature subset plus relative firmware
+  cload_lite inputs. Absolute/direct WL inputs are excluded.
+- The score is for review prioritization, not a label or calibrated probability.
+- Fold 4 is metadata-only during score generation. It is not opened, read,
+  scored, used for fitting or used for feature selection. Fold 0 is never opened.
+
+The scoring model is separate from the final firmware model. It never
+automatically promotes or rejects its own predictions.
+
+## Human review and persistence
+
+- TAP labels only the exact selected contact interval positive.
+- NOT TAP labels only the exact selected interval negative and records a reason.
+- UNCERTAIN labels only the exact selected interval -1.
+- Human decisions are saved immediately in a separate SQLite database.
+- Intervals cannot overlap another active decision; undo before changing an
+  earlier answer.
+- Undo reverses the latest decision in the selected session.
+- Sessions are independent and can be resumed from their last recording and
+  sample cursor.
+- Random audit windows allow inspection of low-scoring regions that candidate
+  selection may not surface.
+
+The final-training gate requires:
+- at least one human-confirmed TAP;
+- at least one human-confirmed NOT TAP;
+- at least one confirmed TAP interval in a SWIPE recording; and
+- at least one MOTION_ONLY/no-contact negative interval in a SWIPE recording.
+
+This is a technical smoke-test gate, not a claim that a tiny reviewed dataset
+is enough for a reliable model. Review examples across participants and
+recording types before relying on model performance.
+
+## Final binary training
+
+The final dataset is built from:
+- Original V10 binary seed labels for unreviewed samples.
+- Exact human TAP overrides (1).
+- Exact human NOT TAP overrides (0).
+- Exact uncertain intervals (-1), excluded from fitting.
+- Human-reviewed binary intervals protected from standard TAP row thinning
+  and given the existing human-review sample weight.
+- Existing hard-negative folders (Finger, Wrist, Arm, Band, Nothing) remain
+  locked negatives.
+- SWIPE remains mixed: both human TAP and human motion-only negative intervals
+  are trainable. The entire folder is never locked negative.
+
+TapOnMotion retains its canonical source path but is routed through the strict
+SWIPE training/weighting policy.
+
+The final model uses the existing standard binary pipeline:
+full feature candidate pool, no absolute/direct WL, relative cload_lite,
+differences, ratios, RFE, Optuna, binary F1, and export_plus. The existing
+100 KiB firmware model budget and native TAP_EVENT.h interface are retained.
+
+## Validation and safety
+
+- Fold 4 is read only by the standard final binary trainer as its unchanged
+  validation set. Human review cannot edit it.
+- Fold 0 is never opened.
+- Compare V10 and V2 on the same fold-4 recordings.
+- Keep per-class confusion matrices and consecutive probability-curve counts.
+- Original CSVs are read-only.
+- Score generation, review and final training share the workstation job lock.
+- V10 remains available as a fallback.
+
+Unreviewed samples retain V10 labels. TAP SCORE predictions are never silently
+used as ground truth. The first V2 model is a controlled, human-corrected
+baseline, not a claim that all labels have been independently verified.

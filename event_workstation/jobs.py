@@ -62,7 +62,10 @@ def worker(st,action,settings):
             atomic_json(st.path/"job.json",{"status":"running","action":action,"started":time.time(),"pid":os.getpid()})
             # Automatic self-learning is independent of all previous review
             # policies. Do not migrate or mutate the old event database.
-            if action!="selflearn" and not (action=="train" and settings.get("selflearn")):apply_truth_policy(st)
+            if action not in ("selflearn","tap_score_v2") and not (
+                action=="train" and (settings.get("selflearn") or settings.get("tap_score_v2"))
+            ):
+                apply_truth_policy(st)
             if action=="initialize":
                 scan(st)
                 expand_impacts(st)
@@ -77,13 +80,16 @@ def worker(st,action,settings):
             elif action=="selflearn":
                 from .selflearn import run
                 run(st,int(settings.get("rounds",3)))
+            elif action=="tap_score_v2":
+                from .tap_score_v2 import generate
+                generate(st,settings.get("session_id"))
             elif action=="verify":
                 if st.get("final_used"):raise RuntimeError("Final fold already opened")
                 refresh_acceptance(st)
             elif action=="train":
                 st.set("active_student",None)
                 from .binary_f1 import train
-                if not settings.get("selflearn"):
+                if not (settings.get("selflearn") or settings.get("tap_score_v2")):
                     expand_impacts(st)
                     if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
                         teacher(st)
@@ -104,7 +110,7 @@ def worker(st,action,settings):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--state",type=Path,required=True)
-    p.add_argument("action",choices=["initialize","teacher","verify","train","final","reference64","selflearn"])
+    p.add_argument("action",choices=["initialize","teacher","verify","train","final","reference64","selflearn","tap_score_v2"])
     p.add_argument("--settings",default="{}")
     a=p.parse_args()
     worker(State(a.state),a.action,json.loads(a.settings))

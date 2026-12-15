@@ -2,7 +2,7 @@ name: Tap event workstation smoke
 on:
   push:
     branches: [tap-event-workstation]
-    paths: ['event_workstation/**', 'train_event_regression.py', 'train_regression.py', 'select_tap_f1_features.py', 'tap_f1_features.py', 'export_plus.py', '.github/workflows/tap-event-workstation.yml']
+    paths: ['event_workstation/**', 'build_tap_f1_dataset.py', 'train_event_regression.py', 'train_regression.py', 'select_tap_f1_features.py', 'tap_f1_features.py', 'export_plus.py', '.github/workflows/tap-event-workstation.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r event_workstation/requirements.txt
-      - run: python -m compileall -q event_workstation train_event_regression.py train_regression.py select_tap_f1_features.py export_plus.py
+      - run: python -m compileall -q event_workstation build_tap_f1_dataset.py train_event_regression.py train_regression.py select_tap_f1_features.py export_plus.py
       - run: python -m pytest -q event_workstation/tests
       - name: Check browser JavaScript syntax
         run: |
@@ -52,3 +52,7 @@ jobs:
         run: |
           python -c "from pathlib import Path; s=Path('event_workstation/fit_check.html').read_text(); Path('/tmp/fit-check.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])"
           node --check /tmp/fit-check.js
+      - name: Check TAP SCORE V2 browser JavaScript syntax
+        run: |
+          python -c "from pathlib import Path; s=Path('event_workstation/tap_score_v2.html').read_text(); Path('/tmp/tap-score-v2.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])"
+          node --check /tmp/tap-score-v2.js

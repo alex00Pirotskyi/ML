@@ -255,10 +255,14 @@ def configure_trainer(trials_per_family=None):
     os.environ["TAP_F1_COMPUTE_FRAMES"]="1"
 
 def train(st,settings):
+    use_v2=bool(settings.get("tap_score_v2"))
     allow_unresolved=bool(settings.get("selflearn") and settings.get("allow_unresolved"))
     if settings.get("selflearn"):
         from .selflearn import training_gate
         training_gate(st,allow_unresolved=allow_unresolved)
+    elif use_v2:
+        from .tap_score_v2 import training_gate
+        training_gate(st,settings.get("tap_score_v2_session"))
     elif not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Initialize first")
     if st.get("final_used"):raise RuntimeError("Final fold already opened")
     trials_per_family=trial_count(settings.get("trials_per_family"))
@@ -284,13 +288,23 @@ def train(st,settings):
             client,records,corrections=training_records(st,allow_unresolved=allow_unresolved)
             stage("binary_labels")
             selflearn_run,summaries=copy_labels(st,records,label_dir,allow_unresolved=allow_unresolved)
-            # The standard RFE/builder still receives the canonical roadmap
-            # paths. Only its file reads are redirected to WL-free copies.
+        elif use_v2:
+            from .tap_score_v2 import copy_labels,training_records
+            sid=settings.get("tap_score_v2_session")
+            client,records,corrections=training_records(st,sid)
+            stage("binary_labels")
+            selflearn_run,summaries=copy_labels(st,records,label_dir,sid)
+        else:
+            client,records,corrections=canonical_records(st)
+        if selflearn_run is not None:
+            # Both reviewed workflows use the same immutable WL-free source
+            # manifest for the standard RFE / Optuna / export_plus pipeline.
             sources={}
             for rec,row in records:
                 df,_=read_df(data_path(row["path"]),row["sha"])
                 rel=B._rel(rec)
-                path,_=B.no_wl_copy(df,rel,row["sha"],st.path/"selflearn"/"DATA_TAP_NO_WL")
+                source_root=st.path/("tap_score_v2" if use_v2 else "selflearn")/"DATA_TAP_NO_WL"
+                path,_=B.no_wl_copy(df,rel,row["sha"],source_root)
                 sources[rel]=str(path.resolve())
             source_manifest=meta/"wl_free_sources.json"
             atomic_json(source_manifest,sources)
@@ -300,7 +314,7 @@ def train(st,settings):
                 group=[v for v in summaries if v["fold"]==fold]
                 by_fold[str(fold)]={key:sum(int(v[key]) for v in group) for key in ("rows","tap","not_tap","uncertain","human_resolved","boundary_ignored","boundary_promoted")}
             dev=[v for v in summaries if v["fold"] in (1,2,3)]
-            label_snapshot=dict(revision=selflearn_run["label_revision"],allow_unresolved=allow_unresolved,
+            label_snapshot=dict(revision=selflearn_run["label_revision"],allow_unresolved=allow_unresolved or use_v2,
                 development_rows=sum(int(v["rows"]) for v in dev),
                 excluded_uncertain_rows=sum(int(v["uncertain"]) for v in dev),
                 resolved_tap_rows=sum(int(v["tap"]) for v in dev),
@@ -308,9 +322,14 @@ def train(st,settings):
                 human_resolved_rows=sum(int(v["human_resolved"]) for v in dev),
                 boundary_ignored_rows=sum(int(v["boundary_ignored"]) for v in dev),
                 boundary_promoted_rows=sum(int(v["boundary_promoted"]) for v in dev),by_fold=by_fold)
+            if use_v2:
+                label_snapshot.update(
+                    tap_score_v2_session=sid,
+                    swipe_tap_decisions=selflearn_run["swipe_tap_decisions"],
+                    swipe_motion_only_negatives=selflearn_run["swipe_motion_only_negatives"])
+                review_revision=selflearn_run["label_revision"]
             print("F1 LABEL SNAPSHOT",json.dumps(label_snapshot),flush=True)
             corrections={}
-        else:client,records,corrections=canonical_records(st)
         # No row-level teacher from an older experiment (which may have
         # fitted on fold 0 or 4) is imported. Retain the corrections only.
         atomic_json(out/"events.json",{"policy":BINARY_POLICY,"review_revision":review_revision,
@@ -457,15 +476,17 @@ def train(st,settings):
                 "requested_models":S.TOP_MODELS,"exported_models":len(selected),
                 "export_errors":errors,"threshold_optimized":False},
             "validation_fold":S.VALID,"final_fold":S.FINAL,
-            "reference":("V10 self-learning labels; original V10 fold 4 validation; physical truth not independently established" if selflearn_run else
+            "reference":("TAP SCORE V2 cross-fitted score review; V10 seed labels with exact human interval overrides; fold 4 unchanged validation; SWIPE is mixed TAP/motion data" if use_v2 else
+                         "V10 self-learning labels; original V10 fold 4 validation; physical truth not independently established" if selflearn_run else
                          "Original pressed binary labels with human and independently gated teacher corrections; fold 4 development validation; physical truth not independently established"),
             "firmware":"Native binary TAP header and tap_* functions, not the experimental regression API"}
         atomic_json(out/"report.json",report)
         # Remove suggestions from the superseded regression student. Human
         # answers, current teacher and acceptance gates are not modified.
-        with st.connect() as c:
-            c.execute("DELETE FROM gold_mining")
-            c.execute("DELETE FROM gold_hard_negative")
+        if not use_v2:
+            with st.connect() as c:
+                c.execute("DELETE FROM gold_mining")
+                c.execute("DELETE FROM gold_hard_negative")
         stage("packaging",exported=len(selected),export_total=len(selected))
         S._bundle(out)
         st.set("latest_student",stamp)
