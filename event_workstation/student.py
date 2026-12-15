@@ -421,7 +421,8 @@ def rank(m,stress,caps,size):
     # and small size. No hidden threshold sweep.
     return (bool(a+b<=1e-12),-(a+b),
             min(m["recall"],stress["recall"],m["four_fraction"],stress["four_fraction"],
-                m["peak_near_one_fraction"],stress["peak_near_one_fraction"]),
+                m.get("peak_near_one_fraction",m["four_fraction"]),
+                stress.get("peak_near_one_fraction",stress["four_fraction"])),
             min(m["recall"],stress["recall"]),min(m["four_fraction"],stress["four_fraction"]),
             min(m.get("peak_near_one_fraction",m["four_fraction"]),
                 stress.get("peak_near_one_fraction",stress["four_fraction"])),m["double_both"],-size)
