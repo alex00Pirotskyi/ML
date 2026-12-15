@@ -1,114 +1,130 @@
-# TAP SCORE V2 — Cross-fitted human review and binary training
+# TAP peak learning — temporal regression
 
-TAP SCORE V2 is an isolated workflow alongside V10. It does not delete or
-rewrite V10 recordings, labels, reviews, sessions, models or FIT CHECK data.
-Its review database and score runs live under the existing workstation state
-directory in tap_score_v2/.
+TAP SCORE V2 is the review-priority and human-anchor interface for the final
+TAP temporal-regression student. It is isolated from V10's source recordings,
+labels, reviews and existing model artifacts. Review sessions and score runs
+live under the workstation state directory in `tap_score_v2/`.
 
-## Important category rule: SWIPE is mixed data
+## The model is temporal regression, not a row-wise binary classifier
 
-SWIPE is NOT a hard-negative class. A SWIPE recording contains real TAP
-contacts with motion artifacts. It is a TAP source, not a folder to reject.
+The final firmware model predicts a continuous TAP-readiness score for every
+sample. The target is a temporal shape:
 
-- A human-confirmed contact interval in a SWIPE recording is TAP = 1.
-- A clearly observed motion-only/no-contact interval, if one is present, is NOT TAP = 0.
-- An ambiguous interval is UNCERTAIN = -1 and is excluded from fitting.
-- We do not require a motion-only negative to exist inside every SWIPE recording; do not invent one.
-- No label is inferred for samples outside the exact selected interval.
-- The whole SWIPE recording is never automatically converted to NOT TAP.
+- Measured contact core: target **1.0** for several consecutive samples.
+- Onset and release shoulders: tapered readiness targets between 0 and 1.
+- Confirmed background: target 0.
+- Ambiguous or conflicting boundaries: -1, excluded from regression loss.
 
-The original category remains available as metadata. The final binary model
-learns row-level TAP / NOT TAP labels, not a recording-folder shortcut.
+The output is a readiness score, not a calibrated probability. Firmware clamps
+and quantizes it to Q20, then runs the existing four-sample gesture rule.
 
-## Start
+## Category policy
 
-1. Run the existing V10 scan first; TAP SCORE V2 refuses an unchecked inventory.
-2. Open /tap-score-v2 and create or resume a named review session.
-3. Generate cross-fitted scores.
-4. Review only TAP and SWIPE development recordings. SWIPE files are shown first.
-5. Clear V10 / cross-fit agreement is kept automatically: TAP positive events at score >= 0.95 (SWIPE >= 0.98), and V10-negative rows at score < 0.50.
-6. Only disagreements enter the anchor queue. The interface shows at most two decisions per recording: the strongest possible missed TAP (highest model-positive peak) and the weakest V10-positive event (lowest cross-fit support). If one type is absent, the next strongest disagreement fills the slot.
-7. Each anchor is placed at the highest TAP SCORE sample. For a V10-positive seed, the peak search also checks a small neighborhood because the V10 label may sit on the shoulder rather than at the actual score maximum.
-8. Press YES, NO or UNCERTAIN. Only that one peak sample is human-labeled. The surrounding waveform is context, not a manually labeled interval.
-9. After a batch of anchor decisions, generate fresh cross-fitted scores. The next cross-fit models include the human anchors in their training pools, then re-score the remaining rows. Clear agreements are kept automatically; only the strongest remaining disagreements are shown.
-10. Final training is blocked until the score run includes the latest review revision.
+- TAP and SWIPE are the only positive-source recording categories.
+- SWIPE is mixed data: real TAP contacts can occur with motion artifacts.
+- FINGER, WRIST, ARM, BAND and NOTHING are locked NOT TAP recordings.
+- A clear NOT TAP interval inside TAP/SWIPE can be useful, but a manual NO is
+  optional because the locked negative recordings provide negative training.
+- Never turn an entire SWIPE recording into NOT TAP.
+- Never infer labels for the whole recording from one positive anchor.
 
-This is active learning, not a requirement to approve every tap. The human supplies a small number of high-information event anchors; the cross-fit model learns from those anchors plus the existing V10 seed labels. The review queue is capped at two anchor decisions per recording per score run.
+## Review workflow
 
-There is no manual interval dragging or reason selection. The selected marker is the score maximum; the surrounding signal provides context. Nearby local maxima and score-positive regions separated by a short valley within 8 samples (~35 ms at 4.4 ms/sample) are grouped into one event. More widely separated peaks remain distinct, preserving fast double taps. Fragmented V10 positive runs separated by at most 4 samples are merged.
+1. Run the existing recording scan and teacher.
+2. Open `/tap-score-v2`; create or resume a review session.
+3. Generate cross-fitted review-priority scores. Each development fold is
+   scored only by models trained on the other two development folds.
+4. The queue shows at most two high-information anchors per recording per
+   score run: a likely missed TAP and a suspect existing positive event.
+5. The interface selects the score maximum. The operator only presses
+   YES, NO or UNCERTAIN; no manual interval drawing is required.
+6. After a review batch, regenerate scores so the next cross-fit round can
+   use the human anchors. Train the temporal regression student when the
+   score run matches the latest review revision.
 
-The automatic agreement thresholds reuse the existing workstation policy. They reduce review workload but are not independent physical ground truth: the cross-fit model was initially trained on V10 seed labels. Random audits and the final independent evaluation remain important.
+The two-anchor cap is a workload control, not proof that every event in a
+recording is correct. Random audits remain available. If the new regression
+model or a later score round finds important disagreements, review another
+batch rather than pretending the remaining rows are verified.
 
-FINGER, WRIST, ARM, BAND and NOTHING are locked negative categories. They never enter the review queue and cannot receive positive labels. TAP and SWIPE are the only reviewable sources; SWIPE is a TAP source with motion artifacts, not a folder to reject.
+## How a human peak becomes a temporal target
 
-## Cross-fitted score
+For YES, the saved point is an event anchor, not the final training label.
+During regression dataset construction:
 
-- One LightGBM score model is trained for each development fold.
-- Fold 1 is scored by a model trained on folds 2 and 3.
-- Fold 2 is scored by a model trained on folds 1 and 3.
-- Fold 3 is scored by a model trained on folds 1 and 2.
-- Each development sample receives one out-of-fold score.
-- Human decisions from the selected session are included only when fitting
-  the other folds; a recording is never scored by a model trained on its fold.
-- The score uses the V10 WL-free feature subset plus relative firmware
-  cload_lite inputs. Absolute/direct WL inputs are excluded.
-- The score is for review prioritization, not a label or calibrated probability.
-- Fold 4 is metadata-only during score generation. It is not opened, read,
-  scored, used for fitting or used for feature selection. Fold 0 is never opened.
+1. Search a narrow +/-20 ms neighborhood for the strongest measured ACC
+   excess peak. This corrects a score marker that sits on a peak's shoulder
+   without accidentally jumping to a nearby fast second tap.
+2. Use the measured ACC core around that maximum; do not fabricate a wider
+   core when the physical signal is too narrow.
+3. Require at least four consecutive observed samples spanning at least
+   three nominal sample intervals, with no timestamp gap above 1.5 runs.
+4. Assign target 1.0 to the measured core.
+5. Add tapered readiness shoulders (tight: 20 ms before / 30 ms after;
+   wide: 35 ms / 55 ms as an Optuna A/B target-shape experiment).
+6. Leave unresolved overlaps and disputed boundaries at -1.
 
-The scoring model is separate from the final firmware model. It never
-automatically promotes or rejects its own predictions.
+A YES therefore teaches the model a short, strong temporal plateau, not one
+isolated positive CSV row. NO creates a local negative event window around the
+anchor. UNCERTAIN masks its event neighborhood. Human decisions take priority
+over automatic seeds.
 
-## Human review and persistence
+## Cross-fitted review scores
 
-- A YES, NO or UNCERTAIN decision labels only the selected peak sample.
-- The score maximum is the anchor; the displayed waveform around it is context only.
-- Human decisions are saved immediately in a separate SQLite database.
-- Overlapping active decisions are rejected; undo before changing an earlier answer.
-- Undo reverses the latest decision in the selected session.
-- Sessions are independent and can be resumed from their last recording and sample cursor.
-- Random audit is optional and samples automatically kept events / low-score regions.
+- One LightGBM review-priority model per development fold.
+- Fold 1 is scored by a model trained on folds 2 and 3; similarly for folds 2
+  and 3.
+- Human anchors from the selected session are used only when fitting the
+  other folds; a recording is never scored by a model trained on its fold.
+- The score model is for finding candidate anchors. It is not the final
+  firmware model and its score is not treated as ground truth.
+- Fold 4 is not used to fit or score the review-priority models.
+- Fold 0 is never opened during development.
 
-The final-training gate requires:
-- at least one human-confirmed TAP;
-- at least one human-confirmed NOT TAP; and
-- at least one confirmed TAP anchor in a SWIPE recording.
+The review-priority score model starts from V10 labels, so its agreement with
+V10 is not independent physical truth. Human anchors, event morphology,
+negative recordings, audits and firmware-level validation are all necessary.
 
-A motion-only/no-contact negative inside SWIPE is useful only when a genuine example exists. It is not required.
+## Final temporal-regression student
 
-## Final binary training
+The final model is an XGBoost regressor trained on the continuous temporal
+targets above. It uses the existing causal ACC/EMG firmware feature schema,
+existing measured placement augmentation, tight-versus-wide target-shape
+search, Optuna and the compact C exporter.
 
-The final dataset is built from:
-- Original V10 binary seed labels for unreviewed samples.
-- Exact human TAP overrides (1).
-- Exact human NOT TAP overrides (0).
-- Exact uncertain intervals (-1), excluded from fitting.
-- Human-reviewed binary intervals protected from standard TAP row thinning
-  and given the existing human-review sample weight.
-- Existing hard-negative folders (Finger, Wrist, Arm, Band, Nothing) remain
-  locked negatives.
-- SWIPE remains mixed: both human TAP and human motion-only negative intervals
-  are trainable. The entire folder is never locked negative.
+- Default search: 60 Optuna trials (configurable from 1 to 200).
+- Static exported model-data budget: 14 KiB.
+- Candidate ranking prioritizes false-activation caps, firmware-replayed TAP
+  recall, four-sample Q20 peak support, near-one peak readiness, double-tap
+  success and model size.
+- Every candidate is replayed through the existing `tap_gestures` firmware
+  twin, including Q20 quantization, four-sample mean, FIRE=17/20,
+  SECOND=14/20, REARM=10/20 and the second-tap window.
+- The final `TAP_EVENT.h` is a continuous readiness output. It is not a
+  binary probability header and must not be installed without firmware ABI,
+  flash, cycle and on-device parity checks.
 
-TapOnMotion retains its canonical source path but is routed through the strict
-SWIPE training/weighting policy.
+The regression target core is 1.0. The model's predicted maximum is measured
+separately (near-one means >=0.98); the output is not calibrated as a
+probability. The actual firmware replay remains the decisive event-level
+metric.
 
-The final model uses the existing standard binary pipeline:
-full feature candidate pool, no absolute/direct WL, relative cload_lite,
-differences, ratios, RFE, Optuna, binary F1, and export_plus. The existing
-100 KiB firmware model budget and native TAP_EVENT.h interface are retained.
+## Evaluation and safety
 
-## Validation and safety
+- Folds 1–3: development training.
+- Fold 4: model selection / validation only; it is never human-reviewed or
+  used to fit the teacher/student.
+- Fold 0: final one-shot evaluation, kept sealed until explicit evaluation.
+- Report per-subtype TAP recall, placement-stress recall, false activations
+  per minute, latency, double-tap pair success, four-sample Q20 peak support,
+  near-one peak fraction and model bytes.
+- Keep FINGER, WRIST, ARM, BAND and NOTHING as locked negatives.
+- Original CSVs and V10 labels remain unchanged.
+- A regression model that misses the false-positive caps or readiness targets
+  is retained only with an explicit failure status, not declared production
+  ready.
 
-- Fold 4 is read only by the standard final binary trainer as its unchanged
-  validation set. Human review cannot edit it.
-- Fold 0 is never opened.
-- Compare V10 and V2 on the same fold-4 recordings.
-- Keep per-class confusion matrices and consecutive probability-curve counts.
-- Original CSVs are read-only.
-- Score generation, review and final training share the workstation job lock.
-- V10 remains available as a fallback.
-
-Unreviewed samples retain V10 labels. TAP SCORE predictions are never silently
-used as ground truth. The first V2 model is a controlled, human-corrected
-baseline, not a claim that all labels have been independently verified.
+The teacher, pointer/rhythm references and current model scores are silver or
+proxy evidence, not independently measured physical ground truth. Final
+acceptance still requires an independently verified event set and real
+device tests.
