@@ -171,6 +171,7 @@ def make_targets(t,events,kind,s,p,wide=False,diagnostics=None):
         weight[put]=(2. if r["human"]==1 else .6 if r["auto"]==1 and r["seed"]<0 else 1.)
         occupied|=ix
     y[conflict|(unknown&~gold_core)]=-1
+    weight[y<0]=0
     # Report events with a measured continuous four-run-duration core;
     # do not count an isolated surviving positive sample as trainable.
     def usable_core(a,b):
