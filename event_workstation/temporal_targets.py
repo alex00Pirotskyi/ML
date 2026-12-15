@@ -168,7 +168,8 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
             duplicates.append((r, near))
             continue
         close = next((a for a in accepted if abs(k-a["k"]) < CORE+3), None)
-        if close is not None and not human:
+        if close is not None and (not human or
+                (r["provenance"] == "human_legacy" and close["provenance"] == "human_v2")):
             # A nearby weaker silver hypothesis is not grounds for
             # throwing away a confirmed or stronger event.
             record(r, False, "silver_too_close_to_stronger_anchor")
@@ -225,8 +226,16 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
         k = _best(score, int(r["lo"]), int(r["hi"]))
         if _valid_core(t, k):
             ix = slice(k, k + CORE)
+            # A rejected V10 peak is precisely a reason to train a local
+            # zero. Only a separate seed run (not the reviewed run) blocks
+            # that extension. Unresolved positive candidates also block it.
+            foreign_seed = any(int(run[0]) < k+CORE and int(run[-1]) >= k
+                               and (int(run[-1]) < int(r["lo"]) or
+                                    int(run[0]) > int(r["hi"]))
+                               for run in _runs(baseline == 1))
+            other_positive = any(k <= a["k"] < k+CORE for a in candidates)
             if not (core_mask[ix].any() or explicit_unknown[ix].any() or
-                    (baseline[ix] == 1).any()):
+                    foreign_seed or other_positive):
                 y[ix] = 0.; w[ix] = 3.
                 human_no[ix] = True
 
@@ -236,16 +245,18 @@ def build(t, baseline, score, reviews, kind, signals, prepared, events=(), wide=
     # before a distinct subsequent accepted event.
     for i, r in enumerate(valid):
         k = r["k"]
-        next_k = valid[i + 1]["k"] if i + 1 < len(valid) else n
+        next_k = min((a["k"] for a in candidates if a["k"] >= k+CORE), default=n)
         tail = (.40, .20, .10) if wide else (.30, .10, 0.)
         for j, target in enumerate(tail, k + CORE):
             if j >= n or j >= next_k or not 0 < t[j] - t[j - 1] <= MAX_GAP:
                 break
             if core_mask[j] or human_no[j] or human_unknown[j]:
                 continue
-            # Do not assign shoulders over unrelated high score hypotheses.
-            if protected[j] and score[j] >= .50:
-                continue
+            # Teach release even when the old score stays high after the
+            # same peak. A new rising score after a valley is a separate
+            # unverified hypothesis, so stop rather than erase it.
+            if score[j] >= .50 and score[j-1] < .30:
+                break
             y[j] = max(float(y[j]), target)
             w[j] = max(float(w[j]), .6 if r["provenance"].startswith("human") else .35)
         record(r, True, "four_sample_readiness", CORE)
