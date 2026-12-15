@@ -73,18 +73,21 @@ experiments; the default is distinct from the V1 state.
    feedback leakage. Teacher/human disagreements remain high-priority.
    This is a conservative iterative supervised teacher, not a free-running
    pseudo-label self-training loop. Uncertain events can remain unresolved.
-6. Training & results -> confirm freeze -> Start regression training.
-   Fresh teacher if answers changed. Freeze event identities. Train
-   experimental causal regressors with measured half-power cores and tapered
-   readiness labels, tight vs wider tails, binary control, fixed 0.85 FIRE,
-   14 KiB compact exported arrays, existing placement augmentation and
-   firmware twin replay. The default per-kind negative cap is 1 false/min,
-   user-adjustable. Selection prioritizes meeting caps under stress; if none
-   passes, a best experimental model is retained with explicit failure status.
-7. Download experimental TAP_EVENT.h from the browser. It is a regression
-   output, NOT a drop-in binary probability header. Clamp to [0,1] and
-   quantize round(score*20) before calling the actual gesture rule. No automatic
-   firmware replacement. Validate on-device C ABI, flash/code/cycles and parity.
+6. For the final peak-anchor workflow, open /tap-score-v2. Generate cross-fitted
+   review scores, confirm a small number of peak anchors with YES / NO /
+   UNCERTAIN, then regenerate after a review batch. Train temporal regression
+   from the latest session. A YES anchor is shifted to the nearby measured ACC
+   maximum; the measured core receives target 1.0 and its onset/offset receive
+   tapered readiness targets. A narrow core is not artificially widened.
+   Fold 4 is used for model selection, not training. The default per-kind
+   negative cap is 1 false/min, user-adjustable. Selection prioritizes meeting
+   caps under placement stress; if none passes, the best candidate is retained
+   with an explicit failure status.
+7. Download TAP_EVENT.h from the browser. It is a continuous temporal
+   readiness output, not a calibrated probability or a binary classifier.
+   Clamp to [0,1], quantize round(score*20), and pass it to the existing
+   firmware gesture rule. No automatic firmware replacement. Validate the
+   C ABI, flash/code/cycles and Python/C/device parity.
 8. Optionally freeze and evaluate final fold 0 exactly once; thereafter the
    server blocks further edits/training in this state. Use an independent new
    reference dataset for further tuning.
@@ -92,12 +95,13 @@ experiments; the default is distinct from the V1 state.
 Fold 4 is development validation only (never reviewed/trained by teacher or
 student), fold 0 stays reserved until explicit evaluation. Physical truth is
 NOT established by traces, pointer, rhythm or model predictions. All replay
-results are weak-reference metrics. Four consecutive observed outputs >=.85
-are a conservative BLE-log proxy; exact four firmware inference runs require
-actual run-level logs. Core labels and taper values are proposed experimental
-targets; compare models before adoption. Known false positives and hard
-negative categories are reported separately. No result is production-ready
-without independent physical events and real device testing.
+results are weak-reference metrics. The trainer quantizes each regression output to
+Q20 and replays the exact four-sample moving-mean firmware rule (FIRE=17/20,
+SECOND=14/20, REARM=10/20). Real device run-level logs are still needed to
+confirm deployment parity. The measured 1.0 core and tapered shoulders are
+proposed temporal targets; compare models before adoption. Known false
+positives and hard-negative categories are reported separately. No result is
+production-ready without independent physical events and real device testing.
 
 ## State
 
@@ -112,7 +116,7 @@ state. If a worker is still running it is detected by the job lock.
 
 ## Standalone experimental trainer
 
-    python -m event_workstation.jobs --state event_workstation/state train
+    python -m event_workstation.jobs --state event_workstation/state regression
 
 This uses the same serialization lock as the browser. Use the browser to
 freeze decisions and control jobs, rather than running the standalone
