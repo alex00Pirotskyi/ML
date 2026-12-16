@@ -819,6 +819,12 @@ def train(st,settings):
                 v2_reviews_by_sha.setdefault(review["sha"],[]).append(review)
         if not any(int(r["decision"])==1 for rows in v2_reviews_by_sha.values() for r in rows):
             raise RuntimeError("No human-confirmed TAP anchors were found for temporal regression")
+        # Smart label check: groups whose random sample was clearly wrong are left out
+        # (their unanswered events become UNCERTAIN). Human reviews are never changed.
+        from . import smart_check as SC
+        smart=SC.policy_reviews(st,v2_session,v2_gate["run"])
+        for sha,extra in smart["reviews"].items():
+            if sha in eligible:v2_reviews_by_sha.setdefault(sha,[]).extend(extra)
     stamp=time.strftime("%Y%m%d-%H%M%S")+"-"+str(time.time_ns()%1000000)
     out=st.path/"students"/stamp;out.mkdir(parents=True)
     work=out/"_work";work.mkdir()
@@ -837,11 +843,13 @@ def train(st,settings):
     if v2_gate:
         v2_snapshot={k:v for k,v in v2_gate.items() if k not in ("session_id",)}
         v2_snapshot["session_id"]=v2_session
-        v2_snapshot["reviewed_recordings"]=len(v2_reviews_by_sha)
+        v2_snapshot["reviewed_recordings"]=sum(any(r.get("source")!=SC.POLICY for r in g) for g in v2_reviews_by_sha.values())
         atomic_json(out/"tap_score_v2_reviews.json",[
             {k:r[k] for k in ("seq","sha","lo","hi","decision","reason","created")}
-            for group in v2_reviews_by_sha.values() for r in group
+            for group in v2_reviews_by_sha.values() for r in group if r.get("source")!=SC.POLICY
         ])
+        atomic_json(out/"smart_check.json",smart["summary"])
+        v2_snapshot["smart_check"]={k:smart["summary"][k] for k in ("verified","wrong_upper_share","checks_done","left_out_events")}
     review_at_fit=st.get("review_revision",0)
     fit_at_fit=st.get("fit_revision",0)
     caps={k:float(settings.get(k,1.0)) for k in ("finger","fist","hand","other")}

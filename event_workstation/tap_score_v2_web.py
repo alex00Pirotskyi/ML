@@ -101,6 +101,12 @@ def register(app, st, protected, no_auth):
                 }
                 if session_id and full.get("session_id") == session_id:
                     review_diagnostics = V.review_diagnostics(st, session_id, require_continuous=True)
+                    if not review_diagnostics.get("error"):
+                        from . import smart_check as SC
+                        blocker = SC.training_blocker(st, session_id)
+                        if blocker:
+                            review_diagnostics["blockers"].append(blocker)
+                            review_diagnostics["ready"] = False
                     try:
                         stale = review_diagnostics["scores_stale"]
                         gate = V.regression_training_gate(st, session_id, require_continuous=True)
@@ -216,6 +222,10 @@ def register(app, st, protected, no_auth):
             raise HTTPException(409, "Wait for the active workstation job to finish")
         try:
             V.regression_training_gate(st, body.session_id, require_continuous=True)
+            from . import smart_check as SC
+            blocker = SC.training_blocker(st, body.session_id)
+            if blocker:
+                raise RuntimeError(blocker)
             return jobs.start("regression", {
                 "tap_score_v2_session": body.session_id,
                 "trials": body.trials_per_family,
@@ -248,4 +258,6 @@ def register(app, st, protected, no_auth):
             raise HTTPException(404, "Artifact not found")
         return FileResponse(path, filename=name, headers={"Cache-Control": "no-store"})
 
+    from .smart_check_web import register as register_smart_check
+    register_smart_check(app, st, protected, no_auth, jobs)
     return jobs

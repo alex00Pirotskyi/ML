@@ -9,8 +9,9 @@ in `tap_score_v2/`. Original recordings and prior model artifacts are not change
 1. Deterministic V10 impact localization, original `regression` confidence
    and `tap_id` identities. The active workflow does not consume `state`.
 2. Cross-fitted LightGBM **regressors**, trained on the original float profiles
-   corrected by saved human annotations. Review one likely missed event and one
-   suspect V10 event per recording; audits are also available.
+   corrected by saved human annotations. Verify the labels on **LABEL CHECK**
+   (`/tap-score-v2/check`): random pages of 12 events per label group instead of
+   every recording (see below). The per-recording review stays available.
 3. Freeze the reviewed continuous targets and associated sample weights.
 4. Extract standard firmware-compatible ACC/EMG diff, ratio and relative
    `cload_lite` candidates, with measured placement augmentation.
@@ -22,6 +23,54 @@ in `tap_score_v2/`. Original recordings and prior model artifacts are not change
    stress replay and static model bytes (14 KiB).
 7. Use `export_plus` to validate and export the compact C model.
    Independently verify on hardware and the sealed final fold.
+
+## Label check (smart verification)
+
+Nobody can look at every automatic label, so LABEL CHECK verifies them the way a
+quality inspector checks a lot: with random samples per group, and it stops as
+soon as every group is decided.
+
+Every candidate event of the development TAP/SWIPE recordings falls in one group
+per category (TAP, SWIPE):
+
+| Group | What it is | In training until checked |
+|---|---|---|
+| Auto TAP, model agrees | V10 event, teacher support ≥ 0.85 | TAP |
+| Auto TAP, model unsure | V10 event, support 0.50–0.85 | TAP |
+| Auto TAP, model disagrees | V10 event, support < 0.50 | TAP (down-weighted) |
+| Possible missed TAP, model sure / unsure | teacher peak ≥ 0.85 / 0.50–0.85, no V10 event | masked |
+
+Each group is shuffled once with a fixed random key, so the answered events of a
+group are always a simple random sample of it. A page shows the next 12 events of
+one group as small ACC / EMG / pointer plots around the event, with model scores
+and labels hidden. Keys: 1 TAP, 2 NOT TAP, 3 UNSURE, Enter saves the page, Z undo.
+Every answer is an ordinary V2 review at the event anchor, so the teacher and the
+trainer use it exactly like the per-recording review.
+
+A V10 group is decided by its sample (NOT TAP and UNSURE count as wrong; 95%
+Jeffreys bounds):
+
+- **kept**: at most 5% of its automatic TAP labels are wrong. Unchecked events stay.
+- **left out**: more than 5% are wrong. At training time its unchecked events become
+  UNCERTAIN (no loss). Nothing is promoted to TAP without a human YES.
+- after 8 pages (96 checks) the estimate decides, so the work is bounded:
+  at most 6 groups × 8 pages, typically 25–30 pages (about 300 checks).
+
+The next page comes from the undecided group with the most unchecked events times
+the width of its uncertainty. The page reports the expected number of wrong TAP
+labels left in training with a 95% upper bound, and the wrong share per subtype.
+Possible-missed groups are optional: confirming them adds TAPs, the rest stays
+masked. **Train temporal regression is blocked until every V10 group is decided.**
+
+The groups of a session are fixed by the score run current at its first check
+(regenerated scores move events between groups, and a sample only describes the
+group it was drawn from). Answers are saved against the latest scores. Training
+writes `smart_check.json` with the verdicts and the number of masked events.
+
+On the current development folds (14,485 candidate events, 10,175 V10 events),
+simulated checking took 24–30 pages on average (21–37 across runs), whether the
+automatic labels were clean or 2% / 8% / 50% wrong in the agree / unsure /
+disagree groups. The answers in that simulation were synthetic, not human.
 
 ## Targets
 

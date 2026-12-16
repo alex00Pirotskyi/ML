@@ -74,8 +74,11 @@ experiments; the default is distinct from the V1 state.
    This is a conservative iterative supervised teacher, not a free-running
    pseudo-label self-training loop. Uncertain events can remain unresolved.
 6. For the final peak-anchor workflow, open /tap-score-v2. Generate cross-fitted
-   review scores, confirm a small number of peak anchors with YES / NO /
-   UNCERTAIN, then regenerate after a review batch. Train temporal regression
+   review scores, then verify the labels on /tap-score-v2/check (LABEL CHECK):
+   random pages of 12 events per label group, 1 TAP / 2 NOT TAP / 3 UNSURE, until
+   every group is kept or left out (at most 8 pages per group, usually 25–30 pages
+   in total; see TAP_SCORE_V2.md). Training is blocked until the check is done.
+   Regenerate the scores once after checking. Train temporal regression
    from the latest session. A YES anchor is shifted to the nearby measured ACC
    maximum; the measured core receives target 1.0 and its onset/offset receive
    tapered readiness targets. A narrow core is not artificially widened.
