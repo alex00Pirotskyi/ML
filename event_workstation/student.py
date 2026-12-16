@@ -38,6 +38,7 @@ OPTUNA_TRIALS=60
 TOP_MODELS=10
 REGRESSION_POLICY="tap-score-v2-temporal-regression-v1"
 V10_CHECK_POLICY="v10-check-temporal-regression-v1"
+SELFLEARN_REGRESSION_POLICY="v10-selflearn-temporal-regression-v1"
 SEARCH_SEED=20261203
 RAW_ACC=[f"p_core->{slot}[{axis}][{z}]" for slot in
          ("acc_psd[0]","acc_psd[ACC_PSD_HISTORY_SIZE - 1]","acc_psd_mean","acc_rate")
@@ -411,7 +412,7 @@ def validation_records(st,fold,final=False,names=None):
             if final and contact_quality(df,contact)!="checked":continue
             t=df.Timestamp.to_numpy(float);t-=t[0]
             kind=F.tap_category(r["kind"],path.name) if names is not None else r["kind"]
-            sub="swipe" if kind!=r["kind"] else r["subtype"]
+            sub=subtype(kind,r["path"]) if kind=="TAP" else r["subtype"]
             refs,like=recording_refs(df,kind,path.name)
             if names is not None:
                 cols=RF.base_columns(RAW)
@@ -460,12 +461,12 @@ def _merge_v2_anchor_reviews(events,reviews,t,kind,sha):
     return out
 
 
-def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=None,v10_check=None):
+def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=None,v10_check=None,selflearn_data=None):
     """v10_check: V10 CHECK annotations by recording (v10_check.training_annotations). V10's own
     continuous profiles are the targets; no teacher score, no binary label."""
     with st.connect() as c:
         recs=list(c.execute("SELECT * FROM rec WHERE fold IN(1,2,3) AND quality='checked' ORDER BY sha"))
-    src=v2_score_run is not None or v10_check is not None
+    src=v2_score_run is not None or v10_check is not None or selflearn_data is not None
     robust=src and matrix_meta is not None
     continuous=False
     xx=[];yy=[];ww=[];priority_rows=[];fold_rows=[];hard_rows=[];file_rows=[];n=omitted=0
@@ -487,7 +488,7 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
             saved=expected[r["sha"]]
             if saved["path"]!=r["path"] or saved["fold"]!=r["fold"]:
                 raise RuntimeError("Score recording metadata changed: "+r["path"])
-            effective.append(dict(r,kind=saved["kind"],subtype=saved["subtype"]))
+            effective.append(dict(r,kind=saved["kind"],subtype=(subtype(saved["kind"],saved["path"]) if saved["kind"]=="TAP" else saved["subtype"])))
         recs=effective
     if v10_check is not None:
         from . import continuous_tap as CT
@@ -499,11 +500,26 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
         effective=[]
         for r in recs:
             if r["sha"] in prepared:
-                effective.append(dict(r,kind=prepared[r["sha"]]["kind"],subtype=prepared[r["sha"]]["subtype"]))
+                effective.append(dict(r,kind=prepared[r["sha"]]["kind"],subtype=(subtype(prepared[r["sha"]]["kind"],r["path"]) if prepared[r["sha"]]["kind"]=="TAP" else prepared[r["sha"]]["subtype"])))
             elif r["kind"] in POS:
                 raise RuntimeError("V10 labels are missing for "+r["path"]+"; press Prepare V10 labels again")
             else:
                 effective.append(dict(r))
+        recs=effective
+    if selflearn_data is not None:
+        from . import continuous_tap as CT
+        continuous=True
+        if not robust:
+            raise RuntimeError("V10 self-learning regression requires the standard regression feature pipeline")
+        expected={r["sha"]:r for r in selflearn_data["manifest"] if r["fold"] in DEV}
+        if set(expected)!={r["sha"] for r in recs}:
+            raise RuntimeError("Self-learning development inventory changed; rerun V10 self-learning")
+        effective=[]
+        for r in recs:
+            saved=expected[r["sha"]]
+            if saved["path"]!=r["path"] or saved["fold"]!=r["fold"]:
+                raise RuntimeError("Self-learning recording metadata changed: "+r["path"])
+            effective.append(dict(r,kind=saved["kind"],subtype=saved["subtype"]))
         recs=effective
     for i,r in enumerate(recs):
         path=data_path(r["path"])
@@ -515,6 +531,8 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
         t=s["t"]
         score=None
         event_ids=None
+        selflearn_state=None;selflearn_human=None;selflearn_history=[];v10_reviews=[];certainty=None
+        reviews_for_sampling=[]
         if v2_score_run is not None and (r["kind"] in POS or robust):
             from . import tap_score_v2 as V2
             path_score=V2._run_folder(st,v2_score_run)/"scores"/(r["sha"]+".npz")
@@ -533,18 +551,58 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
             elif robust:
                 # Locked negatives: rank hard rows by the ACC impact envelope (no teacher model).
                 score=VC.impact_score(df)
+        if selflearn_data is not None:
+            from . import continuous_tap as CT, selflearn_review as H, v10_check as VC
+            label_path=selflearn_data["folder"]/"labels"/(r["sha"]+".npz")
+            if not label_path.is_file():
+                raise RuntimeError("Self-learning labels are missing for "+r["path"])
+            with np.load(label_path,allow_pickle=False) as z:
+                if not np.array_equal(z["timestamp"],df["Timestamp"].to_numpy(np.int64)):
+                    raise RuntimeError("Self-learning timestamp mismatch: "+r["path"])
+                automatic=(z["automatic_state"] if "automatic_state" in z.files else z["state"]).copy()
+                if r["kind"] in POS:
+                    if "ml_prob_initial" not in z.files or "ml_prob" not in z.files:
+                        raise RuntimeError("Positive self-learning probability arrays are missing for "+r["path"]+"; if this is a newly recognized STRONG/MID TAP folder, rerun V10 self-learning before regression training")
+                    teacher=z["ml_prob_initial"].copy()
+                    final=z["ml_prob"].copy()
+                else:
+                    teacher=np.zeros(len(t),dtype=np.float32)
+                    final=np.zeros(len(t),dtype=np.float32)
+                certainty=z["certainty"].copy() if "certainty" in z.files else None
+            selflearn_history=selflearn_data["reviews"].get(r["sha"],[])
+            selflearn_state,selflearn_human,_,_=H.effective_labels(
+                automatic,selflearn_history,teacher,final,strict=(r["kind"]=="SWIPE"))
+            v10_reviews=selflearn_data["v10_check_reviews"].get(r["sha"],[])
+            reviews_for_sampling=v10_reviews+selflearn_history
+            if r["kind"] in POS:
+                baseline,event_ids=CT.v10_seed(df,path,r["kind"])
+            else:
+                baseline=np.zeros(len(t),dtype=np.float32)
+                event_ids=np.zeros(len(t),dtype=np.int64)
+                score=VC.impact_score(df)
         if src and r["kind"] in POS:
             reviews=((v2_reviews_by_sha if v2_score_run is not None else v10_check) or {}).get(r["sha"],[])
-            if continuous:
+            if selflearn_data is not None:
+                y,w,trace,stats=CT.build_selflearn(
+                    t,baseline,event_ids,selflearn_state,final,selflearn_history,v10_reviews,
+                    r["kind"],human_mask=selflearn_human,certainty=certainty)
+            elif continuous:
                 y,w,trace,stats=CT.build(t,baseline,event_ids,reviews,r["kind"],score,flat=wide)
             else:
                 y,w,trace,stats=TT.build(t,baseline,score,reviews,r["kind"],s,p,ev,wide,robust=robust)
             k=stats["unique_trainable_events"];skip=stats["untrainable_events"]
             totals.update(stats);by_kind[r["kind"]].update(stats);by_subtype[r["subtype"]].update(stats)
         else:
-            if v2_reviews_by_sha and r["sha"] in v2_reviews_by_sha:
-                ev=_merge_v2_anchor_reviews(ev,v2_reviews_by_sha[r["sha"]],t,r["kind"],r["sha"])
-            y,w,k,skip=make_targets(t,ev,r["kind"],s,p,wide)
+            if selflearn_data is not None:
+                y,w,trace,stats=CT.build_selflearn(
+                    t,baseline,event_ids,selflearn_state,final,selflearn_history,v10_reviews,
+                    r["kind"],human_mask=selflearn_human,certainty=certainty)
+                k=stats.get("unique_trainable_events",0);skip=stats.get("untrainable_events",0)
+                totals.update(stats);by_kind[r["kind"]].update(stats);by_subtype[r["subtype"]].update(stats)
+            else:
+                if v2_reviews_by_sha and r["sha"] in v2_reviews_by_sha:
+                    ev=_merge_v2_anchor_reviews(ev,v2_reviews_by_sha[r["sha"]],t,r["kind"],r["sha"])
+                y,w,k,skip=make_targets(t,ev,r["kind"],s,p,wide)
         n+=k;omitted+=skip
         # Stratified row sampling: all supervised positives/edges, dense
         # hard negatives, sparse quiet negatives. No recording IDs as features.
@@ -557,7 +615,8 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
                 center=float(e["human_at"] if e["human_at"] is not None else e["at"])
                 near|=abs(t-center)<=90
         if src and r["kind"] in POS:
-            for review in ((v2_reviews_by_sha if v2_score_run is not None else v10_check) or {}).get(r["sha"],[]):
+            reviews=reviews_for_sampling if selflearn_data is not None else ((v2_reviews_by_sha if v2_score_run is not None else v10_check) or {}).get(r["sha"],[])
+            for review in reviews:
                 if int(review["decision"])==0:
                     lo,hi=int(review["lo"]),int(review["hi"])
                     near[max(0,lo-4):min(len(t),hi+5)]=True
@@ -646,7 +705,9 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
         negative_mass=float(w[negative].sum(dtype=np.float64))
         scale=max(1.,min(20.,.15*negative_mass/max(core_mass,1.)))
         w[core]*=scale
-        info.update(target_policy=CT.TARGET_POLICY if continuous else TT.ROBUST_POLICY if robust else TT.POLICY,target_counts=dict(totals),
+        target_policy=(CT.SELFLEARN_TARGET_POLICY if selflearn_data is not None else
+                       CT.TARGET_POLICY if continuous else TT.ROBUST_POLICY if robust else TT.POLICY)
+        info.update(target_policy=target_policy,target_counts=dict(totals),
                     by_kind={a:dict(b) for a,b in by_kind.items()},
                     by_subtype={a:dict(b) for a,b in by_subtype.items()},
                     core_rows=int(core.sum()),negative_rows=int(negative.sum()),
@@ -699,10 +760,15 @@ def rank(m,stress,caps,size):
     a,missing=violation(m,caps);b,missing2=violation(stress,caps)
     # Strict cap first. Then robust peak coverage, actual firmware recall,
     # and small size. No hidden threshold sweep.
+    def subtype_floor(metrics_row):
+        values=[z["recall"] for k,z in metrics_row["by_kind"].items()
+                if k in ("normal","soft","strong","mid","double","fast240","slowpinch","swipe") and z.get("ref",0)>0 and z.get("recall") is not None]
+        return min(values) if values else 0.
+    magnitude_floor=min(subtype_floor(m),subtype_floor(stress))
     return (bool(a+b<=1e-12),-(a+b),
             min(m["recall"],stress["recall"],m["four_fraction"],stress["four_fraction"],
                 m.get("peak_near_one_fraction",m["four_fraction"]),
-                stress.get("peak_near_one_fraction",stress["four_fraction"])),
+                stress.get("peak_near_one_fraction",stress["four_fraction"]),magnitude_floor),
             min(m["recall"],stress["recall"]),min(m["four_fraction"],stress["four_fraction"]),
             min(m.get("peak_near_one_fraction",m["four_fraction"]),
                 stress.get("peak_near_one_fraction",stress["four_fraction"])),m["double_both"],-size)
@@ -710,9 +776,11 @@ def rank(m,stress,caps,size):
 def readiness(row,model_budget=BUDGET):
     """Proposed development targets, not a physical-ground-truth claim."""
     checks={}
-    for key,target in (("normal",.98),("soft",.95)):
+    for key,target in (("normal",.98),("soft",.95),("strong",.95),("mid",.95),("double",.95),("fast240",.95),("slowpinch",.95),("swipe",.95)):
         for mode in ("nominal","placement"):
             group=row[mode]["by_kind"].get(key,{})
+            if key not in ("normal","soft") and not group.get("ref",0):
+                continue
             value=group.get("recall")
             checks[f"{mode}_{key}_recall"]=dict(value=value,target=target,passed=bool(value is not None and value>=target))
     for mode in ("nominal","placement"):
@@ -829,7 +897,8 @@ def _bundle(out):
     tmp.replace(out/"models.zip")
 
 def train(st,settings):
-    if not st.get("scan_complete") or (not (settings.get("tap_score_v2_session") or settings.get("v10_check"))
+    selflearn_regression=bool(settings.get("selflearn_regression"))
+    if not st.get("scan_complete") or (not (settings.get("tap_score_v2_session") or settings.get("v10_check") or selflearn_regression)
                                        and not st.get("round")):
         raise RuntimeError("Scan the recordings first (legacy training also needs its teacher)")
     if st.get("final_used"):raise RuntimeError("Final fold already opened; use a new independent evaluation set for tuning")
@@ -837,7 +906,7 @@ def train(st,settings):
     trials=int(settings.get("trials",OPTUNA_TRIALS))
     if isinstance(settings.get("trials"),bool) or not 1<=trials<=200:
         raise ValueError("Regression trials must be an integer from 1 to 200")
-    budget_kib=settings.get("budget_kib",BUDGET//1024)
+    budget_kib=settings.get("budget_kib",100 if selflearn_regression else BUDGET//1024)
     if isinstance(budget_kib,bool) or not isinstance(budget_kib,int) or not 4<=budget_kib<=MAX_BUDGET//1024:
         raise ValueError("Model budget must be an integer from 4 to 100 KiB")
     budget=budget_kib*1024
@@ -862,7 +931,33 @@ def train(st,settings):
         from . import continuous_tap as CT
         from . import v10_check as VC
         v10c_reviews,v10c_summary=VC.training_annotations(st)
-    cont=bool(v2_session or v10c)
+    selflearn_data=None;selflearn_gate=None;selflearn_review_revision=0
+    if selflearn_regression:
+        if v2_session or v10c:raise ValueError("V10 self-learning regression is a separate training path")
+        from . import selflearn as M, selflearn_review as H, v10_check as VC
+        selflearn_gate=M.training_gate(st,allow_unresolved=True)
+        latest,folder,manifest=M.completed_round(st)
+        if latest["run"]!=selflearn_gate["run"]:
+            raise RuntimeError("The latest self-learning round changed; refresh the workstation")
+        requested=settings.get("selflearn_run")
+        if requested and requested!=latest["run"]:
+            raise RuntimeError("Open the latest completed V10 self-learning round")
+        selflearn_review_revision,selflearn_history=H.snapshot(st,latest["run"])
+        try:
+            v10_reviews,v10_summary=VC.training_annotations(st)
+            v10_check_digest=v10_summary["annotations_digest"]
+        except (ValueError,RuntimeError,OSError,KeyError) as exc:
+            v10_reviews={};v10_summary={"available":False,"reason":str(exc)}
+            v10_check_digest=None
+        dev=[r for r in manifest if r["fold"] in DEV]
+        if not any(r["kind"]=="TAP" for r in dev):
+            raise RuntimeError("V10 self-learning development set has no TAP recordings")
+        if not any(r["kind"]=="SWIPE" for r in dev):
+            raise RuntimeError("V10 self-learning development set has no SWIPE recordings")
+        selflearn_data=dict(run=latest["run"],folder=folder,manifest=manifest,
+                            reviews=selflearn_history,v10_check_reviews=v10_reviews,
+                            v10_check_summary=v10_summary,v10_check_digest=v10_check_digest,gate=selflearn_gate)
+    cont=bool(v2_session or v10c or selflearn_regression)
     stamp=time.strftime("%Y%m%d-%H%M%S")+"-"+str(time.time_ns()%1000000)
     out=st.path/"students"/stamp;out.mkdir(parents=True)
     work=out/"_work";work.mkdir()
@@ -889,7 +984,7 @@ def train(st,settings):
     if v10c:
         atomic_json(out/"v10_check.json",v10c_summary)
         atomic_json(out/"v10_check_annotations.json",[r for group in v10c_reviews.values() for r in group])
-    review_at_fit=st.get("review_revision",0)
+    review_at_fit=selflearn_review_revision if selflearn_regression else st.get("review_revision",0)
     fit_at_fit=st.get("fit_revision",0)
     caps={k:float(settings.get(k,1.0)) for k in ("finger","fist","hand","other")}
     if any(not math.isfinite(v) or v<=0 or v>60 for v in caps.values()):raise ValueError("invalid false/min cap")
@@ -902,7 +997,8 @@ def train(st,settings):
     try:
         # Generate each target variant once per immutable snapshot. Store
         # sampled matrices on disk; no duplicate giant arrays across trials.
-        for shape in ("tight","wide"):
+        shapes=("tight",) if selflearn_regression else ("tight","wide")
+        for shape in shapes:
             train_progress(out,"prepare_"+shape,total=trials)
             if v10c:
                 meta={}
@@ -913,6 +1009,40 @@ def train(st,settings):
                 print("PREFLIGHT PASSED",shape,"V10 CHECK trainable events",info["trainable_events"],
                       "human YES",info["target_counts"].get("human_yes",0),"NO",info["target_counts"].get("human_no",0),
                       "weight-0 annotations",info["target_counts"].get("human_uncertain",0),flush=True)
+                if feature_report is None:
+                    train_progress(out,"rfe_features",total=trials)
+                    names,feature_report=RF.select_features(X,y,meta["folds"],meta["hard"],RAW,work/"rfe",threads(),weights=w)
+                    validate_feature_schema_accessors(names)
+                    atomic_json(out/"selected_features.json",feature_report)
+                    print("RFE COMPLETE",len(names),"features",flush=True)
+                X=RF.transform(X,RF.base_columns(RAW),names)
+                np.save(work/f"{shape}_hard.npy",meta["hard"],allow_pickle=False)
+                info.update(selected_features=len(names))
+                del meta
+            elif selflearn_regression:
+                meta={}
+                X,y,w,info=assemble(st,False,matrix_meta=meta,selflearn_data=selflearn_data)
+                atomic_json(out/"label_summary.json",{**matrices,shape:info})
+                if not info.get("trainable_events"):
+                    raise RuntimeError("V10 self-learning regression: no trainable TAP/SWIPE events")
+                for kind in ("TAP","SWIPE"):
+                    subset=info["by_kind"].get(kind,{})
+                    if not subset.get("unique_trainable_events"):
+                        raise RuntimeError(f"V10 self-learning regression: no trainable {kind} events")
+                present_subtypes={subtype(r["kind"],r["path"]) for r in dev if r["kind"]=="TAP"}
+                for subtype in ("soft","strong","mid","double","fast240","slowpinch"):
+                    if subtype in present_subtypes and not info["by_subtype"].get(subtype,{}).get("unique_trainable_events"):
+                        raise RuntimeError(f"V10 self-learning regression: no trainable {subtype} TAP events")
+                if not info["target_counts"].get("negative_rows",0):
+                    raise RuntimeError("V10 self-learning regression: no supervised negative rows")
+                present_negative={r["kind"] for r in dev if r["kind"] in NEG}
+                for negative_kind in present_negative:
+                    if not info["by_kind"].get(negative_kind,{}).get("negative_rows"):
+                        raise RuntimeError(f"V10 self-learning regression: no negative training rows for {negative_kind}")
+                print("PREFLIGHT PASSED",shape,"V10 self-learning events",info["trainable_events"],
+                      "unknown rows masked",info["target_counts"].get("unknown_rows",0),
+                      "V10 CHECK annotations",sum(len(v) for v in selflearn_data["v10_check_reviews"].values()),
+                      flush=True)
                 if feature_report is None:
                     train_progress(out,"rfe_features",total=trials)
                     names,feature_report=RF.select_features(X,y,meta["folds"],meta["hard"],RAW,work/"rfe",threads(),weights=w)
@@ -974,12 +1104,17 @@ def train(st,settings):
         # Use both exporter-supported continuous tree regression families.
         # Seed a small set spanning the budget and asymmetric protection
         # weights. Avoid spending 10 trials on near-identical weak models.
-        seeds=[
+        seeds=([
+            ("xgb","tight",3,100,4.,1.),
+            ("lgbm","tight",4,100,4.,1.5),
+            ("xgb","tight",4,72,6.,2.),
+            ("lgbm","tight",3,144,6.,2.),
+        ] if selflearn_regression else [
             ("xgb","tight",3,100,4.,1.),
             ("lgbm","wide",4,100,4.,2.),
             ("xgb","wide",4,72,6.,2.),
             ("lgbm","tight",3,144,6.,1.),
-        ] if cont else [("xgb","tight",3,100,1.5,1.)]
+        ]) if cont else [("xgb","tight",3,100,1.5,1.)]
         for family,shape,depth,trees,core,hard in seeds[:trials]:
             seed=dict(target_shape=shape,max_depth=depth,n_estimators=trees,
                 core_weight=core,learning_rate=.10,
@@ -991,7 +1126,7 @@ def train(st,settings):
 
         def objective(trial):
             family=trial.suggest_categorical("family",["xgb","lgbm"]) if cont else "xgb"
-            shape=trial.suggest_categorical("target_shape",["tight","wide"])
+            shape=trial.suggest_categorical("target_shape",["tight"] if selflearn_regression else ["tight","wide"])
             larger=budget>BUDGET
             depth=trial.suggest_int("max_depth",2,(7 if larger else 5) if cont else 4)
             leaves=None
@@ -1112,12 +1247,18 @@ def train(st,settings):
         winner=selected[0]
         for name in ("TAP_EVENT.h","model.joblib","model_info.json"):
             shutil.copyfile(out/winner["folder"]/name,out/name)
-        report={"id":stamp,"pipeline":V10_CHECK_POLICY if v10c else REGRESSION_POLICY,"winner":winner,"trials":reports,"caps":caps,
+        report={"id":stamp,"pipeline":SELFLEARN_REGRESSION_POLICY if selflearn_regression else V10_CHECK_POLICY if v10c else REGRESSION_POLICY,"winner":winner,"trials":reports,"caps":caps,
                 "size_bytes":winner["size_bytes"],"export":winner["export"],
                 "round":st.get("round"),"snapshot_sha256":digest((out/"events.json").read_bytes()),
                 "status":winner["status"],"review_revision":review_at_fit,"fit_revision":fit_at_fit,
                 "budget_bytes":budget,
                 "tap_score_v2_session":v2_session,"tap_score_v2_review":v2_snapshot,"v10_check":v10c_summary,
+                "selflearn_run":selflearn_data["run"] if selflearn_regression else None,
+                "selflearn_regression":({"gate":selflearn_gate,"review_revision":review_at_fit,
+                    "v10_check_summary":selflearn_data["v10_check_summary"],
+                    "v10_check_annotations":sum(len(v) for v in selflearn_data["v10_check_reviews"].values()),
+                    "v10_check_digest":selflearn_data["v10_check_digest"]}
+                    if selflearn_regression else None),
                 "label_snapshot":v2_snapshot,
                 "readiness":winner["readiness"],"selected_models":selected,
                 "search":{"method":"Optuna TPE multi-objective temporal regression (XGBoost and LightGBM)" if cont else "Optuna TPE temporal regression","requested_trials":trials,
@@ -1125,8 +1266,10 @@ def train(st,settings):
                     "requested_models":TOP_MODELS,"exported_models":len(selected),
                     "export_errors":export_errors,"threshold_optimized":False},
                 "validation_fold":VALID,"final_fold":FINAL,
-                "reference":"fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing; fold 4 used for selection",
-                "target_policy":(VC.POLICY+" + "+CT.TARGET_POLICY) if v10c else CT.TARGET_POLICY if v2_session else "legacy measured ACC core",
+                "reference":("V10 self-learning final tri-state labels from development folds; original V10 continuous event profiles; -1 rows receive zero training weight; fold 4 used only for model selection" if selflearn_regression else
+                    "fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing; fold 4 used for selection"),
+                "target_policy":(CT.SELFLEARN_TARGET_POLICY if selflearn_regression else
+                    (VC.POLICY+" + "+CT.TARGET_POLICY) if v10c else CT.TARGET_POLICY if v2_session else "legacy measured ACC core"),
                 "feature_policy":RF.CONTINUOUS_POLICY if cont else "legacy fixed features",
                 "feature_count":len(names),
                 "label_diagnostics":matrices,
@@ -1137,7 +1280,8 @@ def train(st,settings):
         st.set("latest_student",stamp)
         train_progress(out,"mining",len(reports),total=trials,exported=len(selected),export_total=TOP_MODELS)
         if cont:
-            report["mining"]={"skipped":"V10 CHECK owns label checking" if v10c else "TAP SCORE V2 owns the next active-learning anchor queue"}
+            report["mining"]={"skipped":("V10 self-learning owns label updates; uncertain rows remain weight-zero" if selflearn_regression else
+                "V10 CHECK owns label checking" if v10c else "TAP SCORE V2 owns the next active-learning anchor queue")}
         else:
             try:
                 report["mining"]=mine_student(st,load(out/"model.joblib")["model"],stamp)
@@ -1160,10 +1304,22 @@ def final_eval(st):
     if not stamp:raise RuntimeError("Train first")
     if st.get("final_used"):raise RuntimeError("Final holdout already opened")
     out=st.path/"students"/stamp
+    saved=json.loads((out/"report.json").read_text())
+    if saved.get("pipeline")=="v10-selflearn-temporal-regression-v1":
+        if not saved.get("readiness",{}).get("passed"):
+            raise RuntimeError("Development-fold readiness thresholds were not met; the final holdout remains sealed")
+        from . import selflearn as M,selflearn_review as H,v10_check as VC
+        latest,_,_=M.completed_round(st)
+        current_review_revision,_=H.snapshot(st,saved["selflearn_run"])
+        try:current_v10_digest=VC.annotations_digest(st)
+        except (ValueError,RuntimeError,OSError,KeyError):current_v10_digest=None
+        expected_v10_digest=saved.get("selflearn_regression",{}).get("v10_check_digest")
+        if (latest["run"]!=saved["selflearn_run"] or current_review_revision!=saved.get("review_revision")
+                or current_v10_digest!=expected_v10_digest):
+            raise RuntimeError("V10 self-learning round, reviews, or V10 CHECK answers changed after training; retrain before opening the final holdout")
     # One-shot lock BEFORE reading final signals; even a failed eval consumes
     # the final holdout for development purposes.
     st.set("final_used",{"student":stamp,"time":time.time()})
-    saved=json.loads((out/"report.json").read_text())
     if saved.get("pipeline","").startswith("legacy-f1-"):
         from .binary_f1 import final_eval as binary_final_eval
         binary_final_eval(st,stamp)
@@ -1176,7 +1332,7 @@ def final_eval(st):
     rec=(validation_records(st,FINAL,final=True,names=names) if names is not None
          else validation_records(st,FINAL,final=True))
     from . import continuous_tap as CT
-    cadence_proxy=saved.get("target_policy") in (TT.POLICY,TT.ROBUST_POLICY,CT.TARGET_POLICY)
+    cadence_proxy=saved.get("target_policy") in (TT.POLICY,TT.ROBUST_POLICY,CT.TARGET_POLICY,CT.SELFLEARN_TARGET_POLICY)
     report={"nominal":metrics(model,rec,"nominal",cadence_proxy=cadence_proxy),
             "placement":metrics(model,rec,"stress",cadence_proxy=cadence_proxy),
             "reference":"weak repaired pointer/rhythm proxy; no physical truth",

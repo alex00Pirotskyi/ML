@@ -109,7 +109,7 @@ def worker(st,action,settings):
             # policies. Do not migrate or mutate the old event database.
             if action not in ("selflearn","tap_score_v2","v10_check") and not (
                 (action=="train" and (settings.get("selflearn") or settings.get("tap_score_v2"))) or
-                (action=="regression" and (settings.get("tap_score_v2_session") or settings.get("v10_check")))
+                (action=="regression" and (settings.get("tap_score_v2_session") or settings.get("v10_check") or settings.get("selflearn_regression")))
             ):
                 apply_truth_policy(st)
             if action=="initialize":
@@ -147,7 +147,7 @@ def worker(st,action,settings):
                 train(st,settings)
             elif action=="regression":
                 st.set("active_student",None)
-                if not (settings.get("tap_score_v2_session") or settings.get("v10_check")):
+                if not (settings.get("tap_score_v2_session") or settings.get("v10_check") or settings.get("selflearn_regression")):
                     expand_impacts(st)
                     if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
                         teacher(st)

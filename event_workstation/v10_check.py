@@ -528,7 +528,15 @@ def training_annotations(st):
                                           for g in s["groups"]],
                    human_yes=sum(d == 1 for d in ans.values()), human_no=sum(d == 0 for d in ans.values()),
                    human_unsure=sum(d == -1 for d in ans.values()))
+    payload=json.dumps(by_sha,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
+    summary["annotations_digest"]=hashlib.sha256(payload).hexdigest()
     return dict(by_sha), summary
+
+
+def annotations_digest(st):
+    """Stable fingerprint of every V10 CHECK answer and left-out annotation."""
+    _,summary=training_annotations(st)
+    return summary["annotations_digest"]
 
 
 def kinds(st):

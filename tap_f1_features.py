@@ -111,11 +111,14 @@ def is_wl_derived(name):
 
 
 def tap_category(folder,name):
-    """Keep the canonical file/fold identity, but route motion TAPs as SWIPE."""
+    """Normalize magnitude-labelled TAP folders and route motion TAPs as SWIPE."""
+    f=re.sub(r"[^A-Z0-9]","",str(folder).upper())
+    base="TAP" if f in ("STRONG","MID","MEDIUM","SOFT","DOUBLE","FAST240","SLOWPINCH","NORMAL",
+                       "TAPSTRONG","TAPMID","TAPMEDIUM","TAPSOFT","TAPDOUBLE","TAPFAST240","TAPSLOWPINCH","TAPNORMAL") else folder
     n=re.sub(r"[^a-z0-9]","",Path(name).name.lower())
-    if folder in ("TAP","SWIPE") and any(x in n for x in ("taponmotion","tapinmotion")):
+    if base in ("TAP","SWIPE") and any(x in n for x in ("taponmotion","tapinmotion")):
         return "SWIPE"
-    return folder
+    return base
 
 
 def assert_no_wl(names):

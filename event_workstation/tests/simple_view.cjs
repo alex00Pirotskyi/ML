@@ -13,6 +13,17 @@ assert.deepEqual(range(1000,999,64),[936,999]);
 assert.deepEqual(range(12,8,128),[0,11]);
 assert.deepEqual(range(1000,500,0),[0,999]);
 assert.deepEqual(range(1,0,64),[0,0]);
+assert.ok(html.includes('id="unsure"'));
+assert.ok(html.includes("$('unsure').onclick=()=>saveReview(-1)"));
+assert.ok(html.includes("'3':'unsure'"));
+assert.ok(html.includes("['tap','notTap','unsure']"));
+assert.ok(html.includes('id="finalEval"'));
+assert.ok(html.includes("Run final holdout (one-shot)"));
+assert.ok(html.includes("api('final-eval'"));
+console.log('One-shot final holdout control passed');
+
+console.log('Explicit UNSURE review control passed');
+
 console.log('Sample viewport controls passed');
 
 

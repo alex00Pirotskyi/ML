@@ -67,6 +67,14 @@ class Train(Undo):
     allow_unresolved:bool=False
     trials_per_family:int|None=Field(default=None,strict=True,ge=1,le=100000)
 
+class RegressionTrain(Undo):
+    run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
+    trials:int=Field(default=60,strict=True,ge=1,le=200)
+    budget_kib:int=Field(default=100,strict=True,ge=4,le=100)
+
+class FinalEval(BaseModel):
+    run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
+
 class View(Undo):
     visible_samples:Literal[0,32,64,128,160,256,512,1024,2048]
     show_channels:bool=False
@@ -173,12 +181,14 @@ def create_app(st,token,*,no_auth=False):
     app.add_middleware(GZipMiddleware,minimum_size=1024)
     jobs=Jobs(st);mutex=threading.RLock();gate_cache={}
     def gate():
-        return M.review_state(st,gate_cache)
+        state=M.review_state(st,gate_cache)
+        state["final_used"]=st.get("final_used")
+        return state
     def editable():
         if jobs.busy():raise HTTPException(409,"Wait for the active model job to complete")
         if st.get("final_used") or verification.is_active(st):raise HTTPException(409,"Review is frozen")
     def final_progress(job):
-        if job.get("action")!="train" or job.get("status")!="running":return None
+        if job.get("action") not in ("train","regression") or job.get("status")!="running":return None
         from . import student_artifacts as A
         run=st.get("active_student")
         if not run:return None
@@ -190,8 +200,27 @@ def create_app(st,token,*,no_auth=False):
         if not run:return None
         from . import student_artifacts as A
         report=A.read_json(st.path/"students"/run/"report.json",{})
-        if not report.get("selflearn_run") or report.get("pipeline")!=M.POLICY:return None
-        return dict(id=run,folder=str(st.path/"students"/run),report=report)
+        if not report.get("selflearn_run") or report.get("pipeline") not in (M.POLICY,"v10-selflearn-temporal-regression-v1"):return None
+        stale_review=False;current_review_revision=None
+        if report.get("pipeline")=="v10-selflearn-temporal-regression-v1":
+            from . import v10_check as VC
+            try:
+                latest,_,_=M.completed_round(st)
+                current_review_revision,_=H.snapshot(st,report["selflearn_run"])
+                stale_review=(latest["run"]!=report["selflearn_run"] or
+                              current_review_revision!=report.get("review_revision"))
+            except (ValueError,RuntimeError,OSError,KeyError):
+                stale_review=True
+            try:
+                current_v10_digest=VC.annotations_digest(st)
+            except (ValueError,RuntimeError,OSError,KeyError):
+                current_v10_digest=None
+            expected_v10_digest=report.get("selflearn_regression",{}).get("v10_check_digest")
+            stale_review=stale_review or current_v10_digest!=expected_v10_digest
+        final_report=A.read_json(st.path/"students"/run/"final_report.json",None)
+        return dict(id=run,folder=str(st.path/"students"/run),report=report,
+                    stale_review=stale_review,current_review_revision=current_review_revision,
+                    final_used=st.get("final_used"),final_report=final_report)
     def auth(authorization:str=Header(default="")):
         if not no_auth and not hmac.compare_digest(authorization.encode(),("Bearer "+token).encode()):
             raise HTTPException(401,"Invalid access token")
@@ -381,15 +410,60 @@ def create_app(st,token,*,no_auth=False):
                 return jobs.start("train",settings)
             except (ValueError,RuntimeError,OSError) as e:raise HTTPException(409,str(e)) from e
 
+    @app.post("/api/train-regression",dependencies=protected)
+    def train_regression(body:RegressionTrain):
+        with mutex:
+            editable()
+            try:
+                H.open_session(st,body.session_id)
+                g=M.training_gate(st,gate_cache,allow_unresolved=True)
+                if body.run!=g["run"]:raise RuntimeError("Open the latest completed V10 self-learning round")
+                settings={"selflearn_regression":True,"selflearn_run":body.run,
+                          "trials":body.trials,"budget_kib":body.budget_kib}
+                return jobs.start("regression",settings)
+            except (ValueError,RuntimeError,OSError) as e:raise HTTPException(409,str(e)) from e
+
+    @app.post("/api/final-eval",dependencies=protected)
+    def final_eval(body:FinalEval):
+        with mutex:
+            editable()
+            try:
+                if body.run!=st.get("latest_student"):
+                    raise RuntimeError("The selected regression candidate is not the latest model")
+                if st.get("final_used"):
+                    raise RuntimeError("The final holdout has already been opened")
+                from . import student as Student,student_artifacts as A
+                report=A.read_json(st.path/"students"/body.run/"report.json",{})
+                if report.get("pipeline")!="v10-selflearn-temporal-regression-v1":
+                    raise RuntimeError("Final holdout evaluation is available only for the V10 self-learning regression candidate")
+                if not report.get("readiness",{}).get("passed"):
+                    raise RuntimeError("Development-fold readiness thresholds were not met; final holdout remains sealed")
+                Student.final_eval(st)
+                final_report=A.read_json(st.path/"students"/body.run/"final_report.json",{})
+                return dict(id=body.run,final_report=final_report,final_used=st.get("final_used"))
+            except (ValueError,RuntimeError,OSError,KeyError) as e:
+                raise HTTPException(409,str(e)) from e
+
     @app.get("/api/models/{run}",dependencies=protected)
     def models(run:str):
         from . import student_artifacts as A
         try:
             file=A.artifact_path(st,run,"models.zip")
             report=A.read_json(file.parent/"report.json",{})
-            if not report.get("selflearn_run") or report.get("pipeline")!=M.POLICY:raise ValueError("Train a fresh WL-free V10 model first")
+            if not report.get("selflearn_run") or report.get("pipeline") not in (M.POLICY,"v10-selflearn-temporal-regression-v1"):
+                raise ValueError("Train a fresh V10 self-learning regression model first")
+            if report.get("pipeline")=="v10-selflearn-temporal-regression-v1":
+                from . import v10_check as VC
+                latest,_,_=M.completed_round(st)
+                current_revision,_=H.snapshot(st,report["selflearn_run"])
+                try:current_v10_digest=VC.annotations_digest(st)
+                except (ValueError,RuntimeError,OSError,KeyError):current_v10_digest=None
+                expected_v10_digest=report.get("selflearn_regression",{}).get("v10_check_digest")
+                if (latest["run"]!=report["selflearn_run"] or current_revision!=report.get("review_revision")
+                        or current_v10_digest!=expected_v10_digest):
+                    raise HTTPException(409,"V10 self-learning round, reviews, or V10 CHECK answers changed after this model was trained; retrain before downloading")
             return FileResponse(file,filename="models.zip")
-        except (ValueError,OSError) as e:raise HTTPException(404,str(e)) from e
+        except (ValueError,RuntimeError,OSError,KeyError) as e:raise HTTPException(404,str(e)) from e
 
     @app.get("/api/recordings",dependencies=protected)
     def recordings(run:str=Query(pattern=r"^\d{8}-\d{6}-\d+$")):
