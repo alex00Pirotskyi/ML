@@ -24,6 +24,7 @@ from .engine import (ROOT,State,SELECT,LIGHT,DEV,VALID,FINAL,POS,NEG,TS,LG,diges
 import tap_f1_features as F
 import tap_f1_augment as AUG
 from . import regression_features as RF
+from . import magnitude_audit as MA
 from export_plus import estimate_compact_tree_payload,export_to_c_header,validate_feature_schema_accessors
 sys.path.insert(0,str(ROOT/"research"/"gesture"))
 import tap_gestures as TG
@@ -466,7 +467,7 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
     src=v2_score_run is not None or v10_check is not None
     robust=src and matrix_meta is not None
     continuous=False
-    xx=[];yy=[];ww=[];priority_rows=[];fold_rows=[];hard_rows=[];file_rows=[];n=omitted=0
+    xx=[];yy=[];ww=[];priority_rows=[];fold_rows=[];hard_rows=[];file_rows=[];mismatch_rows=[];n=omitted=0
     totals=Counter();by_kind=defaultdict(Counter);by_subtype=defaultdict(Counter)
     if v2_score_run is not None:
         from . import tap_score_v2 as V2
@@ -497,11 +498,12 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
         effective=[]
         for r in recs:
             if r["sha"] in prepared:
-                effective.append(dict(r,kind=prepared[r["sha"]]["kind"],subtype=prepared[r["sha"]]["subtype"]))
+                effective.append(dict(r,kind=prepared[r["sha"]]["kind"],subtype=prepared[r["sha"]]["subtype"],
+                                      magnitude=prepared[r["sha"]].get("magnitude","unspecified")))
             elif r["kind"] in POS:
                 raise RuntimeError("V10 labels are missing for "+r["path"]+"; press Prepare V10 labels again")
             else:
-                effective.append(dict(r))
+                effective.append(dict(r,magnitude="unspecified"))
         recs=effective
     for i,r in enumerate(recs):
         path=data_path(r["path"])
@@ -531,8 +533,14 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
             elif robust:
                 # Locked negatives: rank hard rows by the ACC impact envelope (no teacher model).
                 score=VC.impact_score(df)
+        reviews=((v2_reviews_by_sha if v2_score_run is not None else v10_check) or {}).get(r["sha"],[]) if r["kind"] in POS else []
+        magnitude_mismatch=np.zeros(len(t),bool)
+        if v10_check is not None:
+            for review in reviews:
+                if review.get("magnitude_mismatch"):
+                    k=int(review["lo"])
+                    magnitude_mismatch[max(0,k-8):min(len(t),k+9)]=True
         if src and r["kind"] in POS:
-            reviews=((v2_reviews_by_sha if v2_score_run is not None else v10_check) or {}).get(r["sha"],[])
             if continuous:
                 y,w,trace,stats=CT.build(t,baseline,event_ids,reviews,r["kind"],score,flat=wide)
             else:
@@ -597,6 +605,7 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
                 fold_rows.append(np.full(len(ix),r["fold"],np.int8))
                 hard_rows.append(hard[ix].copy())
                 file_rows.append(np.full(len(ix),i,np.int32))
+                mismatch_rows.append(magnitude_mismatch[ix].copy())
         else:
             xx.append(features(df)[ix]);yy.append(y[ix]);ww.append(w[ix])
             if v2_score_run is not None:
@@ -608,9 +617,16 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
     if not xx or (n==0 and not src):raise RuntimeError("No trainable positive events")
     X=np.concatenate(xx);y=np.concatenate(yy);w=np.concatenate(ww)
     del xx,yy,ww
+    magnitude_balance_report=None
     if robust:
         folds=np.concatenate(fold_rows);hard_flags=np.concatenate(hard_rows);file_ids=np.concatenate(file_rows)
-        del fold_rows,hard_rows,file_rows
+        if v10_check is not None:
+            mismatch_flags=np.concatenate(mismatch_rows)
+            row_kinds=np.asarray([recs[int(fid)]["kind"] for fid in file_ids],dtype=object)
+            row_magnitudes=np.asarray([recs[int(fid)].get("magnitude","unspecified") for fid in file_ids],dtype=object)
+            w,magnitude_balance_report=MA.balance_positive_weights(
+                y,w,row_kinds,row_magnitudes,mismatch_flags)
+        del fold_rows,hard_rows,file_rows,mismatch_rows
     # Limit memory deterministically while preserving positives and hard negatives.
     # Selection only on development recordings.
     if len(y)>600000:
@@ -647,6 +663,7 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
         info.update(target_policy=CT.TARGET_POLICY if continuous else TT.ROBUST_POLICY if robust else TT.POLICY,target_counts=dict(totals),
                     by_kind={a:dict(b) for a,b in by_kind.items()},
                     by_subtype={a:dict(b) for a,b in by_subtype.items()},
+                    magnitude_balance=magnitude_balance_report,
                     core_rows=int(core.sum()),negative_rows=int(negative.sum()),
                     shoulder_rows=int(((y>0)&~core).sum()),core_weight_scale=scale,
                     core_mass_before=core_mass,negative_mass=negative_mass,

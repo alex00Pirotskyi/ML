@@ -32,9 +32,9 @@ from pathlib import Path
 
 import numpy as np
 
-from . import engine as E
+from . import engine as E, magnitude_audit as MA
 
-POLICY = "v10-check-v1"
+POLICY = "v10-check-magnitude-audit-v2"
 ROOT_NAME = "v10_check"
 PAGE = 12              # events per check page
 TOLERANCE = 0.05       # a group is kept when <= 5% of its V10 targets are wrong
@@ -45,12 +45,13 @@ WARMUP_MS = 1100.0     # rows the trainer never uses (feature history warm-up)
 IMPACT_SPACING_MS = 100.0
 IMPACT_GUARD_ROWS = 8  # an impact this close to a press search window belongs to the press
 MASK_MS = 60.0         # weight-0 half window around an impact without press when it is left out or UNSURE
-WINDOW_MS = 600.0      # thumbnail half width
+WINDOW_MS = 1500.0     # wider human-review context: +/- 1.5 s
 DRAWS = 4000
 
 GROUPS = (
     ("v10_clear", "V10 TAP, clear impact", 1),
     ("v10_borderline", "V10 TAP, borderline impact", 1),
+    ("swipe_motion_audit", "SWIPE, stricter motion-artifact audit", 1),
     ("press_no_tap", "Press, V10 found no tap", 0),
     ("impact_no_press", "Impact without press", 0),
 )
@@ -84,6 +85,10 @@ def connect(st):
     c = sqlite3.connect(root(st) / "decisions.sqlite3", timeout=60)
     c.row_factory = sqlite3.Row
     c.executescript(SCHEMA)
+    # Existing workstation states get a non-destructive additive migration.
+    columns = {row[1] for row in c.execute("PRAGMA table_info(decision)")}
+    if "magnitude_mismatch" not in columns:
+        c.execute("ALTER TABLE decision ADD COLUMN magnitude_mismatch INTEGER NOT NULL DEFAULT 0")
     return c
 
 
@@ -144,10 +149,50 @@ def impacts_outside_presses(t, df, reports):
     return sorted(kept)
 
 
+def swipe_motion_audit_reasons(ev, magnitude):
+    """Stricter SWIPE diagnostics used only to prioritize human review.
+
+    These checks never rewrite V10's accepted target. Soft SWIPEs use a
+    deliberately more permissive diagnostic profile so real soft contacts
+    are not automatically discarded as motion artifacts.
+    """
+    profiles = {
+        "strong": dict(ratio=1.95, score=9.0, total_ratio=1.40, dominance=1.40,
+                       prominence=4.75, width=10, support=3, dominant_rows=0.60),
+        "mid": dict(ratio=1.90, score=8.75, total_ratio=1.35, dominance=1.35,
+                    prominence=4.50, width=10, support=3, dominant_rows=0.60),
+        "soft": dict(ratio=1.80, score=8.25, total_ratio=1.32, dominance=1.28,
+                     prominence=4.10, width=12, support=2, dominant_rows=0.50),
+        "unspecified": dict(ratio=1.90, score=8.75, total_ratio=1.35, dominance=1.35,
+                            prominence=4.50, width=10, support=3, dominant_rows=0.60),
+    }
+    gate = profiles.get(magnitude, profiles["unspecified"])
+    checks = (
+        ("dominant_rest_ratio", gate["ratio"], "min"),
+        ("dominant_rest_score", gate["score"], "min"),
+        ("total_rest_ratio", gate["total_ratio"], "min"),
+        ("dominance_over_second_axis", gate["dominance"], "min"),
+        ("local_prominence_sigma", gate["prominence"], "min"),
+        ("impact_width_samples", gate["width"], "max"),
+        ("support_samples", gate["support"], "min"),
+        ("dominant_rows_fraction", gate["dominant_rows"], "min"),
+    )
+    reasons = []
+    for field, threshold, mode in checks:
+        value = ev.get(field)
+        if value is None or not np.isfinite(value):
+            reasons.append(field + ":missing")
+        elif (mode == "min" and value < threshold) or (mode == "max" and value > threshold):
+            reasons.append(f"{field}:{value:.3g}<{threshold:g}" if mode == "min"
+                           else f"{field}:{value:.3g}>{threshold:g}")
+    return reasons
+
+
 def recording(df, path, kind):
     """V10 targets, signals for the thumbnails and the candidate events of one recording."""
     V10 = _v10()
     path = Path(path)
+    magnitude = MA.expected_magnitude(kind, path.name)
     _, reports, _, out = V10.process_positive_file(path, path.parent.parent, path, 1, strict_motion=kind == "SWIPE")
     if not np.array_equal(df["Timestamp"].to_numpy(), out["Timestamp"].to_numpy()):
         raise RuntimeError("V10 changed row alignment: " + path.name)
@@ -169,9 +214,17 @@ def recording(df, path, kind):
             if t[k] < WARMUP_MS:
                 continue
             m = margin(r)
-            events.append(dict(group="v10_clear" if m >= CLEAR_MARGIN else "v10_borderline", anchor=k,
+            audit_reasons = swipe_motion_audit_reasons(r, magnitude) if kind == "SWIPE" else []
+            group = "swipe_motion_audit" if audit_reasons else (
+                "v10_clear" if m >= CLEAR_MARGIN else "v10_borderline")
+            events.append(dict(group=group, anchor=k,
                                lo=int(r["label_start"]), hi=int(r["label_end"]), margin=round(m, 3),
-                               reason="accepted", key=f"tap:{int(round(t[k]))}"))
+                               magnitude=magnitude,
+                               dominant_rest_score=float(r["dominant_rest_score"]),
+                               total_rest_score=float(r["total_rest_score"]),
+                               swipe_audit_reasons=audit_reasons,
+                               reason="accepted" if not audit_reasons else "accepted; stricter SWIPE audit flagged",
+                               key=f"tap:{int(round(t[k]))}"))
         else:
             lo = int(r["search_start"]) if r["search_start"] is not None else int(r["press_index"])
             hi = int(min(len(t) - 1, r["search_end"])) if r["search_end"] is not None else \
@@ -184,12 +237,18 @@ def recording(df, path, kind):
             if t[k] < WARMUP_MS:
                 continue
             events.append(dict(group="press_no_tap", anchor=k, lo=min(lo, k), hi=max(hi, k), margin=None,
+                               magnitude=magnitude,
+                               dominant_rest_score=r.get("dominant_rest_score"),
+                               total_rest_score=r.get("total_rest_score"),
+                               swipe_audit_reasons=[],
                                reason=str(r["reason"])[:120],
                                key=f"press:{int(round(t[int(r['press_index'])]))}"))
     for k in impacts_outside_presses(t, out, reports):
         ix = np.flatnonzero(np.abs(t - t[k]) <= MASK_MS)
         events.append(dict(group="impact_no_press", anchor=k, lo=int(ix[0]), hi=int(ix[-1]), margin=None,
-                           reason="no press", key=f"impact:{int(round(t[k]))}"))
+                           magnitude=magnitude, dominant_rest_score=None, total_rest_score=None,
+                           swipe_audit_reasons=[], reason="no press",
+                           key=f"impact:{int(round(t[k]))}"))
     for e in events:
         e["t"] = float(t[e["anchor"]])
     arrays = dict(t=t, timestamp=timestamp, seed=seed, ids=ids, acc=acc, emg=emg, pointer=pointer)
@@ -217,10 +276,13 @@ def prepare(st):
         for e in found:
             key = row["sha"] + ":" + e["key"]
             e.update(key=key, order=_order(key), sha=row["sha"], kind=row["kind"], subtype=row.get("subtype", ""),
+                     magnitude=MA.expected_magnitude(row["kind"], Path(row["path"]).name),
                      path=row["path"], rows=len(arrays["t"]), fold=row["fold"])
             events.append(e)
         records.append(dict(sha=row["sha"], path=row["path"], fold=row["fold"], kind=row["kind"],
-                            subtype=row.get("subtype", ""), rows=len(arrays["t"])))
+                            subtype=row.get("subtype", ""),
+                            magnitude=MA.expected_magnitude(row["kind"], Path(row["path"]).name),
+                            rows=len(arrays["t"])))
         if i % 25 == 0 or i == len(rows):
             E.atomic_json(root(st) / "progress.json", dict(status="running", stage="v10", current=i,
                                                           total=len(rows), file=row["path"]))
@@ -263,10 +325,17 @@ def arrays(st, sha):
 
 # ------------------------------------------------------------------ decisions
 def answers(st):
-    """Latest active decision per event key."""
+    """Latest active TAP / NOT TAP / UNSURE decision per event key."""
     with connect(st) as c:
         rows = c.execute("SELECT key,decision FROM decision WHERE undone IS NULL ORDER BY seq").fetchall()
     return {r["key"]: int(r["decision"]) for r in rows}
+
+
+def mismatch_answers(st):
+    """Human-confirmed strength-label mismatches, separate from TAP truth."""
+    with connect(st) as c:
+        rows = c.execute("SELECT key,magnitude_mismatch FROM decision WHERE undone IS NULL ORDER BY seq").fetchall()
+    return {r["key"]: bool(r["magnitude_mismatch"]) for r in rows}
 
 
 def save(st, items):
@@ -284,17 +353,25 @@ def save(st, items):
             d = it.get("decision")
             if isinstance(d, bool) or d not in (-1, 0, 1):
                 raise ValueError("Decision must be 1 (TAP), 0 (NOT TAP) or -1 (UNSURE)")
+            mismatch = it.get("magnitude_mismatch", False)
+            if not isinstance(mismatch, bool):
+                raise ValueError("Magnitude mismatch must be true or false")
+            if mismatch and (d != 1 or e.get("magnitude") not in MA.MAGNITUDES or
+                             V10_TARGET.get(e.get("group"), 0) != 1):
+                raise ValueError("A magnitude mismatch requires a confirmed TAP in a STRONG/MID/SOFT recording")
             request = str(it.get("request") or "")
             if not 8 <= len(request) <= 128:
                 raise ValueError("Invalid request ID")
-            old = c.execute("SELECT key,decision FROM decision WHERE request=?", (request,)).fetchone()
+            old = c.execute("SELECT key,decision,magnitude_mismatch FROM decision WHERE request=?", (request,)).fetchone()
             if old:
-                if old["key"] != e["key"] or int(old["decision"]) != d:
+                if (old["key"] != e["key"] or int(old["decision"]) != d or
+                        bool(old["magnitude_mismatch"]) != mismatch):
                     raise ValueError("Request ID was already used")
                 continue
             c.execute("UPDATE decision SET undone=? WHERE key=? AND undone IS NULL", (now, e["key"]))
-            c.execute("INSERT INTO decision(key,sha,anchor,lo,hi,decision,request,created) VALUES(?,?,?,?,?,?,?,?)",
-                      (e["key"], e["sha"], int(e["anchor"]), int(e["lo"]), int(e["hi"]), d, request, now))
+            c.execute("INSERT INTO decision(key,sha,anchor,lo,hi,decision,request,created,magnitude_mismatch) VALUES(?,?,?,?,?,?,?,?,?)",
+                      (e["key"], e["sha"], int(e["anchor"]), int(e["lo"]), int(e["hi"]), d, request, now,
+                       int(mismatch)))
     return dict(saved=len(items))
 
 
@@ -334,9 +411,10 @@ def _verdict(k, wrong, unchecked):
     return "checking"
 
 
-def summarize(evs, ans, kinds=("TAP", "SWIPE")):
+def summarize(evs, ans, kinds=("TAP", "SWIPE"), mismatches=None):
     groups = []
     by_subtype = defaultdict(Counter)
+    mismatches = mismatches or {}
     rng = np.random.default_rng(20261216)
     for kind in kinds:
         for g, name, v10 in GROUPS:
@@ -355,8 +433,10 @@ def summarize(evs, ans, kinds=("TAP", "SWIPE")):
                 c["checked"] += 1; c["wrong"] += int((d != 1) if v10 == 1 else (d != 0))
             answered = sum(d is not None for d in decided)
             unchecked = len(ev) - answered
+            mismatch_count = sum(bool(mismatches.get(e["key"], False)) for e in ev[:k])
             item = dict(kind=kind, group=g, name=name, v10_target="TAP" if v10 else "0", events=len(ev), checked=k,
                         answered=answered, unchecked=unchecked, yes=yes, no=no, unsure=unsure, wrong=wrong,
+                        magnitude_mismatches=mismatch_count,
                         wrong_rate=wrong / k if k else None,
                         wrong_lower=_beta(0.05, k, wrong) if k else 0.0,
                         wrong_upper=_beta(0.95, k, wrong) if k else 1.0,
@@ -378,12 +458,34 @@ def summarize(evs, ans, kinds=("TAP", "SWIPE")):
         g = max(fresh, key=lambda g: g["unchecked"]) if fresh else \
             max(open_groups, key=lambda g: g["unchecked"] * (g["wrong_upper"] - g["wrong_lower"]))
         nxt = dict(kind=g["kind"], group=g["group"])
+    magnitude_audit = []
+    positive_groups = {g for g, _, target in GROUPS if target == 1}
+    for kind in kinds:
+        for level in MA.MAGNITUDES:
+            subset = [e for e in evs if e["kind"] == kind and e.get("magnitude") == level
+                      and e.get("group") in positive_groups]
+            if not subset:
+                continue
+            checked_rows = [e for e in subset if e["key"] in ans]
+            confirmed = sum(ans[e["key"]] == 1 for e in checked_rows)
+            flagged = sum(bool(mismatches.get(e["key"], False)) for e in checked_rows)
+            scores = [float(e["dominant_rest_score"]) for e in subset
+                      if e.get("dominant_rest_score") is not None and np.isfinite(e["dominant_rest_score"])]
+            magnitude_audit.append(dict(
+                kind=kind, magnitude=level, events=len(subset), checked=len(checked_rows),
+                confirmed_taps=confirmed, mismatches=flagged,
+                mismatch_rate=flagged / confirmed if confirmed else None,
+                median_dominant_rest_score=float(np.median(scores)) if scores else None,
+            ))
     return dict(policy=POLICY, groups=groups, verified=bool(verified), estimate_ready=bool(ready),
                 checks_done=int(sum(g["answered"] for g in groups)),
                 pages_left=int(sum(max(1, MAX_PAGES - g["checked"] // PAGE) for g in groups if g["status"] == "checking")),
                 trusted_events=int(trusted), events=len(evs),
                 left_out_events=int(sum(g["unchecked"] for g in groups if g["status"] == "left out")),
                 wrong_expected=float(np.mean(wrong_draws)), wrong_upper=float(np.quantile(wrong_draws, 0.95)),
+                magnitude_audit=magnitude_audit,
+                magnitude_mismatch_events=int(sum(row["mismatches"] for row in magnitude_audit)),
+                swipe_motion_audit_events=int(sum(e["kind"] == "SWIPE" and e.get("group") == "swipe_motion_audit" for e in evs)),
                 subtypes=[dict(kind=k, subtype=s, checked=int(c["checked"]), wrong=int(c["wrong"]))
                           for (k, s), c in sorted(by_subtype.items())],
                 tolerance=TOLERANCE, max_pages=MAX_PAGES, next_group=nxt)
@@ -394,7 +496,7 @@ def status(st):
     progress = read_json(root(st) / "progress.json", {})
     if not meta or meta.get("policy") != POLICY:
         return dict(prepared=False, progress=progress)
-    out = summarize(events(st), answers(st))
+    out = summarize(events(st), answers(st), mismatches=mismatch_answers(st))
     for g in out["groups"]:
         g.pop("next_keys")
     out.update(prepared=True, progress=progress, v10_version=meta.get("v10_version"),
@@ -404,7 +506,7 @@ def status(st):
 
 def page(st, mode="verify", kind=None, group=None, size=PAGE):
     evs = events(st)
-    s = summarize(evs, answers(st))
+    s = summarize(evs, answers(st), mismatches=mismatch_answers(st))
     pick = dict(kind=kind, group=group) if group else s["next_group"]
     if not pick:
         return dict(items=[], group=None, verified=s["verified"])
@@ -412,7 +514,10 @@ def page(st, mode="verify", kind=None, group=None, size=PAGE):
     if target is None:
         raise ValueError("Unknown check group")
     by_key = {e["key"]: e for e in evs}
+    mismatch = mismatch_answers(st)
     items = [_item(st, by_key[k]) for k in target["next_keys"][:max(1, min(int(size), 24))]]
+    for item in items:
+        item["magnitude_mismatch"] = bool(mismatch.get(item["key"], False))
     return dict(items=items, kind=pick["kind"], group=pick["group"], name=GROUP_NAME[pick["group"]],
                 verified=s["verified"])
 
@@ -422,6 +527,10 @@ def _item(st, e):
     t = a["t"]
     m = np.flatnonzero(np.abs(t - e["t"]) <= WINDOW_MS)
     return dict(key=e["key"], kind=e["kind"], subtype=e["subtype"], recording=Path(e["path"]).name,
+                magnitude=e.get("magnitude", "unspecified"),
+                positive_candidate=bool(V10_TARGET.get(e.get("group"), 0)),
+                impact_dominant_score=e.get("dominant_rest_score"),
+                swipe_audit_reasons=e.get("swipe_audit_reasons", []),
                 t_anchor=round(e["t"], 1), t=np.round(t[m] - e["t"], 1).tolist(),
                 acc=np.round(a["acc"][m], 3).tolist(), emg=np.round(a["emg"][m], 3).tolist(),
                 pointer=a["pointer"][m].astype(int).tolist())
@@ -436,13 +545,15 @@ def training_annotations(st):
     another V10 event). Kept groups and unanswered V10 events stay exactly as V10 made them."""
     evs = events(st)
     ans = answers(st)
-    s = summarize(evs, ans)
+    mismatches = mismatch_answers(st)
+    s = summarize(evs, ans, mismatches=mismatches)
     out_groups = {(g["kind"], g["group"]) for g in s["groups"] if g["status"] == "left out"}
     by_sha = defaultdict(list)
     seq = 0
     ids_of = {}
     for e in evs:
         d = ans.get(e["key"])
+        magnitude_mismatch = bool(mismatches.get(e["key"], False))
         left = d is None and (e["kind"], e["group"]) in out_groups
         if d is None and not left:
             continue
@@ -466,13 +577,15 @@ def training_annotations(st):
                 lo, hi = a, b
         by_sha[e["sha"]].append(dict(seq=seq, sha=e["sha"], lo=lo, hi=hi, decision=-1 if left else int(d),
                                      reason="LEFT_OUT" if left else {1: "TAP", 0: "OTHER", -1: "UNCERTAIN"}[int(d)],
-                                     positive=[k, k] if d == 1 else [], source="human" if not left else "left_out"))
+                                     positive=[k, k] if d == 1 else [], source="human" if not left else "left_out",
+                                     magnitude_mismatch=bool(magnitude_mismatch and not left)))
     summary = {k: s[k] for k in ("verified", "checks_done", "trusted_events", "left_out_events", "wrong_expected",
                                  "wrong_upper", "tolerance", "max_pages")}
     summary.update(policy=POLICY, groups=[{k: g[k] for k in ("kind", "group", "events", "checked", "wrong", "status")}
                                           for g in s["groups"]],
                    human_yes=sum(d == 1 for d in ans.values()), human_no=sum(d == 0 for d in ans.values()),
-                   human_unsure=sum(d == -1 for d in ans.values()))
+                   human_unsure=sum(d == -1 for d in ans.values()),
+                   magnitude_mismatch_events=int(sum(mismatches.values())))
     return dict(by_sha), summary
 
 

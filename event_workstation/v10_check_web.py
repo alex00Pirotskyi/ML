@@ -23,6 +23,7 @@ class Answer(BaseModel):
     key: str = Field(min_length=10, max_length=160)
     decision: int = Field(strict=True, ge=-1, le=1)
     request: str = Field(min_length=8, max_length=128)
+    magnitude_mismatch: bool = False
 
 
 class AnswersRequest(BaseModel):

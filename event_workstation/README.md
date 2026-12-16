@@ -54,7 +54,10 @@ sessions, no teacher model, no binary labels:
    `tap_id`. Every candidate event goes into one of four groups per category:
    V10 TAP with a clear impact, V10 TAP with a borderline impact (some V10 gate
    passed by less than 25%), pointer press where V10 accepted no tap, and a
-   V10-strength ACC impact outside every press cycle.
+   V10-strength ACC impact outside every press cycle. Accepted SWIPE events
+   that fail an additional, stricter motion-artifact diagnostic are placed in
+   a separate human-review group. This extra SWIPE gate is audit-only: it does
+   not silently turn a V10-positive SWIPE into a negative.
 2. **Check.** Pages of 12 random events from one group: 1 TAP, 2 NOT TAP,
    3 UNSURE, Enter saves. Each group is shuffled once with a fixed random key,
    so the answers are always a simple random sample. A group is *kept* when it
@@ -67,10 +70,15 @@ sessions, no teacher model, no binary labels:
    UNSURE gives it weight 0.
 3. **Train** (enabled once every group is decided): the workstation's own
    regression trainer, i.e. firmware feature extraction, RFE, Optuna trials
-   (XGBoost and LightGBM regressors in the 14 KiB budget), fold-4 model
-   selection and export to TAP_EVENT.h, downloadable from the page. Locked
-   negative recordings are all zero; their hard rows are picked by the ACC
-   impact envelope instead of a teacher model.
+   (XGBoost and LightGBM regressors in the existing 14 KiB budget), fold-4
+   model selection and export to TAP_EVENT.h. For STRONG / MID / SOFT files,
+   human-flagged magnitude mismatches remain valid generic TAP positives but
+   are excluded from strength-specific sample-weight balancing. The trainer
+   balances the remaining positive target mass across the represented
+   magnitude groups per TAP / SWIPE, with conservative factors capped to
+   0.67–1.50. This is weighting, not a three-class magnitude output.
+   Locked negative recordings are all zero; their hard rows are picked by
+   the ACC impact envelope instead of a teacher model.
 
 State lives in event_workstation/state/v10_check (events, V10 arrays and
 decisions.sqlite3). Preparing again keeps your answers.
