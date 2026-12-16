@@ -156,3 +156,66 @@ def test_selected_feature_schema_exports_both_regression_families(tmp_path,famil
     saved=load(out/"model.joblib")
     assert saved["indices"]==list(range(len(names)))
     np.testing.assert_allclose(saved["model"].predict(X),model.predict(X))
+
+
+
+def test_regression_selector_requests_and_enforces_hard_250_feature_cap(monkeypatch):
+    import select_tap_f1_features as RFE
+
+    captured = {}
+    monkeypatch.setattr(RFE, "drop_twins", lambda X, sub: np.arange(X.shape[1]))
+
+    def oversized_rfe(X, y, fold, names, threads, log, **kwargs):
+        captured.update(kwargs)
+        chosen_names = list(names[:251])
+        chosen = dict(inputs=chosen_names, n=len(chosen_names), rmse=0.1, se=0.0)
+        rounds = [dict(inputs=chosen_names, n=len(chosen_names), rmse=0.1, se=0.0)]
+        return chosen, rounds, sorted(set(fold.tolist()))
+
+    monkeypatch.setattr(RFE, "rfe", oversized_rfe)
+    base_cols = [f"base_{i}" for i in range(260)]
+    base = np.random.default_rng(5).normal(size=(60, 260)).astype(np.float32)
+    target = np.linspace(0.0, 1.0, 60, dtype=np.float32)
+    fold = np.repeat([1, 2, 3], 20)
+
+    with pytest.raises(RuntimeError, match="250"):
+        RFE.select_regression(base, target, fold, base_cols, base_cols,
+                              np.ones(len(target)), threads=1, log=lambda *_: None)
+    assert captured["max_keep"] == 250
+
+
+def test_teacher_training_pool_uses_original_and_augmented_views(tmp_path, monkeypatch):
+    target = np.array([0., 1., 0., 0., 0., 0., 0., 0.], dtype=np.float32)
+    sample_weight = np.ones(len(target), dtype=np.float32)
+    monkeypatch.setattr(
+        CT, "build",
+        lambda *args, **kwargs: (target.copy(), sample_weight.copy(), [], {}),
+    )
+
+    feature = tmp_path / "teacher_features.npz"
+    x = np.zeros((len(target), 2), dtype=np.float32)
+    aug = np.ones((len(target), 2), dtype=np.float32)
+    np.savez_compressed(feature, x=x, aug=aug)
+    item = dict(
+        row={"kind": "TAP", "subtype": "normal"},
+        t=1200. + np.arange(len(target)) * 4.4,
+        seed=np.zeros(len(target), dtype=np.float32),
+        ids=np.zeros(len(target), dtype=np.int64),
+        human=[],
+        feature=feature,
+    )
+
+    X, y, weights = CT.training_pool([item], max_rows=100)
+    assert len(X) == 10
+    assert set(np.unique(X[:, 0])) == {0.0, 1.0}
+    assert len(y) == len(weights) == 10
+    assert np.count_nonzero(np.isclose(weights, 6.0)) == 1
+    assert np.count_nonzero(np.isclose(weights, 4.2)) == 1
+    assert np.count_nonzero(np.isclose(weights, 1.0)) == 4
+    assert np.count_nonzero(np.isclose(weights, 0.7)) == 4
+
+
+def test_legacy_continuous_score_runs_remain_viewable_but_are_not_current():
+    assert CT.is_continuous_policy(CT.POLICY)
+    assert CT.is_continuous_policy("v10-continuous-score-v1")
+    assert not CT.is_continuous_policy("binary-score-v1")
