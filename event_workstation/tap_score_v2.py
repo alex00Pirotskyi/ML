@@ -453,6 +453,7 @@ def generate(st, sid):
             score_models=score_models, feature_count=len(names),
             feature_policy="V10 firmware inputs plus 15 relative cload_lite fields; absolute/direct WL excluded.",
             score_policy="Continuous V10 impact confidence and human-corrected event profiles. One LightGBM regressor per development fold; no binary classifier or thresholded training labels.",
+            teacher_augmentation_policy="Original plus placement-augmented feature views; sample weights 1.0 and 0.7, matching the final student.",
             swipe_policy="SWIPE contains real taps with motion. Human annotations correct continuous event profiles; unreviewed V10 profiles retain their original values.",
             fold_policy="Only folds 1–3 are opened for score generation. Fold 4 is metadata-only and fold 0 is never opened.",
         )
@@ -494,7 +495,7 @@ def plot(st, sid, run, sha):
     n = int(row["rows"])
     if arrays["score"].shape != (n,) or arrays["baseline"].shape != (n,):
         raise ValueError("Invalid TAP score arrays")
-    continuous=data.get("score_target_policy")==CT.POLICY
+    continuous=CT.is_continuous_policy(data.get("score_target_policy"))
     if continuous:
         reviews=_all_reviews(st,sid,sha)
         state,_,_,_=CT.build(arrays["t"],arrays["baseline"],arrays["tap_id"],reviews,row["kind"],arrays["score"])
