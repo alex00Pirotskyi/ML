@@ -144,6 +144,9 @@ def worker(st,action,settings):
                 train(st,settings)
             elif action=="regression":
                 st.set("active_student",None)
+                if settings.get("tap_score_v2_session") and settings.get("refresh_scores"):
+                    from .tap_score_v2 import generate
+                    generate(st,settings["tap_score_v2_session"])
                 if not settings.get("tap_score_v2_session"):
                     expand_impacts(st)
                     if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):

@@ -17,7 +17,8 @@ import select_tap_f1_features as RFE
 
 
 POLICY = "standard-robust-relative-rfe-v1"
-CONTINUOUS_POLICY = "standard-continuous-regression-rfe-v3-max250"
+CONTINUOUS_POLICY = "standard-continuous-regression-rfe-v4-review-max250"
+PREVIOUS_CONTINUOUS_POLICY = "standard-continuous-regression-rfe-v3-max250"
 MAX_SELECTED_FEATURES = 250
 
 
@@ -87,7 +88,7 @@ def hard_rows(t,score,limit=256):
     return out
 
 
-def sample_indices(y,fold,hard,max_rows=160000,seed=20261203):
+def sample_indices(y,fold,hard,max_rows=160000,seed=20261203,*,reviewed=None):
     """Development-fold-stratified RFE sample retaining fractional scores."""
     y=np.asarray(y);fold=np.asarray(fold);hard=np.asarray(hard,dtype=bool)
     if not (y.shape==fold.shape==hard.shape):
@@ -107,12 +108,20 @@ def sample_indices(y,fold,hard,max_rows=160000,seed=20261203):
         for a,frac in zip(groups,(.40,.35,.25)):
             n=min(len(a),max(1,int(max_rows*frac/3)))
             if n:blocks.append(rng.choice(a,n,replace=False))
-    return np.sort(np.concatenate(blocks))
+    selected=np.sort(np.concatenate(blocks))
+    if reviewed is None:
+        return selected
+    reviewed=np.asarray(reviewed,dtype=bool)
+    if reviewed.shape!=y.shape or np.any(reviewed & (y<0)):
+        raise ValueError("Reviewed RFE samples must be aligned and supervised")
+    # A single explicit rejection can be much rarer than a mined negative.
+    # It and every confirmed peak survive even when a fold quota is full.
+    return np.union1d(selected,np.flatnonzero(reviewed))
 
 
-def select_features(base,y,fold,hard,raw,folder,threads,weights=None):
+def select_features(base,y,fold,hard,raw,folder,threads,weights=None,*,reviewed=None):
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
-    ix=sample_indices(y,fold,hard)
+    ix=sample_indices(y,fold,hard,reviewed=reviewed)
     cols=base_columns(raw)
     target=np.asarray(y[ix],np.float32)
     if not np.isfinite(target).all() or np.any((target<0)|(target>1)):
@@ -127,6 +136,8 @@ def select_features(base,y,fold,hard,raw,folder,threads,weights=None):
         raise RuntimeError(f"Regression feature selector exceeded the hard {MAX_SELECTED_FEATURES}-feature limit")
     F.assert_no_wl(names)
     report.update(policy=CONTINUOUS_POLICY,max_features=MAX_SELECTED_FEATURES,
+                  reviewed_rows=int(np.count_nonzero(reviewed[ix])) if reviewed is not None else 0,
+                  rows=len(ix),
                   selected_feature_count=len(names),
                   supervision="continuous readiness; weighted RMSE and MAE",
                   hard_rows=int(hard[ix].sum()),fractional_rows=int(((target>0)&(target<1)).sum()))

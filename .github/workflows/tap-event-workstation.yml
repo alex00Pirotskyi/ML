@@ -2,7 +2,7 @@ name: Tap event workstation smoke
 # Includes temporal regression peak-core and anchor-to-event integration checks.
 on:
   push:
-    branches: [tap-event-workstation, tap-labeling-v2-rebuild]
+    branches: [tap-event-workstation, tap-labeling-v2-rebuild, tap-regression-review-lab]
     paths: ['event_workstation/**', 'build_tap_f1_dataset.py', 'train_event_regression.py', 'train_regression.py', 'select_tap_f1_features.py', 'tap_f1_features.py', 'export_plus.py', '.github/workflows/tap-event-workstation.yml']
   workflow_dispatch:
 permissions:

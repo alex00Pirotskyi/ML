@@ -4,7 +4,22 @@ A self-hosted experimental labeling + teacher + regression-student workflow
 on top of tap-final-recipe-14kb. The existing production make train recipe,
 existing V1 database, data and deployed headers remain untouched.
 
-## Start
+## Start TAP regression
+
+In a Linux checkout with Python 3.12, activate your environment and run
+
+    python -m pip install -r event_workstation/requirements.txt
+    python -m event_workstation --tap-only
+
+Open <http://127.0.0.1:8768/> and use the token printed by the server.
+Create a session and click **Generate TAP scores**. The first run builds
+its own inventory. Reviews and models live under `event_workstation/tap_state/`.
+The existing workstation on port 8765 can keep running.
+
+See the [TAP regression guide](TAP_SCORE_V2.md) for remote access, review
+shortcuts, learning from corrections, RFE, Optuna, export and validation.
+
+## Earlier workstation modes
 
 From the repo root on Ubuntu, in your existing Python venv:
 
@@ -12,9 +27,9 @@ From the repo root on Ubuntu, in your existing Python venv:
     python -m event_workstation
 
 Python serves the browser UI and an authenticated API on 127.0.0.1:8765.
-On first startup, the web server immediately launches a background inventory,
-contact screening, candidate generation and initial teacher job. Use the
-printed access token. It is persisted in event_workstation/state/access-token
+The default V10 page waits for Start. The older event interface is available
+with `--legacy-ui` and initializes its teacher on startup. Use the printed
+access token. It is persisted in event_workstation/state/access-token
 (mode 600), so no need to regenerate it at every restart. Do not share it.
 
 On your own Mac or Windows, open a second local terminal and forward the port
@@ -73,16 +88,10 @@ experiments; the default is distinct from the V1 state.
    feedback leakage. Teacher/human disagreements remain high-priority.
    This is a conservative iterative supervised teacher, not a free-running
    pseudo-label self-training loop. Uncertain events can remain unresolved.
-6. For the final peak-anchor workflow, open /tap-score-v2. Generate cross-fitted
-   review scores, confirm a small number of peak anchors with YES / NO /
-   UNCERTAIN, then regenerate after a review batch. Train temporal regression
-   from the latest session. A YES anchor is shifted to the nearby measured ACC
-   maximum; the measured core receives target 1.0 and its onset/offset receive
-   tapered readiness targets. A narrow core is not artificially widened.
-   Fold 4 is used for model selection, not training. The default per-kind
-   negative cap is 1 false/min, user-adjustable. Selection prioritizes meeting
-   caps under placement stress; if none passes, the best candidate is retained
-   with an explicit failure status.
+6. For the separate peak review and regression workflow, open
+   `/tap-score-v2` on the default V10 server or use `--tap-only` as above.
+   See the [TAP regression guide](TAP_SCORE_V2.md). The selected human
+   contact stays at the exact sample you confirm.
 7. Download TAP_EVENT.h from the browser. It is a continuous temporal
    readiness output, not a calibrated probability or a binary classifier.
    Clamp to [0,1], quantize round(score*20), and pass it to the existing

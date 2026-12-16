@@ -528,17 +528,23 @@ def get_token(st):
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("--state",type=Path,default=ROOT/"event_workstation"/"state")
-    p.add_argument("--port",type=int,default=8765)
+    p.add_argument("--state",type=Path)
+    p.add_argument("--port",type=int)
+    p.add_argument("--tap-only",action="store_true",help="Continuous TAP review and training only (port 8768, tap_state)")
     p.add_argument("--host",default="127.0.0.1",help="Use 0.0.0.0 for direct network access")
     p.add_argument("--no-auth",action="store_true",help="Skip login on a trusted, firewall-restricted network")
     p.add_argument("--no-init",action="store_true")
     p.add_argument("--legacy-ui",action="store_true",help=argparse.SUPPRESS)
     args=p.parse_args()
-    st=State(args.state)
+    if args.tap_only and args.legacy_ui:
+        p.error("Choose either --tap-only or --legacy-ui")
+    if args.port is None:
+        args.port=8768 if args.tap_only else 8765
+    st=State(args.state or ROOT/"event_workstation"/("tap_state" if args.tap_only else "state"))
     os.chmod(st.path,0o700)
     tok="" if args.no_auth else get_token(st)
-    print("\n"+("TAP EVENT WORKSTATION (legacy)" if args.legacy_ui else "V10 SELF-LEARNING")+"\nListening: http://"+args.host+":"+str(args.port),flush=True)
+    title="TAP REGRESSION" if args.tap_only else "TAP EVENT WORKSTATION (legacy)" if args.legacy_ui else "V10 SELF-LEARNING"
+    print("\n"+title+"\nListening: http://"+args.host+":"+str(args.port),flush=True)
     if args.host=="0.0.0.0":
         print("Chrome: http://<SERVER_IP>:"+str(args.port)+"/",flush=True)
         print("Restrict this HTTP port to your own trusted client; do not expose it publicly.",flush=True)
@@ -550,6 +556,6 @@ def main():
         app=create_app(st,tok,not args.no_init,no_auth=args.no_auth)
     else:
         from .simple_web import create_app as simple_app
-        app=simple_app(st,tok,no_auth=args.no_auth)
+        app=simple_app(st,tok,no_auth=args.no_auth,tap_only=args.tap_only)
     uvicorn.run(app,host=args.host,port=args.port)
 if __name__=="__main__":main()

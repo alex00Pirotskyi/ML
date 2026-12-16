@@ -1,213 +1,275 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TAP SCORE V2 · Human Review</title>
+<title>TAP · Regression workstation</title>
 <style>
-:root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--red:#f28d92;--amber:#e3c076;--blue:#82b8f9}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}
-main{max-width:1500px;margin:auto;padding:18px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 9px}p{margin:7px 0;color:var(--muted)}
-nav{display:flex;gap:17px;margin-bottom:22px;border-bottom:1px solid var(--line);overflow-x:auto}nav a{padding:10px 0;color:var(--muted);text-decoration:none;font-weight:600;white-space:nowrap}nav a[aria-current]{color:var(--green);border-bottom:2px solid var(--green)}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px;margin:12px 0}.bar{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.grow{flex:1;min-width:0}
-button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}.primary{background:#237c65;border-color:#459b81;font-weight:700}.positive{background:#205b47;border-color:#459b81}.negative{background:#713b42;border-color:#a45a62}.uncertain{background:#594b2c;border-color:#987e45}
-input[type=number]{width:115px}progress{width:100%;height:11px;accent-color:var(--green)}
-.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin:10px 0}.metric{background:#252b31;border-radius:8px;padding:10px}.metric span{font-size:11px;color:var(--muted);display:block}.metric b{font-size:21px;font-variant-numeric:tabular-nums}
-#recordings{width:100%;min-width:0}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:180px;overflow:auto;font-size:11px}.small{font-size:12px;color:var(--muted)}.notice{background:#252b31;border-radius:8px;padding:10px 12px;color:var(--muted)}
-canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:crosshair}#detail{height:420px;cursor:crosshair}.plot{background:#171b20;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-#decision{font-size:16px;font-weight:700}.tag{padding:3px 7px;border-radius:5px;background:#252b31;color:var(--muted);font-size:11px}
+:root{color-scheme:dark;--bg:#0d1014;--panel:#15191f;--line:#2b333d;--text:#eef2f6;--muted:#a1acba;--green:#78d5ad;--red:#ff9697;--amber:#e8c27b;--blue:#87c0ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1520px;margin:auto;padding:16px 25px 30px}
+h1,h2,p{margin:0}h1{font-size:22px;letter-spacing:-.6px}h2{font-size:16px}p{color:var(--muted)}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+header svg{color:var(--green)}
+nav{display:flex;gap:17px;margin-bottom:16px;border-bottom:1px solid var(--line);overflow-x:auto}nav a{padding:10px 0;color:var(--muted);text-decoration:none;font-weight:600;white-space:nowrap}nav a[aria-current]{color:var(--green);border-bottom:2px solid var(--green)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+.bar{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.grow{flex:1;min-width:0}
+button,input,select{font:inherit;color:var(--text);background:#1e252d;border:1px solid #394451;border-radius:7px;padding:8px 11px;max-width:100%}
+button,summary{cursor:pointer}summary:hover,button:hover:not(:disabled){filter:brightness(1.2)}
+button:disabled{opacity:.4;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blue)}
+.primary{background:#61cbab;color:#101d19;border-color:#61cbab;font-weight:700}
+.positive{background:#154437;border-color:#347b63;color:#a9efd1}
+.negative{background:#46232a;border-color:#88414b;color:#ffb9bd}
+.uncertain{background:#392f1c;border-color:#715732;color:#efcf90}
+input[type=number]{width:80px}progress{width:100%;height:7px;accent-color:var(--green)}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:10px 0}.metric{background:#20262e;border-radius:8px;padding:10px}.metric span{font-size:11px;color:var(--muted);display:block}.metric b{font-size:20px}
+#recordings{width:100%;min-width:0}#error{color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;max-height:180px;overflow:auto;font-size:11px}.small{font-size:12px;color:var(--muted)}
+canvas{display:block;width:100%;touch-action:none;cursor:crosshair}#overview{height:58px;border-bottom:1px solid var(--line)}#detail{height:clamp(350px,45vh,575px)}
+.plot{background:#101419;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+#decision{font-size:17px;font-weight:650}.tag{padding:4px 9px;border-radius:6px;background:#202832;color:#c2cfde;font-size:12px}
+#sessionInfo{overflow-wrap:anywhere}#sessionName{min-width:155px}#sessionSelect{max-width:min(100%,280px)}
+#sessionTools[open] summary{margin-bottom:12px}#sessionTools[open]{margin-bottom:15px}
+#sessionTools{margin-bottom:9px}#trainInfo{line-height:1.65}#trainInfo[data-ready=true]{color:var(--green)}
+#scoreInfo{overflow-wrap:anywhere}#jobInfo:empty,#scoreInfo:empty{display:none}
+#jobStage{color:var(--blue);text-align:right}#jobInfo{margin:5px 0}
+#review .bar{margin-bottom:10px}#fileInfo{overflow-wrap:anywhere}
+#review:fullscreen{overflow-y:auto;background:var(--panel);margin:0;border:none;border-radius:0;padding:22px}#review:fullscreen #detail{height:calc(100vh - 325px);min-height:320px}
+#queueStatus{font-size:12px;color:var(--muted)}
+#actions{margin-top:12px}#actions button{padding:11px 18px;font-weight:650;min-width:115px}
+kbd{font:12px ui-monospace,monospace;padding:1px 5px;border:1px solid currentColor;border-radius:4px;opacity:.8;margin-right:7px}
+#reviewStatus{margin:4px 0 7px}#reviewStatus:not(:empty){color:var(--green)}
+#selectionInfo{margin-top:3px}#reviewError{color:var(--red)}
+#modelInfo{overflow-wrap:anywhere;margin:10px 0}.hint{font-size:12px;color:var(--muted);margin:10px 0 2px}.hint b{color:var(--text)}
+.step{font:11px ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;color:var(--green)}
 [hidden]{display:none!important}
-@media(max-width:650px){main{padding:10px}.card{padding:11px}#detail{height:360px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){main{padding:10px}.card{padding:11px}#detail{height:370px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#actions .grow,#fileInfo,#sessionInfo{flex-basis:100%}#actions button{flex:1;min-width:90px;padding:10px 5px}#jobStage{text-align:left}.bar{gap:6px}#review:fullscreen{padding:8px}}
 </style></head><body><main>
 <nav aria-label="Workstation">
 <a href="/">V10</a><a href="/fit-check">FIT CHECK</a><a href="/muscle-activity">MUSCLE ACTIVITY</a><a href="/tap-score-v2" aria-current="page">TAP SCORE V2</a>
 </nav>
-<header><h1>TAP peak learning</h1><p>V10 continuous impact profiles · human event verification · regression RFE · observed replay proxy</p></header>
+<header>
+ <svg width="36" height="32" viewBox="0 0 36 32" fill="none" aria-hidden="true"><path d="M1 19H9L13 13L17 27L21 4L25 19H35" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
+ <h1>TAP regression</h1><span class="small grow" id="sessionInfo">Choose a review session</span>
+ <span class="tag">250 features max</span><span class="tag">14 KiB model</span>
+</header>
 <section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
 <div id="error" role="alert"></div>
-<section class="card">
+<section class="card" id="setup">
+ <details open id="sessionTools"><summary class="small">New or saved session</summary>
  <div class="bar">
-  <input id="sessionName" class="grow" maxlength="80" placeholder="Review session name">
-  <button id="createSession" class="primary">Create / open session</button>
-  <select id="sessionSelect" style="max-width:260px" aria-label="Saved review sessions"><option value="">Choose saved session</option></select>
+  <input id="sessionName" class="grow" maxlength="80" aria-label="New session name" placeholder="Name your review session">
+  <button id="createSession" class="primary">Create / open</button>
+  <select id="sessionSelect" aria-label="Saved review sessions"><option value="">Choose saved session</option></select>
   <button id="resumeSession">Resume</button>
  </div>
- <p id="sessionInfo" class="small">Create a uniquely named session to start from scratch. Existing sessions keep their saved decisions and undo history.</p>
- <div class="bar" style="margin-top:10px">
-  <button id="generate" class="primary" disabled>Generate cross-fitted TAP scores</button>
-  <label for="trials">Regression trials</label><input id="trials" type="number" min="1" max="200" step="1" value="60">
-  <button id="train" disabled>Train temporal regression</button>
-  <button id="stopTraining" class="negative" disabled>Stop training</button>
-  <span id="jobStage" class="grow">Ready</span>
+ <p class="hint">A new name starts with zero decisions. Reusing a name restores its reviews.</p>
+ </details>
+ <div class="bar">
+  <button id="generate" class="primary" disabled>Generate TAP scores</button>
+  <label for="trials" class="small">Optuna trials</label><input id="trials" type="number" min="1" max="200" step="1" value="60">
+  <button id="train" disabled>Extract features → RFE → Train</button>
+  <button id="stopTraining" class="negative" hidden disabled>Stop training</button>
+  <span id="jobStage" class="grow small">Ready</span>
  </div>
- <progress id="progress" value="0" max="1"></progress>
+ <progress id="progress" value="0" max="1" hidden></progress>
  <p id="jobInfo" class="small"></p>
- <p id="scoreInfo" class="small">Only TAP and SWIPE recordings enter review and provide positive events. FINGER, WRIST, ARM, BAND and NOTHING stay locked negative. Your peak decisions correct continuous V10 impact profiles. Compare the original Gaussian confidence and cadence-aware flat-top scores; fractional targets are preserved through RFE and model fitting. Historical log replay approximates the firmware Q20 rule; actual device parity remains unverified.</p>
- <p id="trainInfo" class="small" role="status">Training readiness will show the exact TAP/SWIPE counts and any blocker here.</p>
- <details><summary class="small">Server log</summary><pre id="log"></pre></details>
+ <div class="bar" style="margin-top:8px"><p id="trainInfo" class="grow small" role="status">Confirm taps in both TAP and SWIPE before training.</p>
+ <details><summary class="small">Run details</summary><p id="scoreInfo" class="small"></p><pre id="log"></pre></details></div>
+ <p id="impact" class="small"></p>
+ <div id="intro">
+  <p class="hint"><b>1. Generate scores</b> from ACC and EMG. The first run also checks recording quality.</p>
+  <p class="hint"><b>2. Verify peaks.</b> Only TAP and SWIPE recordings enter review. A swipe can contain several real taps. Verify each contact separately.</p>
+  <p class="hint"><b>3. Train</b> on continuous scores and your corrections. Finger, fist, wrist, arm, band and rest recordings stay negative.</p>
+ </div>
 </section>
 <section id="review" class="card" hidden>
- <div class="bar"><h2 class="grow">Review TAP candidates</h2><span id="reviewCounts" class="tag"></span><button id="undo">Undo last decision</button></div>
- <div class="bar" style="margin:10px 0">
+ <div class="bar">
+  <select aria-label="Review mode" id="queueMode"><option value="guided">Priority review</option><option value="audit">Blind audit</option><option value="browse">Browse files</option><option value="recheck">Revisit unsure</option></select>
+  <span id="queueStatus" class="grow" aria-live="polite"></span>
+  <span id="reviewCounts" class="tag"></span>
+  <button id="undo" title="Undo the last saved decision (Z)">Undo · Z</button>
+  <button id="skip" title="Leave this event unlabelled and come back later (Enter)">Skip · Enter</button>
+  <button id="fullscreen" title="Toggle full screen (F)">Full screen</button>
+ </div>
+ <div class="bar">
   <span id="fileInfo" class="small grow"></span>
-  <label class="small">Zoom <select id="zoom" style="width:auto"><option value="64">64</option><option value="128">128</option><option value="256" selected>256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label>
-  <button id="randomAudit">Random low-score check</button>
+  <label class="small">Samples <select id="zoom"><option value="64">64</option><option value="128" selected>128</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="0">Full file</option></select></label>
+  <button id="randomAudit" hidden>Random check</button>
  </div>
- <div class="plot"><canvas id="overview" aria-label="Full recording TAP score overview"></canvas><canvas id="detail" aria-label="Automatically selected TAP event with ACC and EMG context"></canvas></div>
- <div class="bar" style="margin-top:12px">
-  <div class="grow"><div id="decision">Waiting for the first candidate</div><p id="selectionInfo" class="small">Review the proposed peak, or click any sample on the overview or detail plot to create your own exact anchor. Then press YES, NO or UNCERTAIN. No interval drawing is needed.</p></div>
-  <button id="tap" class="positive" disabled>YES · REAL TAP</button>
-  <button id="notTap" class="negative" disabled>NO · NOT TAP</button>
-  <button id="unsure" class="uncertain" disabled>UNCERTAIN</button>
+ <div class="plot"><canvas id="overview" aria-label="Full recording overview"></canvas><canvas id="detail" aria-label="Selected event with three ACC and three EMG channels"></canvas></div>
+ <div class="bar" id="actions">
+  <div class="grow"><div id="decision">Loading the next event</div><p id="selectionInfo" class="small"></p></div>
+  <button id="tap" class="positive" disabled><kbd>1</kbd>TAP</button>
+  <button id="notTap" class="negative" disabled><kbd>2</kbd>NOT TAP</button>
+  <button id="unsure" class="uncertain" disabled><kbd>3</kbd>Unsure</button>
  </div>
- <p class="small">The queue offers up to two high-information disagreement anchors per recording. You can also click anywhere after the 1,100 ms feature-history warmup to review a missed event the models did not propose. YES creates a continuous local tap profile; NO supplies local negative evidence; UNCERTAIN is excluded. Target coverage is checked before Optuna.</p>
- <p class="small" id="reviewStatus"></p>
- <details style="margin-top:10px"><summary class="small">Recording navigation</summary>
+ <div id="reviewError" role="alert"></div>
+ <p class="small" id="reviewStatus" role="status"></p>
+ <p class="small">Click a peak or use ← → to move one sample. TAP confirms a contact. NOT TAP rejects that event. Unsure excludes it from fitting. Skip leaves it unchanged.</p>
+ <details id="browse" style="margin-top:9px"><summary class="small">Find a recording</summary>
   <div class="bar" style="margin:10px 0">
-   <input id="filter" class="grow" type="search" placeholder="Filter recording / gesture">
+   <input id="filter" class="grow" type="search" placeholder="Filter recording or gesture">
    <button id="prevFile">Previous file</button><button id="nextFile">Next file</button>
   </div>
   <select id="recordings" aria-label="Development TAP and SWIPE recordings"></select>
  </details>
 </section>
 <section id="model" class="card" hidden>
- <h2>Final temporal TAP regression</h2><div id="modelMetrics" class="metrics"></div>
+ <h2>Validation on fold 4</h2><div id="modelMetrics" class="metrics"></div>
  <p id="modelInfo" class="small"></p>
- <div class="bar"><button id="downloadHeader" class="primary">Download TAP_EVENT.h</button><button id="downloadReport">Report</button><button id="downloadFeatures">Selected features</button></div>
+ <div class="bar"><button id="downloadHeader" class="primary">TAP_EVENT.h</button><button id="downloadReport">Report</button><button id="downloadFeatures">Selected features</button><button id="downloadBundle">All models and review snapshot</button></div>
 </section>
-</main><script>
+</main>
+<script>
 'use strict';
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
-let token='',connected=OPEN_ACCESS,sessionId=null,latest=null,scoreRun=null,all=[],visible=[],wave=null;
-let selectedSha=null,selectedRange=null,contextRange=null,candidates=[],candidateIndex=-1,lo=0,hi=0,viewCenter=0,anchorMode='candidate';
-let busy=false,saving=false,requestSeq=0,sessionRows=[],resumeIndex=null,student=null,currentRun=null;
-let activeJob=null,stopPending=false,stopRequested=null;
-let candidateStats={autoPositiveEvents:0,autoNegativeRows:0,reviewPositiveEvents:0,reviewModelEvents:0};
+const num=x=>Number(x||0).toLocaleString();
+const pct=x=>x==null?'—':(100*Number(x)).toFixed(1)+'%';
+const reasons={recheck:'Recheck an unsure decision',miss:'Possible missed tap',press:'Unmatched press with an impact',impact:'Unlabelled impact',
+ split:'Regressors disagree',seed:'Check a weak V10 label',agreement:'High agreement',background:'Background check'};
+let token='',sessionId=null,scoreRun=null,student=null,sessionRows=[],activeJob=null,diagnostics=null;
+let busy=false,saving=false,loading=false,polling=false,stopPending=false,stopRequested=null;
+let all=[],visible=[],wave=null,currentRun=null,selectedSha=null,selectedRange=null,contextRange=null;
+let candidateIndex=-1,candidates=[],anchorMode='candidate',lo=0,hi=0,viewCenter=0;
+let requestSeq=0,queueOffset=0,pending=0,lastStatus='',refreshRun=false;
+const mode=()=>$('queueMode').value;
+const blind=()=>mode()==='audit';
+const belongs=()=>!!sessionId&&scoreRun?.session_id===sessionId;
+const storage=key=>'tap-review-'+key;
 try{
  token=sessionStorage.getItem('v10-token')||'';
- const z=localStorage.getItem('tap-score-v2-zoom');if(z)$('zoom').value=z;
- const tr=localStorage.getItem('tap-score-v2-regression-trials');if(tr&&Number(tr)>=1&&Number(tr)<=200)$('trials').value=tr;
- sessionId=localStorage.getItem('tap-score-v2-session')||null;
+ sessionId=localStorage.getItem(storage('session'))||null;
+ const z=localStorage.getItem(storage('zoom'));if(z)$('zoom').value=z;
+ const tr=localStorage.getItem(storage('trials'));if(tr&&Number(tr)>=1&&Number(tr)<=200)$('trials').value=tr;
 }catch(e){}
-connected=connected||!!token;$('auth').hidden=connected;
-function error(e){$('error').textContent=e?(e.message||String(e)):''}
-const num=x=>Number(x||0).toLocaleString();
-const pct=x=>x==null?'—':(100*Number(x)).toFixed(2)+'%';
-function remember(){try{if(sessionId)localStorage.setItem('tap-score-v2-session',sessionId);else localStorage.removeItem('tap-score-v2-session')}catch(e){}}
+let connected=OPEN_ACCESS||!!token;
+$('auth').hidden=connected;
+function error(e){
+ const msg=e?(e.message||String(e)):'';
+ $('error').textContent=$('review').hidden?msg:'';
+ $('reviewError').textContent=$('review').hidden?'':msg;
+}
+function remember(key,value){try{localStorage.setItem(storage(key),String(value))}catch(e){}}
 async function api(path,body,raw=false){
  const opt={cache:'no-store',headers:{Authorization:'Bearer '+token}};
  if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
  const r=await fetch('/api/tap-score-v2/'+path,opt);
  if(r.status===401){connected=false;$('auth').hidden=false;throw Error('Enter the server access token')}
- if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.detail||r.statusText)}
- return raw?r:r.json()
+ if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d.detail==='string'?d.detail:d.detail?.[0]?.msg||r.statusText)}
+ return raw?r:r.json();
 }
-function metric(label,value){const d=document.createElement('div');d.className='metric';const s=document.createElement('span');s.textContent=label;const b=document.createElement('b');b.textContent=value;d.append(s,b);return d}
+function metric(label,value){
+ const d=document.createElement('div');d.className='metric';
+ const s=document.createElement('span');s.textContent=label;const b=document.createElement('b');b.textContent=value;
+ d.append(s,b);return d;
+}
 function setSessions(items){
- sessionRows=items||[];
  const keep=$('sessionSelect').value||sessionId;
- $('sessionSelect').replaceChildren();
- const blank=document.createElement('option');blank.value='';blank.textContent='Choose saved session';$('sessionSelect').append(blank);
- for(const s of sessionRows){const o=document.createElement('option');o.value=s.id;o.textContent=s.name+' · '+num(s.decisions)+' decisions';$('sessionSelect').append(o)}
- if(keep&&sessionRows.some(s=>s.id===keep))$('sessionSelect').value=keep;
+ if(JSON.stringify(items)!==JSON.stringify(sessionRows)){
+  sessionRows=items;
+  $('sessionSelect').replaceChildren(new Option('Choose saved session',''));
+  for(const s of items)$('sessionSelect').append(new Option(s.name+' · '+num(s.decisions),s.id));
+ }
+ if(keep&&items.some(s=>s.id===keep))$('sessionSelect').value=keep;
+ const active=items.find(s=>s.id===sessionId);
+ $('sessionInfo').textContent=active?active.name+'  /  '+num(active.decisions)+' decisions':'Choose a review session';
 }
-function setBusy(v){
- busy=v;
- $('generate').disabled=busy||saving||!sessionId;
- $('createSession').disabled=busy||saving;
- $('resumeSession').disabled=busy||saving||!$('sessionSelect').value;
- $('train').disabled=busy||saving||!sessionId||!scoreRun;
- $('stopTraining').disabled=!busy||!activeJob?.can_stop||stopPending;
- $('stopTraining').textContent=stopPending?'Requesting stop…':stopRequested?'Stop again':'Stop training';
- $('randomAudit').disabled=!wave||busy||saving;
- controls();
+function controls(){
+ const locked=busy||saving||loading;
+ const ready=!locked&&belongs()&&currentRun===scoreRun.run&&!!wave&&!$('review').hidden;
+ for(const id of ['tap','notTap','unsure'])$(id).disabled=!ready||!selectedRange;
+ if(mode()==='recheck')$('unsure').disabled=true;
+ $('undo').disabled=!ready||!diagnostics?.decisions;
+ $('skip').disabled=!ready||mode()==='browse'||pending<2;
+ $('skip').hidden=mode()==='browse';
+ $('randomAudit').hidden=mode()!=='browse';
+ $('randomAudit').disabled=!ready;
+ for(const id of ['queueMode','prevFile','nextFile','recordings','filter','sessionSelect','createSession'])$(id).disabled=locked;
+ $('generate').disabled=locked||!sessionId;
+ $('resumeSession').disabled=locked||!$('sessionSelect').value;
+ $('stopTraining').hidden=!activeJob?.can_stop;
+ $('stopTraining').disabled=!busy||stopPending;
+ $('stopTraining').textContent=stopPending?'Stopping…':stopRequested?'Stop again':'Stop training';
+ const trials=Number($('trials').value);
+ $('train').disabled=locked||!belongs()||!diagnostics?.tap_yes||!diagnostics?.swipe_yes||
+   !diagnostics?.hard_negative_kinds?.length||!Number.isInteger(trials)||trials<1||trials>200;
+ $('train').textContent=refreshRun?'Refresh scores → RFE → Train':'Extract features → RFE → Train';
+}
+function renderProgress(j,p){
+ activeJob=j;busy=j.status==='running';
+ if(!busy||stopRequested?.pid!==j.pid||stopRequested?.started!==j.started)stopRequested=null;
+ const stages={inventory:'Checking recordings',prepare:'Preparing signals',fit_regressors:'Fitting regressors',score:'Scoring',
+  snapshot:'Freezing reviews',prepare_tight:'Extracting features',rfe_features:'Selecting features',prepare_wide:'Building wider targets',prepare_aligned:'Aligning event peaks',
+  validation:'Opening validation data',optuna:'Optuna search',export:'Checking C models',packaging:'Packaging models'};
+ $('jobStage').textContent=busy?(stopRequested?'Stopping…':[(stages[p.stage]||p.stage||'Starting'),p.fold?'fold '+p.fold:'',
+  p.total?num(p.current)+' / '+num(p.total):''].filter(Boolean).join(' · ')):(j.status==='complete'?'Complete':j.status==='idle'?'Ready':j.status);
+ $('progress').hidden=!busy;
+ if(busy){$('progress').max=p.total||1;if(p.current)$('progress').value=p.current;else $('progress').removeAttribute('value')}
+ $('jobInfo').textContent=[j.error,j.message,busy?p.file:null].filter(Boolean).join(' · ');
+ $('log').textContent=j.log||'';
 }
 async function poll(){
- if(!connected)return;
+ if(!connected||polling||saving||loading)return;
+ polling=true;
+ const sid=sessionId;
  try{
-  const d=await api('status'+(sessionId?'?session_id='+encodeURIComponent(sessionId):''));
-  setSessions(d.sessions);latest=d.latest;scoreRun=d.score;student=d.student;
-  const j=d.job||{},p=d.progress||{};
-  activeJob=j;
-  if(j.status!=='running'||stopRequested?.pid!==j.pid||stopRequested?.started!==j.started)stopRequested=null;
-  setBusy(j.status==='running');
-  const phase=stopRequested?'stopping':j.status;
-  $('jobStage').textContent=[j.action,phase,j.status==='running'?p.stage:null].filter(Boolean).join(' · ')||'Ready';
-  $('progress').max=p.total||1;$('progress').value=p.status==='complete'?$('progress').max:(p.current||0);
-  $('jobInfo').textContent=[stopRequested?'Interrupt requested; waiting for the worker to exit.':null,p.file,p.error,j.error,j.message].filter(Boolean).join(' · ');
-  $('log').textContent=j.log||'';
-  $('generate').textContent=d.scores_stale?'Learn from anchors · regenerate scores':'Generate cross-fitted TAP scores';
-  if(scoreRun&&sessionId&&scoreRun.session_id===sessionId){
-   $('scoreInfo').textContent='Score run '+scoreRun.run+' · '+num(scoreRun.score_recordings)+' cross-fitted recordings · '+num(scoreRun.feature_count)+' features';
-   const rd=d.review_diagnostics;
-   if(rd){
-    const counts='Saved decisions: '+num(rd.decisions)+' · TAP YES: '+num(rd.tap_yes)+' · SWIPE YES: '+num(rd.swipe_yes)+
-      ' · TAP NO: '+num(rd.tap_no)+' · SWIPE NO: '+num(rd.swipe_no)+
-      ' · TAP uncertain: '+num(rd.tap_uncertain)+' · SWIPE uncertain: '+num(rd.swipe_uncertain);
-    const blockers=(rd.blockers||[]).slice();
-    if(d.scores_stale&&!blockers.some(x=>x.toLowerCase().includes('stale')))blockers.unshift('Scores are stale. Click Learn from anchors · regenerate scores.');
-    $('trainInfo').textContent=counts+' · '+(blockers.length?blockers.join(' '):'Training gate passed.');
-    $('trainInfo').dataset.ready=rd.ready&&!d.scores_stale?'true':'false';
-   }else{
-    $('trainInfo').textContent=d.training_gate_error||'Review diagnostics are not available. Refresh the workstation.';
+  const d=await api('status'+(sid?'?session_id='+encodeURIComponent(sid):''));
+  if(sid!==sessionId||saving||loading)return;
+  if(sessionId&&!d.sessions.some(s=>s.id===sessionId)){sessionId=null;remember('session','')}
+  setSessions(d.sessions);scoreRun=d.score;student=d.student;diagnostics=d.review_diagnostics;
+  renderProgress(d.job||{},d.progress||{});
+  const current=belongs();
+  refreshRun=current&&d.scores_stale;
+  $('intro').hidden=current;
+  $('generate').textContent=refreshRun?'Learn from reviews':current?'Regenerate scores':'Generate TAP scores';
+  $('scoreInfo').textContent=current?'Run '+scoreRun.run+' · '+num(scoreRun.score_recordings)+' development recordings':'';
+  $('trainInfo').dataset.ready='false';
+  $('impact').textContent='';
+  if(current&&diagnostics){
+   const rd=diagnostics,delta=rd.revision-rd.scored_revision;
+   if(rd.decisions&&rd.impact){
+    $('impact').textContent=num(rd.impact.off_seed_taps)+' taps outside V10 labels  ·  '+num(rd.impact.vetoed_seeds)+' V10 events rejected  ·  '+num(rd.impact.blind_checks)+' blind checks';
    }
+   const summary='Confirmed  '+num(rd.tap_yes)+' TAP  ·  '+num(rd.swipe_yes)+' SWIPE  /  '+num(rd.tap_no+rd.swipe_no)+' rejected  ·  '+num(rd.tap_uncertain+rd.swipe_uncertain)+' unsure';
+   const hint=!rd.tap_yes||!rd.swipe_yes?'Confirm a real tap in each source.':!rd.hard_negative_kinds.length?'Missing negative recordings.':
+    refreshRun?(delta>=25?'Review batch ready. Learn from reviews to rerank.':'Training will refresh changed scores first.'):'Ready to train.';
+   $('trainInfo').textContent=summary+'   ·   '+hint;
+   $('trainInfo').dataset.ready=String(!!rd.ready);
   }else{
-   $('scoreInfo').textContent=scoreRun?'A score run exists for another session. Generate scores for the selected session.':'No TAP SCORE V2 score run yet.';
-   $('trainInfo').textContent=scoreRun?'Select or resume the session used to create this score run.':'Generate cross-fitted scores to inspect training readiness.';
+   $('trainInfo').textContent=sessionId?'Generate scores for this session.':'Create a session to begin.';
   }
-  $('sessionInfo').textContent=sessionId?'Active session: '+($('sessionSelect').selectedOptions[0]?.textContent||sessionId):'Create or resume a session.';
-  $('train').disabled=busy||saving||!sessionId||!scoreRun||scoreRun.session_id!==sessionId||d.scores_stale||!d.training_gate||
-    !Number.isSafeInteger(Number($('trials').value))||Number($('trials').value)<1||Number($('trials').value)>200;
-  if(scoreRun&&sessionId&&scoreRun.session_id===sessionId&&scoreRun.run!==currentRun){
-   currentRun=scoreRun.run;await loadRecordings(selectedSha);
-  }else if(!scoreRun||!sessionId||scoreRun.session_id!==sessionId){
-   $('review').hidden=true;
+  if(!current){
+   $('review').hidden=true;wave=null;currentRun=null;selectedRange=null;
+  }else if(currentRun!==scoreRun.run){
+   $('sessionTools').open=false;
+   queueOffset=0;lastStatus='';selectedRange=null;
+   $('queueMode').value=scoreRun.queue?'guided':'browse';
+   $('queueMode').options[0].disabled=$('queueMode').options[1].disabled=!scoreRun.queue;
+   $('queueMode').options[3].disabled=!scoreRun.queue;
+   const dFiles=await api('recordings?run='+scoreRun.run);
+   if(sid!==sessionId)return;
+   all=dFiles.recordings;$('filter').value='';refreshList();
+   $('review').hidden=false;
+   currentRun=scoreRun.run;
+   try{await nextEvent()}catch(e){currentRun=null;throw e}
   }
   renderStudent(student);
- }catch(e){error(e)}
+ }catch(e){error(e)}finally{polling=false;controls()}
 }
-async function createSession(){
- if(busy||saving)return;
- try{
-  saving=true;setBusy(busy);
-  const r=await api('sessions',{name:$('sessionName').value.trim()});
-  sessionId=r.id;remember();$('sessionName').value='';selectedSha=null;currentRun=null;
-  error(null);await poll();
- }catch(e){error(e)}finally{saving=false;setBusy(busy)}
+async function action(fn){
+ if(saving||loading)return;
+ saving=true;controls();error(null);
+ try{await fn()}catch(e){error(e)}
+ finally{saving=false;controls();await poll()}
 }
-async function resumeSession(){
- const id=$('sessionSelect').value;if(!id)return;
- const row=sessionRows.find(x=>x.id===id);
- sessionId=id;selectedSha=row?.cursor_sha||null;resumeIndex=row?.cursor_lo??null;
- remember();currentRun=null;await poll();
+function openSession(id){
+ sessionId=id;remember('session',id);currentRun=null;selectedSha=null;wave=null;selectedRange=null;
+ $('sessionSelect').value=id;$('review').hidden=true;$('sessionTools').open=false;
 }
-async function generate(){
- if(!sessionId||busy||saving)return;
- try{saving=true;setBusy(busy);await api('generate',{session_id:sessionId});error(null)}
- catch(e){error(e)}finally{saving=false;setBusy(busy);await poll()}
-}
-async function loadRecordings(prefer){
- if(!scoreRun||!sessionId)return;
- try{
-  const d=await api('recordings?run='+encodeURIComponent(scoreRun.run));
-  all=d.recordings||[];refreshList(prefer||selectedSha);
-  $('review').hidden=false;
-  if(visible.length){
-   const saved=prefer||selectedSha||(()=>{try{return localStorage.getItem('tap-score-v2-file')}catch(e){return null}})();
-   const chosen=visible.find(r=>r.sha===saved)||visible[0];
-   const found=await loadPlot(chosen.sha,resumeIndex);resumeIndex=null;
-   if(!found)await advanceToNextFileWithCandidates();
-  }else{$('review').hidden=true}
- }catch(e){error(e)}
-}
-function refreshList(prefer){
+function refreshList(){
  const q=$('filter').value.toLowerCase();
  visible=all.filter(r=>(r.path+' '+r.kind+' '+r.subtype).toLowerCase().includes(q));
- $('recordings').replaceChildren();
- for(const r of visible){
-  const o=document.createElement('option');o.value=r.sha;
-  o.textContent=r.kind+' · '+r.subtype+' · '+r.path.split('/').pop()+' · '+num(r.reviews)+' reviews';
-  $('recordings').append(o);
- }
- if(visible.some(r=>r.sha===prefer))$('recordings').value=prefer;
+ $('recordings').replaceChildren(...visible.map(r=>new Option(r.kind+' · '+r.subtype+' · '+r.path.split('/').pop(),r.sha)));
+ if(visible.some(r=>r.sha===selectedSha))$('recordings').value=selectedSha;
 }
 function computeCandidates(data){
  if(!data)return {candidates:[],auditCandidates:[],stats:{autoPositiveEvents:0,autoNegativeRows:0,reviewPositiveEvents:0,reviewModelEvents:0,totalDisagreements:0}};
@@ -350,77 +412,67 @@ function manualCandidate(data,index){
   contextLo:Math.max(0,index-pad),contextHi:Math.min(n-1,index+pad)};
 }
 
-async function loadPlot(sha,focus){
- if(!sha||!scoreRun||!sessionId)return false;
- const seq=++requestSeq;
+async function nextEvent(forced=null){
+ if(!belongs()||!all.length)return;
+ const seq=++requestSeq,sid=sessionId,run=scoreRun.run;
+ loading=true;selectedRange=null;contextRange=null;controls();
  try{
-  const v=await api('plot/'+sha+'?run='+encodeURIComponent(scoreRun.run)+'&session_id='+encodeURIComponent(sessionId));
-  if(seq!==requestSeq)return false;
-  wave=v;selectedSha=sha;
-  try{localStorage.setItem('tap-score-v2-file',sha)}catch(e){}
-  $('recordings').value=sha;lo=0;hi=wave.t.length-1;viewCenter=0;
-  selectedRange=null;contextRange=null;anchorMode='candidate';
-  const candidateResult=computeCandidates(wave);
-  candidates=candidateResult.candidates;candidateStats=candidateResult.stats;
-  wave.auditCandidates=candidateResult.auditCandidates;candidateIndex=-1;
-  $('fileInfo').textContent=v.record.kind+' · '+v.record.subtype+' · fold '+v.record.fold+' · '+num(v.t.length)+' samples · '+v.record.path;
-  $('reviewCounts').textContent=num(v.reviews.length)+' saved decisions · '+num(candidates.length)+' anchor reviews';
-  $('reviewStatus').textContent='Auto-agreement: '+num(candidateStats.autoPositiveEvents)+' TAP events and '+num(candidateStats.autoNegativeRows)+' NOT TAP rows. '+num(candidateStats.totalDisagreements)+' total disagreements; showing at most 2: strongest possible missed TAP and weakest V10-positive event.';
-  if(focus!=null){
-   let ix=candidates.findIndex(c=>c.lo<=focus&&c.hi>=focus);
-   if(ix<0)ix=candidates.findIndex(c=>c.peak>=focus);
-   if(ix<0&&candidates.length)ix=0;
-   if(ix>=0)selectCandidate(ix);
-   else{setView(focus);updateSelection();controls();}
-  }else if(candidates.length)selectCandidate(0);
-  else{setView(Math.floor(wave.t.length/2));updateSelection();controls();}
-  draw();controls();
-  return !!selectedRange;
- }catch(e){error(e);return false}
-}
-async function advanceToNextFileWithCandidates(){
- if(!visible.length)return false;
- const currentIndex=visible.findIndex(r=>r.sha===selectedSha);
- for(let offset=1;offset<visible.length;offset++){
-  const row=visible[(Math.max(-1,currentIndex)+offset)%visible.length];
-  if(await loadPlot(row.sha))return true;
+  let focus=forced;
+  if(mode()!=='browse'){
+   const query='queue?session_id='+sid+'&run='+run+'&mode='+mode();
+   let q=await api(query+'&offset='+queueOffset);
+   if(q.remaining&&queueOffset>=q.remaining){queueOffset=0;q=await api(query)}
+   if(seq!==requestSeq||sid!==sessionId)return;
+   pending=q.remaining;
+   $('queueStatus').textContent=mode()==='recheck'?num(q.remaining)+' unsure  ·  Skip to keep the original decision':
+    num(q.remaining)+' remaining  /  '+num(q.total)+(blind()?'  ·  Scores hidden':'  ·  '+num(q.tap)+' TAP  ·  '+num(q.swipe)+' SWIPE');
+   if(!forced)focus=q.items[0]||null;
+  }else{
+   $('queueStatus').textContent='Pick a recording or click any peak';
+  }
+  const sha=focus?.sha||selectedSha||all[0].sha;
+  const v=await api('plot/'+sha+'?run='+run+'&session_id='+sid);
+  if(seq!==requestSeq||sid!==sessionId)return;
+  wave=v;selectedSha=sha;$('recordings').value=sha;
+  $('fileInfo').textContent=blind()?'Blind review  ·  ACC and EMG only':
+   v.record.kind+'  /  '+v.record.subtype+'  ·  fold '+v.record.fold+'  ·  '+num(v.t.length)+' samples';
+  $('fileInfo').title=blind()?'':v.record.path;
+  $('reviewCounts').textContent=num(v.reviews.length)+' saved in file';
+  $('reviewStatus').textContent=lastStatus;
+  candidateIndex=-1;anchorMode='candidate';candidates=[];wave.auditCandidates=[];
+  if(focus&&Number.isInteger(focus.peak)){
+   const pad=22;
+   candidates=[{...focus,contextLo:Math.max(0,focus.peak-pad),contextHi:Math.min(v.t.length-1,focus.peak+pad)}];
+  }else if(mode()==='browse'){
+   const result=computeCandidates(v);
+   candidates=result.candidates;wave.auditCandidates=result.auditCandidates;
+  }
+  if(candidates.length)selectCandidate(0);
+  else{setView(Math.floor(v.t.length/2));updateSelection();draw()}
+ }finally{
+  if(seq===requestSeq){loading=false;controls()}
  }
- selectedRange=null;contextRange=null;candidateIndex=-1;
- updateSelection();draw();controls();
- $('decision').textContent='Review queue complete';
- $('selectionInfo').textContent='All V10 / cross-fit disagreements have been reviewed. Clear agreements were kept automatically. Use Random audit to sample the automatically kept labels.';
- return false;
 }
 function setView(center){
  if(!wave)return;
  viewCenter=Math.max(0,Math.min(wave.t.length-1,Math.floor(center)));
- const requested=Number($('zoom').value)||wave.t.length;
- const count=requested===0?wave.t.length:Math.min(wave.t.length,requested);
+ const count=Math.min(wave.t.length,Number($('zoom').value)||wave.t.length);
  lo=Math.max(0,Math.min(wave.t.length-count,viewCenter-Math.floor(count/2)));
  hi=Math.min(wave.t.length-1,lo+count-1);
 }
 function selectCandidate(i){
- if(!candidates.length||!wave)return;
- candidateIndex=Math.max(0,Math.min(candidates.length-1,i));
- anchorMode='candidate';
- const candidate=candidates[candidateIndex];
+ candidateIndex=i;anchorMode='candidate';
+ const candidate=candidates[i];
  contextRange={lo:candidate.contextLo,hi:candidate.contextHi};
- // The human verifies one exact peak sample. The model learns from this
- // anchor and the next cross-fitted score round; no hand-drawn interval.
  selectedRange={lo:candidate.peak,hi:candidate.peak};
- setView(Math.floor((contextRange.lo+contextRange.hi)/2));
- updateSelection();draw();controls();
+ setView(candidate.peak);updateSelection();draw();controls();
 }
 function selectManualAnchor(k){
- if(!wave)return;
+ if(!wave||loading||busy||saving)return;
+ if(mode()==='recheck'){error('Resolve the marked sample here. Use Browse files to add a different contact.');return}
  const item=manualCandidate(wave,k);
  if(!item){
-  const at=Number(wave.t?.[k]);
-  const reviewed=(wave.reviews||[]).some(r=>k>=r.lo&&k<=r.hi);
-  error(Number.isFinite(at)&&at<1100
-   ?'The first 1,100 ms are excluded for feature-history warmup. Choose a later sample.'
-   :reviewed?'This sample already has a saved decision. Undo it before changing the label.'
-   :'Could not create a manual anchor at that sample.');
+  error(wave.t[k]<1100?'Choose a sample after the first 1,100 ms.':'Sample unavailable or already reviewed.');
   return;
  }
  error(null);anchorMode='manual';candidateIndex=-1;
@@ -428,194 +480,158 @@ function selectManualAnchor(k){
  selectedRange={lo:item.peak,hi:item.peak};
  setView(k);updateSelection();draw();controls();
 }
-function controls(){
- const enabled=!!wave&&!busy&&!saving&&!!sessionId&&!!selectedRange;
- $('tap').disabled=!enabled;$('notTap').disabled=!enabled;$('unsure').disabled=!enabled;
- $('undo').disabled=!wave||busy||saving||!wave.reviews.length;
- $('randomAudit').disabled=!wave||busy||saving;
-}
 function updateSelection(){
  if(!wave)return;
  if(!selectedRange){
-  $('decision').textContent='No more candidates in this recording';
-  $('selectionInfo').textContent='The review system will move to the next recording automatically. Use Random low-score check to look for a missed tap.';
+  $('decision').textContent=mode()==='browse'?'Choose a peak':mode()==='recheck'?'No unsure decisions left':blind()?'Blind checks complete':'Priority review complete';
+  $('selectionInfo').textContent=mode()==='browse'?'Click the contact peak to label it.':'Refresh scores, train, or choose another review mode.';
   return;
  }
- const a=selectedRange.lo,b=selectedRange.hi;
- const candidate=anchorMode==='candidate'&&candidateIndex>=0?candidates[candidateIndex]:null;
- const label=anchorMode==='manual'?'Manual anchor':anchorMode==='audit'?'Random audit anchor':'Candidate anchor';
- const source=candidate?.source==='model-positive'?'Possible missed TAP':candidate?.source==='v10-positive'?'Verify existing V10 event':'';
- const peakScore=Number(wave.score[a]),baseline=Number(wave.baseline[a]);
- const at=Number(wave.t?.[a]),tapId=Number(wave.tap_id?.[a]||0);
- const details=['sample '+a,Number.isFinite(at)?at.toFixed(1)+' ms':'time unavailable',
-  'TAP SCORE '+(Number.isFinite(peakScore)?peakScore.toFixed(3):'—'),
-  'V10 '+(Number.isFinite(baseline)?baseline.toFixed(3):'—'),
-  tapId>0?'V10 event '+tapId:'no V10 event'].join(' · ');
- $('decision').textContent=label+' · sample '+a;
- $('selectionInfo').textContent=(source?source+' · ':'')+details+'. YES / NO / UNCERTAIN labels this exact sample only. Click any point on either plot to create a manual anchor.';
+ const i=selectedRange.lo,c=candidates[candidateIndex];
+ const label=blind()?'Is this a tap?':anchorMode==='manual'?'Manual peak':reasons[c?.reason]||'Verify this peak';
+ $('decision').textContent=label+'  ·  '+(wave.t[i]/1000).toFixed(3)+' s';
+ $('selectionInfo').textContent='Sample '+i+(blind()?'  ·  Model scores hidden':
+  '  ·  V10 '+wave.baseline[i].toFixed(2)+'  ·  Causal '+wave.score[i].toFixed(2)+
+  (wave.context?'  ·  Context '+wave.context[i].toFixed(2):''));
 }
 function canvas(id){
  const c=$(id),r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
  c.width=Math.max(1,Math.round(r.width*dpr));c.height=Math.max(1,Math.round(r.height*dpr));
  const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
- return {c,x,w:r.width,h:r.height};
+ return {x,w:r.width,h:r.height};
 }
-function xAt(k,a,b,w){return 36+(k-a)*Math.max(1,w-48)/Math.max(1,b-a)}
+function xAt(k,a,b,w){return 60+(k-a)*Math.max(1,w-73)/Math.max(1,b-a)}
+function trace(panel,data,a,b,yAt,color,width=1.4){
+ const {x,w}=panel;
+ x.beginPath();x.lineWidth=width;x.strokeStyle=color;
+ let pen=false;
+ for(let i=a;i<=b;i++){
+  if(!Number.isFinite(data[i])){pen=false;continue}
+  const u=xAt(i,a,b,w),v=yAt(data[i]);
+  if(pen&&wave.t[i]-wave.t[i-1]<60)x.lineTo(u,v);else x.moveTo(u,v);
+  pen=true;
+ }
+ x.stroke();
+}
 function draw(){
- if(!wave)return;
- const ov=canvas('overview'),q=canvas('detail'),n=wave.t.length,score=wave.score,base=wave.baseline;
- ov.x.clearRect(0,0,ov.w,ov.h);ov.x.fillStyle='#171b20';ov.x.fillRect(0,0,ov.w,ov.h);
- const oy=v=>ov.h-15-v*(ov.h-25);
- ov.x.strokeStyle='#5c646d';ov.x.setLineDash([4,4]);ov.x.beginPath();ov.x.moveTo(30,oy(.5));ov.x.lineTo(ov.w-10,oy(.5));ov.x.stroke();ov.x.setLineDash([]);
- for(let i=0;i<n;i++){
-  const x=xAt(i,0,n-1,ov.w);
-  if(base[i]>0){ov.x.fillStyle='#d3d9df';ov.x.fillRect(x,ov.h-7,2,4)}
-  if(wave.human[i]){ov.x.fillStyle='#fff';ov.x.fillRect(x,ov.h-12,2,3)}
+ if(!wave||$('review').hidden)return;
+ const ov=canvas('overview'),q=canvas('detail'),n=wave.t.length;
+ const {x,w,h}=q,hide=blind();
+ const overview=hide?wave.acc[0].map((v,i)=>Math.max(v,wave.acc[1][i],wave.acc[2][i])):wave.score;
+ const max=hide?overview.reduce((a,b)=>Math.max(a,b),.001):1;
+ ov.x.fillStyle='#a1acba';ov.x.font='10px system-ui';ov.x.fillText(hide?'ACC':'FULL',9,ov.h/2);
+ trace(ov,overview,0,n-1,v=>ov.h-7-v*(ov.h-14)/max,'#7797b5',1.2);
+ const left=xAt(lo,0,n-1,ov.w),span=Math.max(3,xAt(hi,0,n-1,ov.w)-left);
+ ov.x.fillStyle='#81caff22';ov.x.fillRect(left,1,span,ov.h-2);
+ ov.x.strokeStyle='#89c7ff';ov.x.strokeRect(left,1,span,ov.h-2);
+ const split=hide?8:Math.round(h*.31),bottom=h-21;
+ x.font='11px system-ui';
+ for(let j=0;j<=8;j++){
+  const u=xAt(lo+(hi-lo)*j/8,lo,hi,w);
+  x.fillStyle='#1b232b';x.fillRect(u,5,1,bottom-5);
  }
- ov.x.lineWidth=1.5;
- for(let i=0;i<n-1;i++){
-  ov.x.strokeStyle=score[i]>=.5?'#78d5ad':'#f28d92';
-  ov.x.beginPath();ov.x.moveTo(xAt(i,0,n-1,ov.w),oy(score[i]));ov.x.lineTo(xAt(i+1,0,n-1,ov.w),oy(score[i+1]));ov.x.stroke();
- }
- ov.x.strokeStyle='#dce4ef';ov.x.strokeRect(xAt(lo,0,n-1,ov.w),2,Math.max(2,xAt(hi,0,n-1,ov.w)-xAt(lo,0,n-1,ov.w)),ov.h-4);
-
- q.x.clearRect(0,0,q.w,q.h);q.x.fillStyle='#171b20';q.x.fillRect(0,0,q.w,q.h);
- const top=15,split=q.h*.43,scoreY=v=>split-10-v*(split-top-14);
- for(const v of [0,.5,1]){
-  const y=scoreY(v);q.x.strokeStyle=v===.5?'#d69e36':'#47515b';
-  q.x.setLineDash(v===.5?[5,4]:[]);q.x.beginPath();q.x.moveTo(34,y);q.x.lineTo(q.w-10,y);q.x.stroke();
-  q.x.fillStyle='#a6afb9';q.x.font='10px system-ui';q.x.fillText(v.toFixed(1),3,y+3);
- }
- q.x.setLineDash([]);
- for(const r of wave.reviews){
-  const a=Math.max(lo,r.lo),b=Math.min(hi,r.hi);if(a>b)continue;
-  const x=xAt(a,lo,hi,q.w),z=xAt(b,lo,hi,q.w);
-  q.x.fillStyle=r.decision===1?'#78d5ad24':r.decision===0?'#f28d9224':'#e3c07624';
-  q.x.fillRect(x,top,Math.max(1,z-x),q.h-top-22);
- }
- if(contextRange){
-  const a=Math.max(lo,contextRange.lo),b=Math.min(hi,contextRange.hi);
-  if(a<=b){
-   q.x.fillStyle='#e3c0760c';q.x.fillRect(xAt(a,lo,hi,q.w),top,Math.max(2,xAt(b,lo,hi,q.w)-xAt(a,lo,hi,q.w)),q.h-top-22);
-   q.x.strokeStyle='#e3c076';q.x.setLineDash([5,4]);
-   q.x.strokeRect(xAt(a,lo,hi,q.w),top,Math.max(2,xAt(b,lo,hi,q.w)-xAt(a,lo,hi,q.w)),q.h-top-22);
-   q.x.setLineDash([]);
+ const shade=(a,b,color)=>{
+  if(a>hi||b<lo)return;
+  const start=xAt(Math.max(lo,a-.5),lo,hi,w),end=xAt(Math.min(hi,b+.5),lo,hi,w);
+  x.fillStyle=color;x.fillRect(start,2,Math.max(1,end-start),bottom-2);
+ };
+ if(contextRange)shade(contextRange.lo,contextRange.hi,'#d1eaff06');
+ if(!hide){
+  for(const r of wave.reviews)shade(r.lo,r.hi,r.decision===1?'#78d5ad44':r.decision===0?'#f28d9244':'#e3c07644');
+  const y=v=>split-9-v*(split-36);
+  for(const v of [0,.5,1]){
+   x.fillStyle='#2a343f';x.fillRect(60,y(v),w-73,1);x.fillStyle='#8d9aa9';x.fillText(v.toFixed(1),25,y(v)+4);
   }
- }
- if(selectedRange){
-  const a=Math.max(lo,selectedRange.lo),b=Math.min(hi,selectedRange.hi);
-  if(a<=b){
-   q.x.fillStyle='#ffffff12';q.x.fillRect(xAt(a,lo,hi,q.w),top,Math.max(2,xAt(b,lo,hi,q.w)-xAt(a,lo,hi,q.w)),q.h-top-22);
-   q.x.strokeStyle='#fff';q.x.setLineDash([4,3]);
-   q.x.strokeRect(xAt(a,lo,hi,q.w),top,Math.max(2,xAt(b,lo,hi,q.w)-xAt(a,lo,hi,q.w)),q.h-top-22);
-   q.x.setLineDash([]);
+  const series=[['V10',wave.baseline,'#8a94a3'],['Causal',wave.score,'#83bcfe'],['Context',wave.context,'#e7b469'],['Target',wave.state,'#75d9ad']];
+  let offset=60;
+  for(const [name,arr,col] of series){
+   if(!arr)continue;
+   x.fillStyle=col;x.fillText(name,offset,16);offset+=x.measureText(name).width+19;
+   trace(q,name==='Target'?arr.map(v=>v<0?NaN:v):arr,lo,hi,y,col,name==='Target'?1.9:1.4);
   }
+  for(let i=lo;i<=hi;i++)if(wave.state[i]<0)shade(i,i,'#d9ae650b');
  }
- for(let i=lo;i<hi;i++){
-  const a=score[i],b=score[i+1],x=xAt(i,lo,hi,q.w),z=xAt(i+1,lo,hi,q.w);
-  q.x.strokeStyle=(a+b)/2>=.5?'#78d5ad':'#f28d92';q.x.lineWidth=2;
-  q.x.beginPath();q.x.moveTo(x,scoreY(a));q.x.lineTo(z,scoreY(b));q.x.stroke();
- }
- q.x.fillStyle='#a6afb9';q.x.font='11px system-ui';q.x.fillText('TAP SCORE',36,12);
- const laneTop=split+18,laneH=(q.h-split-48)/6;
- const lanes=[...wave.acc,...wave.emg],names=['ACC X','ACC Y','ACC Z','EMG CH1','EMG CH2','EMG CH3'];
+ const laneH=(bottom-split)/6;
+ const lanes=[...wave.acc,...wave.emg],names=['ACC X','ACC Y','ACC Z','EMG 1','EMG 2','EMG 3'];
  for(let j=0;j<6;j++){
-  const arr=lanes[j]||[];let mn=Infinity,mx=-Infinity;
+  const arr=lanes[j],y0=split+j*laneH,y1=y0+laneH-6;
+  let mn=Infinity,mx=-Infinity;
   for(let i=lo;i<=hi;i++){mn=Math.min(mn,arr[i]);mx=Math.max(mx,arr[i])}
-  if(!Number.isFinite(mn)||mx-mn<1e-6){mn=0;mx=1}
-  const y0=laneTop+j*laneH,y1=y0+laneH-4;
-  q.x.strokeStyle='#343b43';q.x.beginPath();q.x.moveTo(34,y1);q.x.lineTo(q.w-10,y1);q.x.stroke();
-  q.x.fillStyle='#a6afb9';q.x.font='10px system-ui';q.x.fillText(names[j],36,y0+9);
-  q.x.strokeStyle=j<3?['#69cdb8','#6badd8','#bba1df'][j]:['#e2c081','#dca073','#dca0b8'][j-3];
-  q.x.lineWidth=1.2;q.x.beginPath();
-  for(let i=lo;i<=hi;i++){
-   const x=xAt(i,lo,hi,q.w),y=y1-((arr[i]-mn)/(mx-mn))*(laneH-17);
-   if(i===lo)q.x.moveTo(x,y);else q.x.lineTo(x,y);
-  }
-  q.x.stroke();
+  const col=['#71d2b8','#79b1f1','#b69bec','#dfbc79','#df9779','#de9cbe'][j];
+  x.fillStyle='#252e38';x.fillRect(0,y0,w,1);x.fillStyle=col;x.fillText(names[j],9,y0+laneH/2+3);
+  trace(q,arr,lo,hi,v=>y1-(laneH-12)*(mx-mn<1e-6?.5:(v-mn)/(mx-mn)),col);
  }
- q.x.fillStyle='#a6afb9';q.x.fillText((wave.t[lo]/1000).toFixed(2)+' s',36,q.h-5);
- q.x.textAlign='right';q.x.fillText((wave.t[hi]/1000).toFixed(2)+' s',q.w-10,q.h-5);q.x.textAlign='left';
+ x.fillStyle='#a6afb9';x.fillText((wave.t[lo]/1000).toFixed(2)+' s',60,h-5);
+ x.textAlign='right';x.fillText((wave.t[hi]/1000).toFixed(2)+' s',w-12,h-5);x.textAlign='left';
+ if(selectedRange){
+  const k=selectedRange.lo,u=xAt(k,lo,hi,w);
+  x.fillStyle='#ffffff12';x.fillRect(u-4,21,8,bottom-21);
+  x.fillStyle='#f5f8fc';x.fillRect(u-.75,21,1.5,bottom-21);
+  x.beginPath();x.moveTo(u-5,bottom);x.lineTo(u+5,bottom);x.lineTo(u,bottom-7);x.fill();
+  ov.x.fillStyle='#fff';ov.x.fillRect(xAt(k,0,n-1,ov.w),3,1.5,ov.h-6);
+ }
 }
-function sampleAt(canvasEl,event,a,b){
- const r=canvasEl.getBoundingClientRect(),px=event.clientX-r.left;
- return Math.max(a,Math.min(b,Math.round(a+(px-36)/Math.max(1,r.width-48)*(b-a))));
+function sampleAt(c,e,a,b){
+ const r=c.getBoundingClientRect(),px=e.clientX-r.left;
+ return Math.max(a,Math.min(b,Math.round(a+(px-60)/Math.max(1,r.width-73)*(b-a))));
 }
-
-$('overview').onclick=e=>{
- if(!wave)return;
- const k=sampleAt($('overview'),e,0,wave.t.length-1);
- selectManualAnchor(k);
-};
-$('detail').onclick=e=>{
- if(!wave)return;
- const k=sampleAt($('detail'),e,lo,hi);
- selectManualAnchor(k);
-};
-async function saveDecision(decision){
- if(!wave||!selectedRange||saving||busy)return;
- const a=selectedRange.lo,b=selectedRange.hi,currentSha=selectedSha;
+$('overview').onclick=e=>{if(wave){const k=sampleAt($('overview'),e,0,wave.t.length-1);selectManualAnchor(k)}};
+$('detail').onclick=e=>{if(wave){const k=sampleAt($('detail'),e,lo,hi);selectManualAnchor(k)}};
+function saveDecision(decision){
+ if(!wave||!selectedRange||$('tap').disabled||(decision===-1&&$('unsure').disabled))return;
+ const i=selectedRange.lo,sha=selectedSha;
  const request=Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join('');
- try{
-  saving=true;controls();
-  await api('review',{
-   session_id:sessionId,run:scoreRun.run,sha:currentSha,lo:a,hi:b,
-   decision,positive:decision===1?[a,b]:null,request
-  });
-  error(null);
-  const found=await loadPlot(currentSha,b+1);
-  if(!found)await advanceToNextFileWithCandidates();
-  await poll();
- }catch(e){error(e)}finally{saving=false;controls()}
+ return action(async()=>{
+  await api('review',{session_id:sessionId,run:currentRun,sha,lo:i,hi:i,decision,positive:decision===1?[i,i]:null,request,
+   mode:blind()?'audit':anchorMode==='manual'?'manual':mode(),resolves:candidates[candidateIndex]?.resolves});
+  lastStatus='Saved '+(decision===1?'TAP':decision===0?'NOT TAP':'Unsure')+' at sample '+i+'. Press Z to undo.';
+  selectedRange=null;
+  await nextEvent();
+ });
 }
-async function undo(){
- if(!sessionId||saving||busy)return;
- try{
-  saving=true;controls();
-  const result=await api('undo',{session_id:sessionId});
-  await loadPlot(result.cursor?.sha||selectedSha,result.cursor?.lo);
-  await poll();error(null);
- }catch(e){error(e)}finally{saving=false;controls()}
+function undo(){
+ if($('undo').disabled)return;
+ return action(async()=>{
+  const result=await api('undo',{session_id:sessionId,revision:diagnostics.revision});
+  lastStatus=result.undone?'Last decision undone. Review the same sample again.':'No decisions to undo.';
+  if(mode()==='recheck')queueOffset=0;
+  await nextEvent(result.cursor&&mode()!=='recheck'?{sha:result.cursor.sha,peak:result.cursor.lo}:null);
+ });
+}
+function skip(){
+ if($('skip').disabled)return;
+ queueOffset=(queueOffset+1)%pending;
+ lastStatus='Skipped. This event stays in the queue.';
+ action(()=>nextEvent());
+}
+function openFile(sha){
+ if(!sha)return;
+ $('queueMode').value='browse';lastStatus='';queueOffset=0;
+ action(()=>nextEvent({sha}));
 }
 function stepFile(delta){
- const i=visible.findIndex(r=>r.sha===selectedSha),r=visible[i+delta];if(r)loadPlot(r.sha);
+ const i=visible.findIndex(r=>r.sha===selectedSha);
+ openFile(visible[i+delta]?.sha);
 }
-
 function randomAudit(){
- if(!wave||busy||saving)return;
- const audit=wave.auditCandidates||[];
- const remaining=audit.filter(item=>!(wave.reviews||[]).some(r=>item.lo<=r.hi&&item.hi>=r.lo));
- if(remaining.length){
-  const item=remaining[Math.floor(Math.random()*remaining.length)];
-  contextRange={lo:item.contextLo,hi:item.contextHi};
-  selectedRange={lo:item.peak,hi:item.peak};candidateIndex=-1;anchorMode='audit';
-  setView(item.peak);updateSelection();draw();controls();return;
- }
- const half=4,contextPad=32;
- for(let attempt=0;attempt<256;attempt++){
-  const center=Math.floor(Math.random()*wave.t.length);
-  const value=Number(wave.score[center]),at=Number(wave.t?.[center]);
-  if((Number.isFinite(at)&&at<1100)||!Number.isFinite(value)||value>=.50||wave.baseline[center]>0)continue;
-  const a=Math.max(0,center-half),b=Math.min(wave.t.length-1,center+half);
-  if((wave.reviews||[]).some(r=>a<=r.hi&&b>=r.lo))continue;
-  contextRange={lo:Math.max(0,a-contextPad),hi:Math.min(wave.t.length-1,b+contextPad)};
-  selectedRange={lo:center,hi:center};candidateIndex=-1;anchorMode='audit';
-  setView(center);updateSelection();draw();controls();return;
- }
- error('No unreviewed auto-kept event or negative window is available in this recording.');
+ if(!wave||busy||saving||loading||mode()!=='browse')return;
+ const pool=wave.auditCandidates;
+ if(pool.length){selectManualAnchor(pool[Math.floor(Math.random()*pool.length)].peak);return}
+ const low=wave.score.map((v,i)=>v<.25&&wave.baseline[i]===0&&manualCandidate(wave,i)?i:-1).filter(i=>i>=0);
+ if(low.length)selectManualAnchor(low[Math.floor(Math.random()*low.length)]);
+ else error('No unreviewed check is available in this recording.');
 }
 function renderStudent(m){
  $('model').hidden=!m;if(!m)return;
  $('modelMetrics').replaceChildren(
-  metric('Fold 4 TAP recall',pct(m.fold4_recall)),
-  metric('Placement recall',pct(m.placement_recall)),
-  metric('Peak ≥0.98',pct(m.peak_near_one)),
-  metric('Observed peak support',pct(m.observed_peak_support)),
-  metric('Strict four-row availability',pct(m.strict_four_availability)),
-  metric('Model bytes',num(m.bytes)),
-  metric('Development targets',m.readiness?.passed?'Passed':'Needs review')
+  metric('Event F1 proxy',pct(m.event_f1)),metric('Precision proxy',pct(m.precision)),
+  metric('Tap recall',pct(m.fold4_recall)),metric('Placement recall',pct(m.placement_recall)),
+  metric('Strict four available',pct(m.strict_four_availability)),metric('Selected features',num(m.features)),
+  metric('Model bytes',num(m.bytes)),metric('False activation limits',m.passes_caps?'Passed':'Failed')
  );
- $('modelInfo').textContent='Temporal regression '+m.run+' · '+num(m.label_snapshot?.decisions)+' human peak anchors · '+num(m.label_snapshot?.reviewed_rows)+' reviewed samples · '+m.folder;
+ $('modelInfo').textContent=(m.current?'':'Previous snapshot  ·  ')+m.run+'  ·  '+num(m.label_snapshot?.decisions)+
+  ' decisions  ·  '+(m.readiness?.passed?'Development targets passed.':'Development targets missed.')+
+  ' Timing is estimated from recorded samples. Physical taps and device behavior still need independent validation.';
 }
 async function download(name){
  if(!student)return;
@@ -628,56 +644,70 @@ async function download(name){
 $('login').onsubmit=e=>{
  e.preventDefault();token=$('token').value;connected=true;
  try{sessionStorage.setItem('v10-token',token)}catch(e){}
- $('auth').hidden=true;poll();
+ $('auth').hidden=true;error(null);poll();
 };
-$('createSession').onclick=createSession;
-$('resumeSession').onclick=resumeSession;
-$('sessionSelect').onchange=()=>{$('resumeSession').disabled=!$('sessionSelect').value};
-$('generate').onclick=generate;
-$('train').onclick=async()=>{
+$('createSession').onclick=()=>action(async()=>{
+ const r=await api('sessions',{name:$('sessionName').value.trim()});
+ $('sessionName').value='';openSession(r.id);
+});
+$('sessionName').onkeydown=e=>{if(e.key==='Enter')$('createSession').click()};
+$('resumeSession').onclick=()=>action(()=>openSession($('sessionSelect').value));
+$('sessionSelect').onchange=controls;
+$('generate').onclick=()=>action(()=>api('generate',{session_id:sessionId}));
+$('train').onclick=()=>action(async()=>{
  const trials=Number($('trials').value);
- if(!Number.isSafeInteger(trials)||trials<1||trials>200){error('Enter an integer from 1 to 200 regression trials');return}
- try{
-  saving=true;controls();
-  try{localStorage.setItem('tap-score-v2-regression-trials',String(trials))}catch(e){}
-  await api('train',{session_id:sessionId,trials_per_family:trials});error(null);
- }catch(e){error(e)}finally{saving=false;controls();await poll()}
-};
+ remember('trials',trials);
+ await api('train',{session_id:sessionId,trials_per_family:trials,refresh_scores:refreshRun});
+});
 $('stopTraining').onclick=async()=>{
  const job=activeJob;
  if(!busy||!job?.can_stop||stopPending)return;
  try{
-  stopPending=true;setBusy(busy);
+  stopPending=true;controls();
   await api('stop',{pid:job.pid,started:job.started});
   stopRequested={pid:job.pid,started:job.started};
   error(null);
  }catch(e){error(e)}finally{stopPending=false;await poll()}
 };
-$('recordings').onchange=()=>loadPlot($('recordings').value);
-$('filter').oninput=()=>{const old=selectedSha;refreshList(old);if(visible.length)loadPlot($('recordings').value)};
+$('recordings').onchange=()=>{openFile($('recordings').value);$('recordings').blur()};
+$('filter').oninput=refreshList;
+$('filter').onkeydown=e=>{if(e.key==='Enter'&&visible.length){$('filter').blur();openFile(visible[0].sha)}};
 $('prevFile').onclick=()=>stepFile(-1);$('nextFile').onclick=()=>stepFile(1);
 $('randomAudit').onclick=randomAudit;
 $('tap').onclick=()=>saveDecision(1);$('notTap').onclick=()=>saveDecision(0);$('unsure').onclick=()=>saveDecision(-1);
-$('undo').onclick=undo;
-$('zoom').onchange=()=>{
- try{localStorage.setItem('tap-score-v2-zoom',$('zoom').value)}catch(e){}
- if(wave){setView(viewCenter);draw()}
+$('undo').onclick=undo;$('skip').onclick=skip;
+$('queueMode').onchange=()=>{
+ $('queueMode').blur();queueOffset=0;
+ lastStatus=blind()?'Model scores are hidden. Your decisions will still train the next round.':'';
+ action(()=>nextEvent());
 };
+$('fullscreen').onclick=async()=>{
+ try{if(document.fullscreenElement)await document.exitFullscreen();else await $('review').requestFullscreen()}
+ catch(e){error(e)}
+};
+document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'Exit full screen':'Full screen';draw()});
+$('zoom').onchange=()=>{remember('zoom',$('zoom').value);$('zoom').blur();if(wave){setView(viewCenter);draw()}};
 $('downloadHeader').onclick=()=>download('TAP_EVENT.h');
 $('downloadReport').onclick=()=>download('report.json');
 $('downloadFeatures').onclick=()=>download('feature_schema.json');
-$('trials').onchange=()=>{try{localStorage.setItem('tap-score-v2-regression-trials',$('trials').value)}catch(e){}};
+$('downloadBundle').onclick=()=>download('models.zip');
+$('trials').oninput=controls;
 window.addEventListener('resize',draw);
 document.addEventListener('keydown',e=>{
- if(!wave||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(e.target.tagName))return;
- if(e.key==='ArrowLeft')stepFile(-1);
- else if(e.key==='ArrowRight')stepFile(1);
- else if(e.key==='1')saveDecision(1);
- else if(e.key==='2')saveDecision(0);
- else if(e.key==='3')saveDecision(-1);
- else if(e.key.toLowerCase()==='r')randomAudit();
- else if(e.key.toLowerCase()==='m')selectManualAnchor(viewCenter);
- else if(e.key.toLowerCase()==='z')undo();
+ if(!wave||$('review').hidden||loading||saving||busy||e.repeat||e.altKey||e.metaKey||e.ctrlKey||
+    ['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
+ const key=e.key.toLowerCase();
+ if(key==='arrowleft'||key==='arrowright')selectManualAnchor(viewCenter+(key==='arrowleft'?-1:1));
+ else if(key==='1')saveDecision(1);
+ else if(key==='2')saveDecision(0);
+ else if(key==='3')saveDecision(-1);
+ else if(key==='enter')skip();
+ else if(key==='f')$('fullscreen').click();
+ else if(key==='r')randomAudit();
+ else if(key==='m')selectManualAnchor(viewCenter);
+ else if(key==='z')undo();
+ else return;
+ e.preventDefault();
 });
-poll();setInterval(poll,3000);
+poll();setInterval(poll,4000);
 </script></body></html>

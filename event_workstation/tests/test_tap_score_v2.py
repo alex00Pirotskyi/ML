@@ -119,13 +119,13 @@ def test_score_generation_is_cross_fitted_and_never_opens_fold4(tmp_path,monkeyp
         x=np.arange(32,dtype=np.float32).reshape(-1,1)
         y=np.tile(np.array([0,.3,.8,1],np.float32),8)
         ids=np.where(y>0,np.arange(32)//4+1,0)
-        np.savez(feature,t=np.arange(32,dtype=np.float64)*4,x=x,aug=x)
-        return dict(row=row,feature=feature,seed=y,ids=ids,t=np.arange(32,dtype=np.float64)*4,
+        np.savez(feature,t=np.arange(32,dtype=np.float64)*4,x=x,aug=x,context=x)
+        return dict(row=row,feature=feature,seed=y,ids=ids,evidence=np.zeros(32),t=np.arange(32,dtype=np.float64)*4,
                     ts=np.arange(32,dtype=np.int64)*4)
     monkeypatch.setattr(V.CT,"prepare",prepare)
 
-    def fit(items,threads):
-        trained.append(sorted({it["row"]["fold"] for it in items}))
+    def fit(items,threads,*,contextual=False):
+        trained.append((contextual,sorted({it["row"]["fold"] for it in items})))
         assert any(np.any((it["seed"]>0)&(it["seed"]<1)) for it in items)
         return {"objective":"regression"},100
     monkeypatch.setattr(V.CT,"fit",fit)
@@ -137,7 +137,7 @@ def test_score_generation_is_cross_fitted_and_never_opens_fold4(tmp_path,monkeyp
     report=V.generate(st,sid)
     assert prepared==[1,2,3]
     assert set(opened)=={r["sha"] for r in rows if r["fold"] in E.DEV}
-    assert trained==[[2,3],[1,3],[1,2]]
+    assert trained==[(ctx, folds) for folds in ([2,3],[1,3],[1,2]) for ctx in (False,True)]
     assert report["score_recordings"]==3 and report["validation_recordings"]==1
     assert report["score_target_policy"]==V.CT.POLICY
     assert all(r["objective"]=="regression" for r in report["score_models"])
@@ -145,6 +145,7 @@ def test_score_generation_is_cross_fitted_and_never_opens_fold4(tmp_path,monkeyp
         assert z["baseline"].dtype==np.float32
         assert np.any((z["baseline"]>0)&(z["baseline"]<1))
         assert "tap_id" in z.files
+        assert "context" in z.files and "evidence" in z.files
     assert all(r["fold"]!=4 for r in report["score_models"])
     holdout=next(r for r in report["recordings"] if r["fold"]==4)
     assert "rows" not in holdout

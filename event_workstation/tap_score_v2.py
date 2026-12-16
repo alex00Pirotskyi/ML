@@ -14,7 +14,7 @@ temporal-regression model selection. Fold 0 is never opened.
 """
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 import re
 import sqlite3
@@ -29,7 +29,7 @@ from joblib import dump
 
 from . import engine as E, selflearn as M, selflearn_review as H
 from . import binary_f1 as BF
-from . import continuous_tap as CT
+from . import continuous_tap as CT, tap_queue
 
 POLICY = "tap-score-v2-human-exact-interval-v2"
 ROOT_NAME = "tap_score_v2"
@@ -66,6 +66,17 @@ CREATE TABLE IF NOT EXISTS review(
 );
 CREATE INDEX IF NOT EXISTS tap_score_v2_review_session_sha
  ON review(session_id,sha,undone,seq);
+CREATE TABLE IF NOT EXISTS review_evidence(
+ seq INTEGER PRIMARY KEY REFERENCES review(seq),
+ mode TEXT NOT NULL,
+ seed_id INTEGER NOT NULL,
+ causal REAL NOT NULL,
+ context REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS review_resolution(
+ seq INTEGER PRIMARY KEY REFERENCES review(seq),
+ previous INTEGER NOT NULL REFERENCES review(seq)
+);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 """
 
@@ -215,17 +226,24 @@ def apply_reviews(st, sid, sha, baseline):
     return state, human, reviews
 
 
-def save_review(st, sid, run, sha, n, lo, hi, decision, positive, request, reason="OTHER"):
+def save_review(st, sid, run, sha, n, lo, hi, decision, positive, request, reason="OTHER", mode="browse",
+                resolves=None):
     if isinstance(decision, bool) or decision not in DECISIONS:
         raise ValueError("Decision must be TAP, NOT TAP or UNCERTAIN")
     if reason not in REASONS:
         raise ValueError("Unknown review reason")
+    if mode not in {"guided","audit","browse","manual","recheck"}:
+        raise ValueError("Unknown review mode")
+    if (mode=="recheck") != (resolves is not None) or (mode=="recheck" and decision==-1):
+        raise ValueError("A second review must resolve one specific unsure decision")
     if not (isinstance(lo, int) and isinstance(hi, int) and 0 <= lo <= hi < n):
         raise ValueError("Selected interval is outside the recording")
     if not isinstance(request, str) or not 8 <= len(request) <= 128:
         raise ValueError("Invalid review request ID")
 
     data = manifest(st, run)
+    if data.get("session_id") != sid:
+        raise ValueError("Score run belongs to a different review session")
     row = next(
         (r for r in data["recordings"]
          if r["sha"] == sha and r["fold"] in E.DEV and r["kind"] in E.POS),
@@ -235,6 +253,15 @@ def save_review(st, sid, run, sha, n, lo, hi, decision, positive, request, reaso
         raise ValueError("Only development TAP/SWIPE recordings can be reviewed")
     if hi >= int(row["rows"]):
         raise ValueError("Selected interval is outside the recording")
+    ids = None
+    if data.get("score_target_policy") == CT.POLICY:
+        if lo != hi:
+            raise ValueError("Continuous TAP review requires one exact sample")
+        with np.load(_run_folder(st, run) / "scores" / (sha + ".npz"), allow_pickle=False) as z:
+            if z["t"][lo] < CT.WARMUP:
+                raise ValueError("Reviews must be after the 1,100 ms feature warmup")
+            ids = z["tap_id"]
+            causal, context = float(z["score"][lo]), float(z["context"][lo])
 
     if decision == 1:
         reason = "TAP"
@@ -275,6 +302,14 @@ def save_review(st, sid, run, sha, n, lo, hi, decision, positive, request, reaso
             ).fetchone()
             return dict(saved=True, revision=int(rev["value"]) if rev else 0)
 
+        if resolves is not None:
+            # Compare-and-swap within this transaction. Failed validation
+            # rolls back the retirement as well as the replacement.
+            retired=c.execute("""UPDATE review SET undone=? WHERE seq=? AND session_id=?
+                               AND sha=? AND lo=? AND hi=? AND decision=-1 AND undone IS NULL""",
+                              (now,resolves,sid,sha,lo,hi))
+            if retired.rowcount!=1:
+                raise ValueError("This unsure decision has already changed. Refresh the queue.")
         overlap = c.execute(
             """SELECT 1 FROM review WHERE session_id=? AND sha=? AND undone IS NULL
                AND lo<=? AND hi>=? LIMIT 1""",
@@ -282,11 +317,23 @@ def save_review(st, sid, run, sha, n, lo, hi, decision, positive, request, reaso
         ).fetchone()
         if overlap:
             raise ValueError("This interval overlaps an existing decision. Undo it before changing it.")
-        c.execute(
+        if ids is not None:
+            touched=set(ids[lo:hi+1])-{0}
+            if touched:
+                previous=c.execute("SELECT lo,hi FROM review WHERE session_id=? AND sha=? AND undone IS NULL",
+                                   (sid,sha))
+                if any(touched.intersection(ids[r["lo"]:r["hi"]+1]) for r in previous):
+                    raise ValueError("This seed event has already been reviewed. Undo its decision first.")
+        saved = c.execute(
             """INSERT INTO review(session_id,run,sha,lo,hi,decision,positive,reason,request,created)
                VALUES(?,?,?,?,?,?,?,?,?,?)""",
             (sid, run, sha, lo, hi, decision, payload, reason, request, now),
         )
+        if ids is not None:
+            c.execute("INSERT INTO review_evidence VALUES(?,?,?,?,?)",
+                      (saved.lastrowid,mode,int(ids[lo]),causal,context))
+        if resolves is not None:
+            c.execute("INSERT INTO review_resolution VALUES(?,?)",(saved.lastrowid,resolves))
         c.execute(
             """UPDATE session SET updated=?,cursor_run=?,cursor_sha=?,cursor_lo=?
                WHERE id=?""",
@@ -296,10 +343,14 @@ def save_review(st, sid, run, sha, n, lo, hi, decision, positive, request, reaso
     return dict(saved=True, revision=revision)
 
 
-def undo(st, sid):
+def undo(st, sid, expected_revision=None):
     with connect(st) as c:
         c.execute("BEGIN IMMEDIATE")
         _session(c, sid)
+        if expected_revision is not None:
+            current=c.execute("SELECT value FROM meta WHERE key=?",("review_revision:"+sid,)).fetchone()
+            if expected_revision != (int(current[0]) if current else 0):
+                raise ValueError("Reviews changed in another window. Refresh before undoing.")
         row = c.execute(
             """SELECT * FROM review WHERE session_id=? AND undone IS NULL
                ORDER BY seq DESC LIMIT 1""", (sid,)
@@ -314,6 +365,8 @@ def undo(st, sid):
             )
         now = time.time()
         c.execute("UPDATE review SET undone=? WHERE seq=?", (now, row["seq"]))
+        c.execute("""UPDATE review SET undone=NULL WHERE session_id=? AND seq=(
+                  SELECT previous FROM review_resolution WHERE seq=?)""",(sid,row["seq"]))
         c.execute(
             """UPDATE session SET updated=?,cursor_run=?,cursor_sha=?,cursor_lo=?
                WHERE id=?""",
@@ -349,12 +402,11 @@ def generate(st, sid):
     """Create exactly one OOF score per development recording; never read fold 4."""
     if st.get("final_used"):
         raise RuntimeError("Final fold already opened")
-    if not st.get("scan_complete"):
-        raise RuntimeError("Run the existing V10 recording scan first")
     with connect(st) as c:
         _session(c, sid)
 
-    rows = M._records(st)
+    from . import tap_inventory
+    rows = tap_inventory.records(st, root(st) / "progress.json")
     if {r["fold"] for r in rows} != {1, 2, 3, 4}:
         raise RuntimeError("Checked inventory must contain development folds 1–3 and validation fold 4")
     if any(r["fold"] == E.FINAL for r in rows):
@@ -378,6 +430,11 @@ def generate(st, sid):
     cache = root(st) / "cache"
     cache.mkdir(exist_ok=True)
     revision = review_revision(st, sid)
+    by_sha = defaultdict(list)
+    for review in _all_reviews(st, sid):
+        by_sha[review["sha"]].append(review)
+    if set(by_sha) - {r["sha"] for r in dev_rows if r["kind"] in E.POS}:
+        raise RuntimeError("Review session contains records outside this development inventory")
     items = {fold: [] for fold in E.DEV}
     records = []
     started = time.time()
@@ -391,7 +448,7 @@ def generate(st, sid):
             path=E.data_path(row["path"])
             df, _ = E.read_df(path, row["sha"])
             item = CT.prepare(df,path,row,names,S.RAW,cache)
-            item["human"] = _all_reviews(st, sid, row["sha"])
+            item["human"] = by_sha[row["sha"]]
             items[row["fold"]].append(item)
             records.append(dict(**row, rows=len(item["seed"]), score_available=True,
                                 validation_original=False))
@@ -415,21 +472,29 @@ def generate(st, sid):
                        for row in holdout_rows)
 
         score_models = []
+        queue = []
         score_count = 0
         for fold in E.DEV:
             training = [item for other in E.DEV if other != fold for item in items[other]]
             training_folds = sorted({item["row"]["fold"] for item in training})
             if fold in training_folds or len(training_folds) != 2:
                 raise RuntimeError("Cross-fit fold isolation failed")
+            E.atomic_json(root(st) / "progress.json", dict(
+                status="running", run=run, stage="fit_regressors", fold=fold, current=fold-1, total=3))
             model, training_rows = CT.fit(training, S.threads())
             dump(model, folder / "models" / f"fold-{fold}.joblib", compress=3)
+            offline, context_rows = CT.fit(training, S.threads(), contextual=True)
+            dump(offline, folder / "models" / f"context-{fold}.joblib", compress=3)
             score_models.append(dict(
                 fold=fold, training_folds=training_folds,
-                training_rows=int(training_rows), objective="regression",
+                training_rows=int(training_rows), context_rows=int(context_rows), objective="regression",
             ))
             for j, item in enumerate(items[fold], 1):
                 with np.load(item["feature"], allow_pickle=False) as z:
                     score = CT.predict(model, z["x"])
+                    context = CT.predict(offline, z["context"])
+                if context.shape != score.shape or not np.isfinite(context).all():
+                    raise RuntimeError("Invalid offline TAP context score")
                 if (score.shape != item["seed"].shape or not np.isfinite(score).all()
                         or np.any((score < 0) | (score > 1))):
                     raise RuntimeError("Invalid cross-fitted TAP score: " + item["row"]["path"])
@@ -437,6 +502,10 @@ def generate(st, sid):
                 with np.load(path, allow_pickle=False) as z:
                     arrays = {k: z[k].copy() for k in z.files}
                 arrays["score"] = score.astype(np.float32)
+                arrays["context"] = context.astype(np.float32)
+                arrays["evidence"] = item["evidence"]
+                if item["row"]["kind"] in E.POS:
+                    queue.extend(tap_queue.candidates(item["row"], arrays))
                 _write_npz(path, **arrays)
                 score_count += 1
                 if j % 25 == 0 or j == len(items[fold]):
@@ -445,14 +514,17 @@ def generate(st, sid):
                         current=j, total=len(items[fold]), scored_recordings=score_count,
                     ))
 
+        if revision != review_revision(st, sid):
+            raise RuntimeError("Reviews changed during scoring. Run scoring again.")
+        queue_summary = tap_queue.publish(folder, queue)
         report = dict(
             policy=POLICY, score_target_policy=CT.POLICY, run=run, session_id=sid, review_revision=revision,
             created=time.time(), duration_s=time.time() - started,
             recordings=records, development_recordings=len(dev_rows),
             validation_recordings=len(holdout_rows), score_recordings=score_count,
-            score_models=score_models, feature_count=len(names),
+            score_models=score_models, feature_count=len(names), queue=queue_summary,
             feature_policy="V10 firmware inputs plus 15 relative cload_lite fields; absolute/direct WL excluded.",
-            score_policy="Continuous V10 impact confidence and human-corrected event profiles. One LightGBM regressor per development fold; no binary classifier or thresholded training labels.",
+            score_policy="Two LightGBM regressors per development fold learn reviewed continuous profiles. Offline ACC/EMG context is excluded from firmware features.",
             teacher_augmentation_policy="Original plus placement-augmented feature views; sample weights 1.0 and 0.7, matching the final student.",
             swipe_policy="SWIPE contains real taps with motion. Human annotations correct continuous event profiles; unreviewed V10 profiles retain their original values.",
             fold_policy="Only folds 1–3 are opened for score generation. Fold 4 is metadata-only and fold 0 is never opened.",
@@ -498,7 +570,8 @@ def plot(st, sid, run, sha):
     continuous=CT.is_continuous_policy(data.get("score_target_policy"))
     if continuous:
         reviews=_all_reviews(st,sid,sha)
-        state,_,_,_=CT.build(arrays["t"],arrays["baseline"],arrays["tap_id"],reviews,row["kind"],arrays["score"])
+        state,_,_,_=CT.build(arrays["t"],arrays["baseline"],arrays["tap_id"],reviews,row["kind"],arrays["score"],
+                             context=arrays.get("context"),evidence=arrays.get("evidence"))
         human=np.zeros(n,bool)
         for review in reviews:human[int(review["lo"]):int(review["hi"])+1]=True
     else:
@@ -513,6 +586,7 @@ def plot(st, sid, run, sha):
     return dict(
         record=row, t=series(arrays["t"]), timestamp=series(arrays["timestamp"]),
         score=series(arrays["score"]), baseline=series(arrays["baseline"]),
+        context=series(arrays["context"]) if "context" in arrays else None,
         state=series(state), human=series(human.astype(np.int8)),
         tap_id=series(arrays.get("tap_id",np.zeros(n,np.int64))) if continuous else None,
         continuous=continuous,
@@ -588,6 +662,23 @@ def training_gate(st, sid):
     )
 
 
+def review_evidence(st, sid):
+    """Scores at decision time remain fixed across all later score rounds."""
+    with connect(st) as c:
+        _session(c, sid)
+        rows=c.execute("""SELECT e.*,r.decision FROM review_evidence e
+                          JOIN review r ON r.seq=e.seq
+                          WHERE r.session_id=? AND r.undone IS NULL""",(sid,))
+        return {r["seq"]:dict(r) for r in rows}
+
+
+def impact_counts(evidence):
+    values=list(evidence.values())
+    return dict(off_seed_taps=sum(r["decision"]==1 and not r["seed_id"] for r in values),
+                vetoed_seeds=sum(r["decision"]==0 and bool(r["seed_id"]) for r in values),
+                blind_checks=sum(r["mode"]=="audit" for r in values))
+
+
 def review_diagnostics(st, sid, require_continuous=False):
     """Expose session/category counts even when the score run is stale.
 
@@ -646,6 +737,7 @@ def review_diagnostics(st, sid, require_continuous=False):
         scores_stale=bool(old_scores or revision != scored_revision),
         hard_negative_kinds=hard_negative_kinds,
         by_kind=by_kind, blockers=blockers,
+        impact=impact_counts(review_evidence(st,sid)),
         ready=not blockers,
     )
 

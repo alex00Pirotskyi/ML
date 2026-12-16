@@ -168,8 +168,8 @@ def plot_record(st,run,sha):
         uncertain=data["disagreed"].astype(int).tolist(),certainty=series(data["certainty"]),
         initial=series(initial),prob=series(data["ml_prob"]),initial_available="ml_prob_initial" in data)
 
-def create_app(st,token,*,no_auth=False):
-    app=FastAPI(title="V10 self-learning",docs_url=None,redoc_url=None,openapi_url=None)
+def create_app(st,token,*,no_auth=False,tap_only=False):
+    app=FastAPI(title="TAP regression" if tap_only else "V10 self-learning",docs_url=None,redoc_url=None,openapi_url=None)
     app.add_middleware(GZipMiddleware,minimum_size=1024)
     jobs=Jobs(st);mutex=threading.RLock();gate_cache={}
     def gate():
@@ -197,13 +197,8 @@ def create_app(st,token,*,no_auth=False):
             raise HTTPException(401,"Invalid access token")
     protected=[Depends(auth)]
 
-    # Independent FIT CHECK page; no TAP state or review migrations.
-    from .fit_web import register as register_fit_check
-    register_fit_check(app, st, protected, no_auth)
-    from .lp_activity_web import register as register_lp_activity
-    register_lp_activity(app, st, protected, no_auth)
     from .tap_score_v2_web import register as register_tap_score_v2
-    register_tap_score_v2(app, st, protected, no_auth)
+    register_tap_score_v2(app, st, protected, no_auth, tap_only=tap_only)
 
     @app.middleware("http")
     async def headers(request,call_next):
@@ -213,6 +208,15 @@ def create_app(st,token,*,no_auth=False):
         response.headers["X-Frame-Options"]="DENY"
         response.headers["Referrer-Policy"]="no-referrer"
         return response
+
+    if tap_only:
+        return app
+
+    # Independent FIT CHECK page; no TAP state or review migrations.
+    from .fit_web import register as register_fit_check
+    register_fit_check(app, st, protected, no_auth)
+    from .lp_activity_web import register as register_lp_activity
+    register_lp_activity(app, st, protected, no_auth)
 
     @app.get("/",response_class=HTMLResponse)
     def home():
