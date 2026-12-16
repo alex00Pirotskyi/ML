@@ -18,7 +18,12 @@ from . import engine as E, log_cadence as LC, regression_features as RF
 import tap_f1_augment as AUG
 import unified_tap_labeler_deterministic as V10
 
-POLICY="v10-continuous-score-v1"
+POLICY="v10-continuous-score-v2-matched-augmentation"
+LEGACY_CONTINUOUS_POLICIES={"v10-continuous-score-v1"}
+
+
+def is_continuous_policy(value):
+    return value==POLICY or value in LEGACY_CONTINUOUS_POLICIES
 TARGET_POLICY="v10-continuous-readiness-v1"
 WARMUP=1100.
 
@@ -259,9 +264,14 @@ def training_pool(items,max_rows=650000):
         # Retain every nonzero target and every manually resolved point.
         keep&=((np.arange(len(y))%2==0)|(y>0)|(w>=3))
         if not keep.any():continue
+        priority=(y[keep]>0)|(w[keep]>=3)
         with np.load(item["feature"],allow_pickle=False) as z:
-            xs.append(z["aug"][keep])
-        ys.append(y[keep]);ws.append(w[keep]);priorities.append((y[keep]>0)|(w[keep]>=3))
+            # Match the final student's original + placement-augmented mix.
+            for key,variant_weight in (("x",1.),("aug",.7)):
+                xs.append(z[key][keep])
+                ys.append(y[keep])
+                ws.append(w[keep]*variant_weight)
+                priorities.append(priority.copy())
     X=np.concatenate(xs);y=np.concatenate(ys);w=np.concatenate(ws)
     priority=np.concatenate(priorities)
     if len(y)>max_rows:
