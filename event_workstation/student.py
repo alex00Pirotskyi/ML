@@ -758,9 +758,9 @@ def _save_candidate(model,out,number,names=NAMES):
     dump({"model":model,"indices":list(range(len(names))),"preprocessing":"none"},path)
     return path
 
-def _export_candidate(model,row,path,schema,caps,names=NAMES):
-    if len(names)>RF.MAX_SELECTED_FEATURES:
-        raise ValueError(f"Cannot export {len(names)} features; hard maximum is {RF.MAX_SELECTED_FEATURES}")
+def _export_candidate(model,row,path,schema,caps,names=NAMES,max_features=None):
+    if max_features is not None and len(names)>max_features:
+        raise ValueError(f"Cannot export {len(names)} features; hard maximum is {max_features}")
     path.mkdir(parents=True,exist_ok=True)
     container={"model":model,"indices":list(range(len(names))),"preprocessing":"none"}
     dump(container,path/"model.joblib")
@@ -900,11 +900,13 @@ def train(st,settings):
                 np.save(work/f"{shape}_{name}.npy",arr,allow_pickle=False)
             matrices[shape]=info
             del X,y,w
-        if len(names)>RF.MAX_SELECTED_FEATURES:
+        if v2_session and len(names)>RF.MAX_SELECTED_FEATURES:
             raise RuntimeError(f"Feature schema exceeds the hard {RF.MAX_SELECTED_FEATURES}-feature limit")
-        atomic_json(schema,{"feature_names":names,"feature_count":len(names),
-                            "max_feature_count":RF.MAX_SELECTED_FEATURES,
-                            "feature_map":{str(i):n for i,n in enumerate(names)}})
+        schema_data={"feature_names":names,"feature_count":len(names),
+                     "feature_map":{str(i):n for i,n in enumerate(names)}}
+        if v2_session:
+            schema_data["max_feature_count"]=RF.MAX_SELECTED_FEATURES
+        atomic_json(schema,schema_data)
         atomic_json(out/"label_summary.json",matrices)
         train_progress(out,"validation",total=trials)
         val=validation_records(st,VALID,names=names) if v2_session else validation_records(st,VALID)
@@ -1021,7 +1023,8 @@ def train(st,settings):
             model=load(model_path)["model"]
             folder=out/f"rank_{number:02d}"
             try:
-                detail=_export_candidate(model,row,folder,schema,caps,names)
+                detail=_export_candidate(model,row,folder,schema,caps,names,
+                                          max_features=RF.MAX_SELECTED_FEATURES if v2_session else None)
             except Exception as exc:
                 export_errors.append(dict(trial=row["trial"],error=str(exc)))
                 shutil.rmtree(folder,ignore_errors=True)
