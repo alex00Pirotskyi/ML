@@ -184,12 +184,17 @@ def finite(df, names):
     return a
 
 def subtype(folder,name):
-    s=name.lower().replace("_","")
+    # TAP magnitude strata may live in a parent folder, so inspect its
+    # recording-relative path. Other gesture subtypes retain basename-only
+    # parsing to avoid accidental matches in parent directory names.
+    raw=str(name)
+    s=(raw if folder=="TAP" else Path(raw).name).lower().replace("_","")
     if folder=="FINGER":
         return "fist" if "fist" in s else "finger"
     if folder=="WRIST" and "taponhand" in s: return "hand"
     if folder=="TAP":
-        for a,b in (("double","double"),("240bpm","fast240"),("soft","soft"),("slowpinch","slowpinch")):
+        for a,b in (("double","double"),("240bpm","fast240"),("soft","soft"),
+                    ("slowpinch","slowpinch"),("strong","strong"),("medium","mid"),("mid","mid")):
             if a in s:return b
         return "normal"
     return folder.lower()

@@ -93,6 +93,8 @@ def completed_round(st,latest=None):
         raise RuntimeError("Completed round inventory is incomplete")
     if any(r["fold"] not in (1,2,3,4) or not re.fullmatch(r"[0-9a-f]{64}",r["sha"]) for r in rows):
         raise RuntimeError("Invalid recording manifest")
+    rows=[dict(r,kind=BF.B.F.tap_category(r["kind"],Path(r["path"]).name)) for r in rows]
+    rows=[dict(r,subtype=(E.subtype(r["kind"],r["path"]) if r["kind"]=="TAP" else r["subtype"])) for r in rows]
     return latest,folder,rows
 
 def automatic_labels(folder,row,data=None):
@@ -187,7 +189,7 @@ def effective_record(row):
     """Logical category is independent of the canonical roadmap path."""
     original=row.get("source_kind",row["kind"])
     kind=BF.B.F.tap_category(original,Path(row["path"]).name)
-    return dict(row,source_kind=original,kind=kind,subtype=E.subtype(kind,Path(row["path"]).name))
+    return dict(row,source_kind=original,kind=kind,subtype=E.subtype(kind,row["path"]))
 
 
 def _records(st):
