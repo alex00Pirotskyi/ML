@@ -11,7 +11,7 @@ button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px
 input[type=number]{width:115px}progress{width:100%;height:11px;accent-color:var(--green)}
 .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin:10px 0}.metric{background:#252b31;border-radius:8px;padding:10px}.metric span{font-size:11px;color:var(--muted);display:block}.metric b{font-size:21px;font-variant-numeric:tabular-nums}
 #recordings{width:100%;min-width:0}#error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:180px;overflow:auto;font-size:11px}.small{font-size:12px;color:var(--muted)}.notice{background:#252b31;border-radius:8px;padding:10px 12px;color:var(--muted)}
-canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:pointer}#detail{height:420px;cursor:default}.plot{background:#171b20;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:crosshair}#detail{height:420px;cursor:crosshair}.plot{background:#171b20;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 #decision{font-size:16px;font-weight:700}.tag{padding:3px 7px;border-radius:5px;background:#252b31;color:var(--muted);font-size:11px}
 [hidden]{display:none!important}
 @media(max-width:650px){main{padding:10px}.card{padding:11px}#detail{height:360px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -29,7 +29,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
   <select id="sessionSelect" style="max-width:260px" aria-label="Saved review sessions"><option value="">Choose saved session</option></select>
   <button id="resumeSession">Resume</button>
  </div>
- <p id="sessionInfo" class="small">Create a session to begin. Human decisions are saved immediately in an isolated V2 database.</p>
+ <p id="sessionInfo" class="small">Create a uniquely named session to start from scratch. Existing sessions keep their saved decisions and undo history.</p>
  <div class="bar" style="margin-top:10px">
   <button id="generate" class="primary" disabled>Generate cross-fitted TAP scores</button>
   <label for="trials">Regression trials</label><input id="trials" type="number" min="1" max="200" step="1" value="60">
@@ -52,12 +52,12 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
  </div>
  <div class="plot"><canvas id="overview" aria-label="Full recording TAP score overview"></canvas><canvas id="detail" aria-label="Automatically selected TAP event with ACC and EMG context"></canvas></div>
  <div class="bar" style="margin-top:12px">
-  <div class="grow"><div id="decision">Waiting for the first candidate</div><p id="selectionInfo" class="small">The event window is selected automatically. Review the surrounding signal, then press YES, NO or UNCERTAIN. No dragging or interval selection is needed.</p></div>
+  <div class="grow"><div id="decision">Waiting for the first candidate</div><p id="selectionInfo" class="small">Review the proposed peak, or click any sample on the overview or detail plot to create your own exact anchor. Then press YES, NO or UNCERTAIN. No interval drawing is needed.</p></div>
   <button id="tap" class="positive" disabled>YES · REAL TAP</button>
   <button id="notTap" class="negative" disabled>NO · NOT TAP</button>
   <button id="unsure" class="uncertain" disabled>UNCERTAIN</button>
  </div>
- <p class="small">Only the two strongest disagreement anchors per recording are reviewed. YES preserves your peak anchor and corrects a continuous local score profile. Confirmed peaks remain usable even when logging is sparse. NO supplies local negative evidence; UNCERTAIN is excluded. Target coverage is checked before Optuna. The regression model learns the complete temporal readiness shape.</p>
+ <p class="small">The queue offers up to two high-information disagreement anchors per recording. You can also click anywhere after the 1,100 ms feature-history warmup to review a missed event the models did not propose. YES creates a continuous local tap profile; NO supplies local negative evidence; UNCERTAIN is excluded. Target coverage is checked before Optuna.</p>
  <p class="small" id="reviewStatus"></p>
  <details style="margin-top:10px"><summary class="small">Recording navigation</summary>
   <div class="bar" style="margin:10px 0">
@@ -77,7 +77,7 @@ canvas{display:block;width:100%;touch-action:none}#overview{height:86px;cursor:p
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
 let token='',connected=OPEN_ACCESS,sessionId=null,latest=null,scoreRun=null,all=[],visible=[],wave=null;
-let selectedSha=null,selectedRange=null,contextRange=null,candidates=[],candidateIndex=-1,lo=0,hi=0,viewCenter=0;
+let selectedSha=null,selectedRange=null,contextRange=null,candidates=[],candidateIndex=-1,lo=0,hi=0,viewCenter=0,anchorMode='candidate';
 let busy=false,saving=false,requestSeq=0,sessionRows=[],resumeIndex=null,student=null,currentRun=null;
 let activeJob=null,stopPending=false,stopRequested=null;
 let candidateStats={autoPositiveEvents:0,autoNegativeRows:0,reviewPositiveEvents:0,reviewModelEvents:0};
@@ -213,6 +213,9 @@ function computeCandidates(data){
  if(!data)return {candidates:[],auditCandidates:[],stats:{autoPositiveEvents:0,autoNegativeRows:0,reviewPositiveEvents:0,reviewModelEvents:0,totalDisagreements:0}};
  const score=data.score||[],base=data.baseline||[],reviews=data.reviews||[];
  const n=Math.min(score.length,base.length);
+ const trainable=i=>{const at=Number(data.t?.[i]);return !Number.isFinite(at)||at>=1100};
+ const firstTrainable=Array.isArray(data.t)?data.t.findIndex(v=>Number(v)>=1100):0;
+ const firstUsable=firstTrainable<0?n:firstTrainable;
  const isSwipe=data.record?.kind==='SWIPE';
  // Reuse the established conservative agreement thresholds.
  const autoTapThreshold=isSwipe ? 0.98 : 0.95,autoNotTapThreshold=0.50;
@@ -237,14 +240,14 @@ function computeCandidates(data){
  let autoPositiveEvents=0,autoNegativeRows=0,reviewPositiveEvents=0,reviewModelEvents=0;
  // Existing V10-positive event anchors. Merge fragmented labels and use
  // the maximum score inside the event as the single human-review anchor.
- const positiveRuns=runs(i=>base[i]>0),mergedPositiveRuns=[];
+ const positiveRuns=runs(i=>trainable(i)&&base[i]>0),mergedPositiveRuns=[];
  if(data.continuous&&Array.isArray(data.tap_id)){
   // Event identity, not a thresholded confidence, defines each impact.
   let i=0;
   while(i<n){
    const id=data.tap_id[i],lo=i;
    while(i+1<n&&data.tap_id[i+1]===id)i++;
-   if(id>0)mergedPositiveRuns.push({lo,hi:i});
+   if(id>0&&i>=firstUsable)mergedPositiveRuns.push({lo:Math.max(lo,firstUsable),hi:i});
    i++;
   }
  }else for(const run of positiveRuns){
@@ -256,8 +259,9 @@ function computeCandidates(data){
   const run=mergedPositiveRuns[k];
   // V10's positive label can sit on the shoulder of the real score peak.
   // Search a small neighborhood and anchor the review at the true maximum.
-  let lo=Math.max(0,run.lo-minPeakSeparation);
+  let lo=Math.max(0,run.lo-minPeakSeparation,firstUsable);
   let hi=Math.min(n-1,run.hi+minPeakSeparation);
+  if(lo>hi)continue;
   if(k>0)lo=Math.max(lo,Math.floor((mergedPositiveRuns[k-1].hi+run.lo)/2)+1);
   if(k+1<mergedPositiveRuns.length)hi=Math.min(hi,Math.floor((run.hi+mergedPositiveRuns[k+1].lo)/2));
   let peak=run.lo;
@@ -274,9 +278,9 @@ function computeCandidates(data){
  }
  // V10-negative rows with a low cross-fit score are agreement negatives.
  // Contiguous model-positive regions are possible missed taps.
- autoNegativeRows=runs(i=>base[i]===0&&Number.isFinite(Number(score[i]))&&Number(score[i])<autoNotTapThreshold)
+ autoNegativeRows=runs(i=>trainable(i)&&base[i]===0&&Number.isFinite(Number(score[i]))&&Number(score[i])<autoNotTapThreshold)
   .reduce((sum,r)=>sum+r.hi-r.lo+1,0);
- const modelRuns=runs(i=>base[i]===0&&Number.isFinite(Number(score[i]))&&Number(score[i])>=autoNotTapThreshold);
+ const modelRuns=runs(i=>trainable(i)&&base[i]===0&&Number.isFinite(Number(score[i]))&&Number(score[i])>=autoNotTapThreshold);
  const mergedModelRuns=[];
  for(const run of modelRuns){
   const last=mergedModelRuns[mergedModelRuns.length-1];
@@ -334,6 +338,18 @@ function computeCandidates(data){
  auditCandidates.sort((a,b)=>a.lo-b.lo);
  return {candidates:chosen,auditCandidates,stats:{autoPositiveEvents,autoNegativeRows,reviewPositiveEvents,reviewModelEvents,totalDisagreements}};
 }
+function manualCandidate(data,index){
+ const score=data?.score||[],baseline=data?.baseline||[],t=data?.t||[],reviews=data?.reviews||[];
+ const n=Math.min(score.length,baseline.length);
+ if(!Number.isSafeInteger(index)||index<0||index>=n)return null;
+ const at=Number(t[index]);
+ if(Number.isFinite(at)&&at<1100)return null;
+ if(reviews.some(r=>index>=r.lo&&index<=r.hi))return null;
+ const pad=32;
+ return {lo:index,hi:index,peak:index,source:'manual',priority:0,
+  contextLo:Math.max(0,index-pad),contextHi:Math.min(n-1,index+pad)};
+}
+
 async function loadPlot(sha,focus){
  if(!sha||!scoreRun||!sessionId)return false;
  const seq=++requestSeq;
@@ -343,7 +359,7 @@ async function loadPlot(sha,focus){
   wave=v;selectedSha=sha;
   try{localStorage.setItem('tap-score-v2-file',sha)}catch(e){}
   $('recordings').value=sha;lo=0;hi=wave.t.length-1;viewCenter=0;
-  selectedRange=null;contextRange=null;
+  selectedRange=null;contextRange=null;anchorMode='candidate';
   const candidateResult=computeCandidates(wave);
   candidates=candidateResult.candidates;candidateStats=candidateResult.stats;
   wave.auditCandidates=candidateResult.auditCandidates;candidateIndex=-1;
@@ -386,6 +402,7 @@ function setView(center){
 function selectCandidate(i){
  if(!candidates.length||!wave)return;
  candidateIndex=Math.max(0,Math.min(candidates.length-1,i));
+ anchorMode='candidate';
  const candidate=candidates[candidateIndex];
  contextRange={lo:candidate.contextLo,hi:candidate.contextHi};
  // The human verifies one exact peak sample. The model learns from this
@@ -393,6 +410,23 @@ function selectCandidate(i){
  selectedRange={lo:candidate.peak,hi:candidate.peak};
  setView(Math.floor((contextRange.lo+contextRange.hi)/2));
  updateSelection();draw();controls();
+}
+function selectManualAnchor(k){
+ if(!wave)return;
+ const item=manualCandidate(wave,k);
+ if(!item){
+  const at=Number(wave.t?.[k]);
+  const reviewed=(wave.reviews||[]).some(r=>k>=r.lo&&k<=r.hi);
+  error(Number.isFinite(at)&&at<1100
+   ?'The first 1,100 ms are excluded for feature-history warmup. Choose a later sample.'
+   :reviewed?'This sample already has a saved decision. Undo it before changing the label.'
+   :'Could not create a manual anchor at that sample.');
+  return;
+ }
+ error(null);anchorMode='manual';candidateIndex=-1;
+ contextRange={lo:item.contextLo,hi:item.contextHi};
+ selectedRange={lo:item.peak,hi:item.peak};
+ setView(k);updateSelection();draw();controls();
 }
 function controls(){
  const enabled=!!wave&&!busy&&!saving&&!!sessionId&&!!selectedRange;
@@ -408,11 +442,17 @@ function updateSelection(){
   return;
  }
  const a=selectedRange.lo,b=selectedRange.hi;
- const candidate=candidateIndex>=0?candidates[candidateIndex]:null;
- const label=candidate?'Anchor '+(candidateIndex+1)+' of '+candidates.length:'Random audit anchor';
- const peakScore=Number(wave.score[a]);
- $('decision').textContent=label+' · peak sample '+a;
- $('selectionInfo').textContent='Highest point selected automatically · TAP SCORE '+(Number.isFinite(peakScore)?peakScore.toFixed(3):'—')+'. YES / NO / UNCERTAIN labels this anchor only. The surrounding waveform is context; the next ML round learns from your answer.';
+ const candidate=anchorMode==='candidate'&&candidateIndex>=0?candidates[candidateIndex]:null;
+ const label=anchorMode==='manual'?'Manual anchor':anchorMode==='audit'?'Random audit anchor':'Candidate anchor';
+ const source=candidate?.source==='model-positive'?'Possible missed TAP':candidate?.source==='v10-positive'?'Verify existing V10 event':'';
+ const peakScore=Number(wave.score[a]),baseline=Number(wave.baseline[a]);
+ const at=Number(wave.t?.[a]),tapId=Number(wave.tap_id?.[a]||0);
+ const details=['sample '+a,Number.isFinite(at)?at.toFixed(1)+' ms':'time unavailable',
+  'TAP SCORE '+(Number.isFinite(peakScore)?peakScore.toFixed(3):'—'),
+  'V10 '+(Number.isFinite(baseline)?baseline.toFixed(3):'—'),
+  tapId>0?'V10 event '+tapId:'no V10 event'].join(' · ');
+ $('decision').textContent=label+' · sample '+a;
+ $('selectionInfo').textContent=(source?source+' · ':'')+details+'. YES / NO / UNCERTAIN labels this exact sample only. Click any point on either plot to create a manual anchor.';
 }
 function canvas(id){
  const c=$(id),r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
@@ -504,7 +544,13 @@ function sampleAt(canvasEl,event,a,b){
 
 $('overview').onclick=e=>{
  if(!wave)return;
- const k=sampleAt($('overview'),e,0,wave.t.length-1);setView(k);draw();
+ const k=sampleAt($('overview'),e,0,wave.t.length-1);
+ selectManualAnchor(k);
+};
+$('detail').onclick=e=>{
+ if(!wave)return;
+ const k=sampleAt($('detail'),e,lo,hi);
+ selectManualAnchor(k);
 };
 async function saveDecision(decision){
  if(!wave||!selectedRange||saving||busy)return;
@@ -542,18 +588,18 @@ function randomAudit(){
  if(remaining.length){
   const item=remaining[Math.floor(Math.random()*remaining.length)];
   contextRange={lo:item.contextLo,hi:item.contextHi};
-  selectedRange={lo:item.peak,hi:item.peak};candidateIndex=-1;
+  selectedRange={lo:item.peak,hi:item.peak};candidateIndex=-1;anchorMode='audit';
   setView(item.peak);updateSelection();draw();controls();return;
  }
  const half=4,contextPad=32;
  for(let attempt=0;attempt<256;attempt++){
   const center=Math.floor(Math.random()*wave.t.length);
-  const value=Number(wave.score[center]);
-  if(!Number.isFinite(value)||value>=.50||wave.baseline[center]>0)continue;
+  const value=Number(wave.score[center]),at=Number(wave.t?.[center]);
+  if((Number.isFinite(at)&&at<1100)||!Number.isFinite(value)||value>=.50||wave.baseline[center]>0)continue;
   const a=Math.max(0,center-half),b=Math.min(wave.t.length-1,center+half);
   if((wave.reviews||[]).some(r=>a<=r.hi&&b>=r.lo))continue;
   contextRange={lo:Math.max(0,a-contextPad),hi:Math.min(wave.t.length-1,b+contextPad)};
-  selectedRange={lo:center,hi:center};candidateIndex=-1;
+  selectedRange={lo:center,hi:center};candidateIndex=-1;anchorMode='audit';
   setView(center);updateSelection();draw();controls();return;
  }
  error('No unreviewed auto-kept event or negative window is available in this recording.');
@@ -630,6 +676,7 @@ document.addEventListener('keydown',e=>{
  else if(e.key==='2')saveDecision(0);
  else if(e.key==='3')saveDecision(-1);
  else if(e.key.toLowerCase()==='r')randomAudit();
+ else if(e.key.toLowerCase()==='m')selectManualAnchor(viewCenter);
  else if(e.key.toLowerCase()==='z')undo();
 });
 poll();setInterval(poll,3000);
