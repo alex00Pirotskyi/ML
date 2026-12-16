@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from event_workstation import student as S, regression_features as RF, temporal_targets as TT
+from event_workstation import continuous_tap as CT
 from event_workstation.binary_f1 import B
 from event_workstation.engine import State, atomic_json
 from event_workstation import tap_score_v2 as V
