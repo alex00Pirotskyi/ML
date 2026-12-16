@@ -3,10 +3,13 @@ from __future__ import annotations
 import argparse
 from contextlib import asynccontextmanager
 import hmac
+import ipaddress
 import json
+import logging
 import os
 from pathlib import Path
 import secrets
+import socket
 import threading
 import time
 from typing import Literal
@@ -526,6 +529,46 @@ def get_token(st):
     with os.fdopen(fd,"w") as f:f.write(tok+"\n")
     return tok
 
+def connection_help(host, port):
+    """Separate listen addresses from destinations a browser can actually use."""
+    local = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+    address = f"[{local}]" if ":" in local else local
+    lines = [f"Browser on this machine  http://{address}:{port}/"]
+    if host in ("127.0.0.1", "localhost", "::1", "::", "0.0.0.0"):
+        lines.extend([
+            f"Remote SSH session? Forward port {port} in VS Code or run this in Windows PowerShell.",
+            f"ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{port}:{address}:{port} "
+            "(Read-Host 'Your usual SSH user@host or alias')",
+            f"Keep the tunnel open, then visit http://127.0.0.1:{port}/ on Windows.",
+        ])
+    if host == "0.0.0.0":
+        import psutil
+        try:
+            interfaces = psutil.net_if_addrs()
+        except OSError:
+            interfaces = {}
+        for name, entries in interfaces.items():
+            if name.startswith(("docker", "veth", "br-", "virbr")):
+                continue
+            for entry in entries:
+                if entry.family != socket.AF_INET:
+                    continue
+                ip = ipaddress.ip_address(entry.address)
+                if ip.is_private and not (ip.is_loopback or ip.is_link_local or ip.is_unspecified):
+                    lines.append(f"Trusted LAN only ({name})  http://{ip}:{port}/")
+    return "\n".join(lines)
+
+
+def _hide_wildcard_url(record):
+    # Uvicorn also logs its bind address as a URL after startup.
+    message = record.getMessage()
+    if message.startswith(("Uvicorn running on http://0.0.0.0:", "Uvicorn running on http://[::]:")):
+        record.msg = "Uvicorn ready on all interfaces (Press CTRL+C to quit)"
+        record.args = ()
+        record.__dict__.pop("color_message", None)
+    return True
+
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--state",type=Path)
@@ -542,10 +585,10 @@ def main():
     os.chmod(st.path,0o700)
     tok="" if args.no_auth else get_token(st)
     title="TAP V10 BINARY" if args.tap_only else "TAP EVENT WORKSTATION (legacy)" if args.legacy_ui else "V10 SELF-LEARNING"
-    print("\n"+title+"\nListening: http://"+args.host+":"+str(args.port),flush=True)
-    if args.host=="0.0.0.0":
-        print("Chrome: http://<SERVER_IP>:"+str(args.port)+"/",flush=True)
-        print("Restrict this HTTP port to your own trusted client; do not expose it publicly.",flush=True)
+    print(f"\n{title} · port {args.port}",flush=True)
+    print(connection_help(args.host,args.port),flush=True)
+    if args.host in ("0.0.0.0","::"):
+        print("Restrict this HTTP port to trusted clients. For SSH only, omit --host.",flush=True)
     if args.no_auth:
         print("WARNING: No login. Anyone who can reach this port can read data, edit labels and run training.",flush=True)
     else:
@@ -555,5 +598,10 @@ def main():
     else:
         from .simple_web import create_app as simple_app
         app=simple_app(st,tok,no_auth=args.no_auth,tap_only=args.tap_only)
-    uvicorn.run(app,host=args.host,port=args.port)
+    logger=logging.getLogger("uvicorn.error")
+    logger.addFilter(_hide_wildcard_url)
+    try:
+        uvicorn.run(app,host=args.host,port=args.port)
+    finally:
+        logger.removeFilter(_hide_wildcard_url)
 if __name__=="__main__":main()

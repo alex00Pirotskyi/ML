@@ -15,6 +15,20 @@ and serves only the TAP workflow. Use `--state <fresh-directory>` to start a
 separate label set. A named session tracks one reviewer and a resume position.
 Reviewers share corrections and reserve different recordings.
 
+For a remote Ubuntu server, run the workstation with its default loopback
+address. In VS Code Remote SSH, forward port 8768 in the Ports panel.
+Alternatively, run this in Windows PowerShell and enter the same SSH destination
+you normally use. Keep the PowerShell window open.
+
+    ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8768:127.0.0.1:8768 (Read-Host 'Your usual SSH user@host or alias')
+
+Use your usual SSH port or jump host options if required. Open
+http://127.0.0.1:8768/ in Windows once forwarding is active. The wildcard
+address 0.0.0.0 tells the server which interfaces to listen on. If access fails,
+check the live process in another terminal on Ubuntu with
+`curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8768/`.
+HTTP 200 confirms the home page responds locally.
+
 1. Click **Start review**. The first round screens DATA_TAP recordings, builds
    binary V10 seeds, and fits three rounds of out-of-fold models. Folds 1–3
    supply development data. Fold 4 retains the original V10 validation labels.
@@ -75,6 +89,32 @@ Check fold 4 F1, normal and soft recall, double contacts, false activations and
 the placement stress checks before any hardware trial. Row F1 measures agreement
 with V10. Sparse logs can miss consecutive predictions required by device replay.
 An export that passes the numerical checks can still fail the gesture checks.
+
+### Check the latest completed learning cycle
+
+    python -m event_workstation.tap_report
+
+Run this in a second terminal from the same checkout. Use `--state` if the
+server uses a custom state directory. This reads saved predictions and a
+snapshot of the current review database. It does not refit, modify labels,
+or open fold 0. Check the reported cycle, especially if a newer job is active.
+
+The three passes within each fold compare a threshold of 0.85 with the original
+V10 samples. Their uncertainty count starts with carried exclusions and
+accumulates disagreements before the contact planner runs. Use
+`current_review.pending_contacts` for the remaining workload.
+
+The four `extra_samples` counts partition all development samples predicted TAP
+that V10 labeled 0. An overhang belongs to a predicted run which also touches
+a V10 positive. Detached runs are near if any sample is within 40 ms of a V10
+positive in the same uninterrupted segment. `--near-ms` changes only this
+reporting distance. The last group covers locked negative recordings.
+These are sample counts. They do not establish how many gestures fired.
+
+The review counts show how often a score crossed threshold in a human TAP
+center or a rejected interval. These selected contacts are a diagnostic
+sample. Compare the stored fold 4 event recall and negative replay counts
+with the parent cycle before drawing conclusions about generalization.
 
 ## Other workstation modes
 
