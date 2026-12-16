@@ -90,9 +90,8 @@ EDGE_MS = (200.0, 300.0)           # before / after a labelled tap top
 
 
 def _ctx():
-    """worker processes from a clean server process (no inherited OpenMP / BLAS threads)"""
-    import multiprocessing as mp
-    return mp.get_context("forkserver") if "forkserver" in mp.get_all_start_methods() else None
+    from select_tap_f1_features import _ctx as worker_context
+    return worker_context()
 
 
 def no_wl_frame(df):

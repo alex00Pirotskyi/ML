@@ -56,7 +56,14 @@ _G = {}
 def _ctx():
     """worker processes from a clean server process (no inherited OpenMP / BLAS threads)"""
     import multiprocessing as mp
-    return mp.get_context("forkserver") if "forkserver" in mp.get_all_start_methods() else None
+    import socket
+    if "forkserver" in mp.get_all_start_methods() and hasattr(socket, "AF_UNIX"):
+        try:
+            with socket.socket(socket.AF_UNIX):
+                return mp.get_context("forkserver")
+        except OSError:
+            pass  # Some containers permit child processes but no Unix sockets.
+    return mp.get_context("spawn")
 
 
 def _init(sample_dir):

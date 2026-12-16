@@ -141,6 +141,12 @@ CREATE TABLE IF NOT EXISTS selflearn_lease(
  PRIMARY KEY(run,sha),UNIQUE(session_id,client_id));
 CREATE TABLE IF NOT EXISTS selflearn_review_client(
  seq INTEGER PRIMARY KEY REFERENCES selflearn_review(seq),client_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS selflearn_contact_review(
+ seq INTEGER PRIMARY KEY REFERENCES selflearn_review(seq),peak INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS selflearn_contact_split(
+ seq INTEGER PRIMARY KEY REFERENCES selflearn_contact_review(seq),proposals TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS selflearn_contact_edge(
+ seq INTEGER PRIMARY KEY REFERENCES selflearn_contact_review(seq),anchor INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS selflearn_auto_review(
  seq INTEGER PRIMARY KEY REFERENCES selflearn_review(seq),batch TEXT NOT NULL,
  teacher REAL NOT NULL,selflearn REAL NOT NULL);

@@ -1,5 +1,84 @@
 # Tap Event Workstation
 
+## Binary TAP review on this branch
+
+Run these commands from the repository root in the workstation's Python environment.
+
+    python -m pip install -r event_workstation/requirements.txt
+    python -m event_workstation --tap-only
+
+Open http://127.0.0.1:8768 and enter the token printed by the server. For a trusted,
+firewalled LAN you can use `--host 0.0.0.0 --no-auth`. Anyone with access to that
+port can inspect recordings, edit labels and start jobs. Keep one server per
+state directory. This mode has its own `event_workstation/tap_v10_state/`
+and serves only the TAP workflow. Use `--state <fresh-directory>` to start a
+separate label set. A named session tracks one reviewer and a resume position.
+Reviewers share corrections and reserve different recordings.
+
+1. Click **Start review**. The first round screens DATA_TAP recordings, builds
+   binary V10 seeds, and fits three rounds of out-of-fold models. Folds 1–3
+   supply development data. Fold 4 retains the original V10 validation labels.
+   Fold 0 stays reserved. TAP and SWIPE can both contain real taps. TapOnMotion
+   follows the stricter motion rules. Finger, fist and other fixed negatives
+   stay locked.
+2. Review the highlighted **contact**. The ACC and EMG panels show measured
+   samples. The purple bar shows the recorded pointer state for context. Clicking
+   a peak moves the proposed center. Drag within one contact to set an exact
+   center of up to nine samples, or drag over unmarked background to add a
+   missed tap. Review time is saved by asking once about the impact.
+3. **Next learning round** carries your answers into the next fit. You can also
+   go directly to **Extract features → RFE → Train** after any amount of
+   review. Every unresolved sample is excluded. Explicit binary answers
+   survive downsampling and receive a minimum weight of 3.
+4. RFE uses only folds 1–3 and keeps at most 250 inputs. The feature builder
+   includes relative Lean-lite, difference and ratio candidates and excludes
+   absolute WL inputs. The two binary Optuna studies optimize F1 and size with
+   LightGBM and XGBoost. Defaults are 60 trials per family and 14 KiB of static
+   model data. The search and validated export use the same size limit.
+   Download `models.zip` for the selected `TAP_EVENT.h`, ranked alternatives,
+   feature schema, studies and reports. The label summary lists effective
+   contact decisions and split positions by recording hash.
+
+| Key | Effect |
+| --- | --- |
+| 1 | TAP keeps the green center at 1. Ambiguous shoulders stay excluded. |
+| 2 | NOT TAP sets the selected contact to 0. |
+| 3 | Unsure excludes this contact and moves it to Revisit unsure. |
+| 4 | Same tap excludes a shoulder next to one labeled TAP. The existing center stays positive. If that center disappears the shoulder returns under Unsure. |
+| S | Click the valley between two peaks, then press S. The valley stays excluded and each side gets its own question. |
+| ← / → | Move the peak by one measured sample. |
+| Enter | Skip without changing labels. |
+| Z | Undo this browser tab's last edit, including a split. Undo later answers before undoing their split. |
+| F | Toggle full screen. |
+
+### What happens near a TAP
+
+The initial and cleaned scores come from models trained outside the recording's
+fold. They are correlated model outputs. They cannot establish ground truth.
+The review planner joins nearby disagreements on one impact, including an
+isolated score dropout supported by acceleration. It looks for a valley and a
+renewed rise in either model or in the acceleration trace, and protects separate
+V10 seeds. A gap of 60 ms or more or a timestamp reversal breaks the region.
+The plot uses sample order. No missing firmware samples are synthesized.
+
+A supported seed keeps a connected binary center. Only directly connected
+uncertain rows with both scores above 0.95 (0.98 for motion) can extend that
+center automatically. Other disputed shoulders, including competing
+near-contact negatives, become `-1`. This value means excluded from fitting.
+Unconfirmed contacts are also excluded until resolved. The same saved proposals
+and edits drive the display, subsequent learning and binary training snapshot.
+Human TAP answers protect the excluded shoulders through later rounds. Use
+**Browse recordings** to inspect confident decisions and **Hide scores** to
+judge signals without seeing model votes.
+
+Check fold 4 F1, normal and soft recall, double contacts, false activations and
+the placement stress checks before any hardware trial. Row F1 measures agreement
+with V10. Sparse logs can miss consecutive predictions required by device replay.
+An export that passes the numerical checks can still fail the gesture checks.
+
+## Other workstation modes
+
+
 A self-hosted experimental labeling + teacher + regression-student workflow
 on top of tap-final-recipe-14kb. The existing production make train recipe,
 existing V1 database, data and deployed headers remain untouched.

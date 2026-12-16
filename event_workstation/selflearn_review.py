@@ -120,7 +120,11 @@ def snapshot(st,run=None):
     with st.connect() as c:
         c.execute("BEGIN")
         rev=E.counter(c,"selflearn_review_revision")
-        for r in c.execute("""SELECT r.*,a.batch AS auto_batch FROM selflearn_review r
+        for r in c.execute("""SELECT r.*,a.batch AS auto_batch,p.peak AS contact_peak,s.proposals AS split_data,
+            edge.anchor AS edge_anchor FROM selflearn_review r
+            LEFT JOIN selflearn_contact_review p ON r.seq=p.seq
+            LEFT JOIN selflearn_contact_split s ON r.seq=s.seq
+            LEFT JOIN selflearn_contact_edge edge ON r.seq=edge.seq
             LEFT JOIN selflearn_auto_review a ON r.seq=a.seq
             WHERE r.undone IS NULL AND (a.seq IS NULL OR r.run=?) ORDER BY r.seq""",(run,)):
             z=dict(r);z["positive"]=json.loads(z["positive"]);out[z["sha"]].append(z)
@@ -138,7 +142,10 @@ def apply(y,reviews):
             part[(part<0)&~mask[lo:hi+1]]=z["decision"]
             continue
         mask[lo:hi+1]=True
-        result[lo:hi+1]=0 if z["decision"]==1 else z["decision"]
+        # A contact answer confirms the center only. Both shoulders must
+        # stay out of fitting, even after a later learning round.
+        outside=-1 if z.get("contact_peak") is not None else 0
+        result[lo:hi+1]=outside if z["decision"]==1 else z["decision"]
         for a,b in z["positive"]:result[a:b+1]=1
     return result,mask
 
@@ -272,7 +279,7 @@ def _bump(c):
     c.execute("INSERT OR REPLACE INTO meta VALUES('selflearn_review_revision',?)",(json.dumps(E.counter(c,"selflearn_review_revision")+1),))
     E.bump(c,fit=False)
 
-def save(st,sid,run,row,n,lo,hi,decision,positive,request,client=None):
+def save(st,sid,run,row,n,lo,hi,decision,positive,request,client=None,*,contact_peak=None,split=None,edge=None):
     if row["fold"] not in E.DEV or row["kind"] not in E.POS:raise ValueError("Only development TAP/SWIPE recordings are editable")
     if not 0<=lo<=hi<n or decision not in (-1,0,1):raise ValueError("Invalid review region")
     spans=[]
@@ -285,6 +292,15 @@ def save(st,sid,run,row,n,lo,hi,decision,positive,request,client=None):
         if not lo<=a<=b<=hi:raise ValueError("TAP interval must be inside the selected dot")
         spans=[[a,b]]
     elif positive:raise ValueError("Only TAP can have a positive contact")
+    if contact_peak is not None:
+        if not lo<=contact_peak<=hi:raise ValueError("Select a peak inside this contact")
+        if spans and not spans[0][0]<=contact_peak<=spans[0][1]:
+            raise ValueError("The positive center must include the selected peak")
+    if split is not None and (decision!=-1 or contact_peak is None or not lo<contact_peak<hi):
+        raise ValueError("A split needs two unresolved sides")
+    if edge is not None and (split is not None or decision!=-1 or contact_peak is None
+                             or not 0<=edge<n or lo<=edge<=hi):
+        raise ValueError("The edge must refer to a separate TAP center")
     with st.connect() as c:
         c.execute("BEGIN IMMEDIATE")
         existing=c.execute("SELECT * FROM selflearn_review WHERE request=?",(request,)).fetchone()
@@ -292,13 +308,24 @@ def save(st,sid,run,row,n,lo,hi,decision,positive,request,client=None):
             expected=(sid,run,row["sha"],lo,hi,decision,json.dumps(spans))
             actual=tuple(existing[k] for k in ("session_id","run","sha","lo","hi","decision","positive"))
             owner=c.execute("SELECT client_id FROM selflearn_review_client WHERE seq=?",(existing["seq"],)).fetchone()
-            if actual!=expected or existing["undone"] is not None or (owner["client_id"] if owner else None)!=client:
+            saved=c.execute("SELECT peak FROM selflearn_contact_review WHERE seq=?",(existing["seq"],)).fetchone()
+            prior=c.execute("SELECT proposals FROM selflearn_contact_split WHERE seq=?",(existing["seq"],)).fetchone()
+            if (json.loads(prior["proposals"]) if prior else None)!=split:raise ValueError("Review request already used")
+            link=c.execute("SELECT anchor FROM selflearn_contact_edge WHERE seq=?",(existing["seq"],)).fetchone()
+            if (link["anchor"] if link else None)!=edge:raise ValueError("Review request already used")
+            if (saved["peak"] if saved else None)!=contact_peak or actual!=expected or existing["undone"] is not None or (owner["client_id"] if owner else None)!=client:
                 raise ValueError("Review request already used")
             return
         _require_lease(c,sid,client,run,row["sha"])
         _cursor(c,sid,run,row["sha"],min(n-1,hi+1),client)
         result=c.execute("""INSERT INTO selflearn_review(session_id,run,sha,lo,hi,decision,positive,request,created)
             VALUES(?,?,?,?,?,?,?,?,?)""",(sid,run,row["sha"],lo,hi,decision,json.dumps(spans),request,time.time()))
+        if contact_peak is not None:
+            c.execute("INSERT INTO selflearn_contact_review VALUES(?,?)",(result.lastrowid,contact_peak))
+        if split is not None:
+            c.execute("INSERT INTO selflearn_contact_split VALUES(?,?)",(result.lastrowid,json.dumps(split)))
+        if edge is not None:
+            c.execute("INSERT INTO selflearn_contact_edge VALUES(?,?)",(result.lastrowid,edge))
         if client:c.execute("INSERT INTO selflearn_review_client VALUES(?,?)",(result.lastrowid,client))
         _bump(c)
 

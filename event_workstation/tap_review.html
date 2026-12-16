@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TAP · V10 binary review</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1014;--panel:#15191f;--line:#2b333d;--text:#eef2f6;--muted:#a1acba;--green:#78d5ad;--red:#ff9697;--amber:#e8c27b;--blue:#87c0ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1520px;margin:auto;padding:16px 25px 30px}
+h1,h2,p{margin:0}h1{font-size:22px;letter-spacing:-.6px}h2{font-size:16px}p{color:var(--muted)}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+header svg{color:var(--green)}
+nav{display:flex;gap:17px;margin-bottom:16px;border-bottom:1px solid var(--line);overflow-x:auto}nav a{padding:10px 0;color:var(--muted);text-decoration:none;font-weight:600;white-space:nowrap}nav a[aria-current]{color:var(--green);border-bottom:2px solid var(--green)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+.bar{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.grow{flex:1;min-width:0}
+button,input,select{font:inherit;color:var(--text);background:#1e252d;border:1px solid #394451;border-radius:7px;padding:8px 11px;max-width:100%}
+button,summary{cursor:pointer}summary:hover,button:hover:not(:disabled){filter:brightness(1.2)}
+button:disabled{opacity:.4;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blue)}
+.primary{background:#61cbab;color:#101d19;border-color:#61cbab;font-weight:700}
+.positive{background:#154437;border-color:#347b63;color:#a9efd1}
+.negative{background:#46232a;border-color:#88414b;color:#ffb9bd}
+.uncertain{background:#392f1c;border-color:#715732;color:#efcf90}
+input[type=number]{width:80px}progress{width:100%;height:7px;accent-color:var(--green)}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:10px 0}.metric{background:#20262e;border-radius:8px;padding:10px}.metric span{font-size:11px;color:var(--muted);display:block}.metric b{font-size:20px}
+#recordings{width:100%;min-width:0}#error{color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;max-height:180px;overflow:auto;font-size:11px}.small{font-size:12px;color:var(--muted)}
+canvas{display:block;width:100%;touch-action:none;cursor:crosshair}#overview{height:58px;border-bottom:1px solid var(--line)}#detail{height:clamp(310px,38vh,575px)}
+.plot{background:#101419;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+#decision{font-size:17px;font-weight:650}.tag{padding:4px 9px;border-radius:6px;background:#202832;color:#c2cfde;font-size:12px}
+#sessionInfo{overflow-wrap:anywhere}#sessionName{min-width:155px}#sessionSelect{max-width:min(100%,280px)}
+#sessionTools[open] summary{margin-bottom:12px}#sessionTools[open]{margin-bottom:15px}
+#sessionTools{margin-bottom:9px}#trainInfo{line-height:1.65}#trainInfo[data-ready=true]{color:var(--green)}
+#scoreInfo{overflow-wrap:anywhere}#jobInfo:empty,#scoreInfo:empty{display:none}
+#jobStage{color:var(--blue);text-align:right}#jobInfo{margin:5px 0}
+#review .bar{margin-bottom:10px}#fileInfo{overflow-wrap:anywhere}
+#review:fullscreen{overflow-y:auto;background:var(--panel);margin:0;border:none;border-radius:0;padding:22px}#review:fullscreen #detail{height:calc(100vh - 325px);min-height:320px}
+#queueStatus{font-size:12px;color:var(--muted)}
+#actions{margin-top:12px}#actions button{padding:11px 18px;font-weight:650;min-width:115px}
+kbd{font:12px ui-monospace,monospace;padding:1px 5px;border:1px solid currentColor;border-radius:4px;opacity:.8;margin-right:7px}
+#reviewStatus{margin:4px 0 7px}#reviewStatus:not(:empty){color:var(--green)}
+#selectionInfo{margin-top:3px}#reviewError{color:var(--red)}
+#modelInfo{overflow-wrap:anywhere;margin:10px 0}.hint{font-size:12px;color:var(--muted);margin:10px 0 2px}.hint b{color:var(--text)}
+.step{font:11px ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;color:var(--green)}
+[hidden]{display:none!important}
+@media(max-width:760px){main{padding:10px}.card{padding:11px}#detail{height:370px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#actions .grow,#fileInfo,#sessionInfo{flex-basis:100%}#actions button{flex:1;min-width:90px;padding:10px 5px}#jobStage{text-align:left}.bar{gap:6px}#review:fullscreen{padding:8px}}
+
+.key{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 8px}
+#setup .bar{gap:12px}#decision{font-size:16px}#actions button{min-height:48px}
+#summary{margin:12px 0 0}#summary .metric{padding:8px 12px}
+#summary b{font-size:17px}#modelInfo,#scoreInfo{white-space:pre-line}
+#review .legend{font-size:12px;color:var(--muted);gap:3px}
+#review summary{width:fit-content}
+#intro{margin-top:16px;display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+#intro p{margin-top:6px}#reviewError{overflow-wrap:anywhere}
+#checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:7px 22px;margin-top:10px}
+#checks div{display:flex;justify-content:space-between;gap:6px}
+#reviewError:empty,#reviewStatus:empty{display:none}
+@media(min-width:900px) and (max-height:820px){
+main{padding-top:8px}header{margin-bottom:5px}.card{margin:6px 0;padding:10px 14px}
+#review .bar{margin-bottom:5px}#detail{height:clamp(270px,36vh,310px)}#overview{height:46px}
+#summary .metric{padding:4px 10px}#summary{margin-top:6px}#summary b{font-size:15px}
+}
+@media(max-width:720px){#intro{grid-template-columns:1fr}#detail{height:335px}#actions .grow{flex-basis:100%}#setup .bar{gap:6px}#review .legend{gap:2px}}
+</style></head><body><main>
+
+<header>
+ <svg width="36" height="32" viewBox="0 0 36 32" fill="none" aria-hidden="true"><path d="M1 19H9L13 13L17 27L21 4L25 19H35" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
+ <h1>TAP <span style="color:var(--green)">/</span> V10</h1><span class="small grow" id="sessionInfo">Choose a review session</span>
+ <span class="tag">250 features max</span><span class="tag">Binary F1</span>
+</header>
+<section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
+<div id="error" role="alert"></div>
+<section class="card" id="setup">
+ <details open id="sessionTools"><summary class="small">Review sessions</summary>
+ <div class="bar">
+  <input id="sessionName" class="grow" maxlength="80" aria-label="New session name" value="Review 1">
+  <button id="createSession" class="primary">Start review</button>
+  <select id="sessionSelect" aria-label="Saved review sessions"><option value="">Choose saved session</option></select>
+  <button id="resumeSession">Resume</button>
+ </div>
+ <p class="hint">Each name tracks one reviewer’s work. Everyone in this workspace contributes to the same set of labels.</p>
+ </details>
+ <div class="bar">
+  <button class="primary" id="generate" disabled>Next learning round</button>
+  <label class="small">Trials per family <input type="number" id="trials" value="60" min="1" max="100000" step="1"></label>
+  <label class="small">Model KiB <input type="number" id="budget" value="14" min="8" max="100" step="1"></label>
+  <button id="train" disabled>Extract features → RFE → Train</button>
+  <span class="small grow" id="jobStage" role="status">Ready</span>
+ </div>
+ <progress id="progress" hidden></progress><p id="jobInfo" class="small"></p>
+ <div id="intro">
+  <div><span class="step">01 / Label</span><p>Start a session to run V10 and three rounds of checks on held-out recordings.</p></div>
+  <div><span class="step">02 / Review</span><p>Decide once per impact. A swipe can include real taps. Check each contact separately.</p></div>
+  <div><span class="step">03 / Train</span><p>Only binary labels enter RFE and the two Optuna searches. Ambiguous edges stay out.</p></div>
+ </div>
+ <div id="summary" class="metrics" hidden></div>
+ <div class="bar" style="margin-top:8px"><p id="trainInfo" class="grow small"></p><details>
+  <summary class="small">Run details</summary><p id="scoreInfo" class="small"></p><pre id="log"></pre>
+ </details></div>
+</section>
+<section id="review" class="card" hidden>
+ <div class="bar">
+  <select id="queueMode" aria-label="Review queue"><option value="priority">Priority review</option><option value="deferred">Revisit unsure</option><option value="browse">Browse recordings</option></select>
+  <span id="queueStatus" class="grow" aria-live="polite"></span>
+  <button id="split" title="Click the valley between two impacts, then split them for separate review">Split here · S</button>
+  <button id="undo">Undo · Z</button><button id="skip">Skip · Enter</button><button id="fullscreen">Full screen · F</button>
+ </div>
+ <div class="bar">
+  <span id="gesture" class="tag"></span><span id="fileInfo" class="grow small"></span>
+  <label class="small"><input type="checkbox" id="blind"> Hide scores</label>
+  <label class="small">Samples <select id="zoom"><option>32</option><option selected>64</option><option>128</option><option>256</option><option>512</option><option>1024</option><option value="0">Full file</option></select></label>
+ </div>
+ <div class="plot"><canvas id="overview" aria-label="Overview of all contacts"></canvas><canvas id="detail" aria-label="Measured acceleration, EMG and TAP label preview"></canvas></div>
+ <div class="bar" id="actions">
+  <div class="grow"><div id="decision">Loading contacts</div><p id="selectionInfo" class="small"></p></div>
+  <button id="tap" class="positive" disabled><kbd>1</kbd>TAP</button>
+  <button id="notTap" class="negative" disabled><kbd>2</kbd>NOT TAP</button>
+  <button id="unsure" class="uncertain" disabled><kbd>3</kbd>Unsure</button>
+  <button id="sameTap" title="Exclude this shoulder and keep the adjacent TAP" hidden disabled><kbd>4</kbd>Same tap</button>
+ </div>
+ <div id="reviewError" role="alert"></div>
+ <p id="reviewStatus" class="small" role="status"></p>
+ <div class="bar legend"><span><i class="key" style="background:#80dcb8"></i>TAP center</span><span><i class="key" style="background:#96a1ab"></i>Excluded edge</span><span><i class="key" style="background:#e8c27b"></i>Needs review</span><span><i class="key" style="background:#ff9697"></i>Rejected</span></div>
+ <p class="small">Click a peak or use ← → to move the center. Drag for exact bounds. For two impacts, click the valley between them and press S. TAP keeps the green center. NOT TAP rejects this contact. Unsure excludes it until you revisit.</p>
+ <details id="browse" style="margin-top:9px"><summary class="small">Find a recording</summary>
+  <div class="bar" style="margin:10px 0">
+   <input id="filter" class="grow" type="search" placeholder="Filter recording or gesture">
+   <button id="prevFile">Previous file</button><button id="nextFile">Next file</button>
+  </div>
+  <select id="recordings" aria-label="Development TAP and SWIPE recordings"></select>
+ </details>
+</section>
+<section class="card" id="model" hidden>
+ <div class="bar"><h2 class="grow">Binary model · validation fold 4</h2><button id="download" class="primary">Download models.zip</button></div>
+ <div id="modelMetrics" class="metrics"></div><p id="modelInfo" class="small"></p>
+ <div id="checks" class="small"></div>
+</section>
+</main>
+<script>
+'use strict';
+const OPEN_ACCESS = false;
+const $=id=>document.getElementById(id);
+const num=x=>Number(x||0).toLocaleString();
+const pct=x=>x==null?'—':(100*Number(x)).toFixed(1)+'%';
+const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+const mode=()=>$('queueMode').value;
+const blind=()=>$('blind').checked;
+const key=name=>'tap-v10-binary-'+name;
+function read(name){try{return localStorage.getItem(key(name))}catch{return null}}
+function remember(name,value){try{localStorage.setItem(key(name),String(value))}catch{}}
+let clientId=randomId();
+try{clientId=sessionStorage.getItem(key('client'))||clientId;sessionStorage.setItem(key('client'),clientId)}catch{}
+let token='',connected=OPEN_ACCESS,session=null,statusData=null,gate={},run=null,reserved=null;
+let working=false,polling=false,active=false,files=[],wave=null,target=null,lo=0,hi=0;
+let awaiting=false,skipped=new Set(),drag=null,generation=0;
+try{token=sessionStorage.getItem(key('token'))||''}catch{}
+connected=connected||!!token;
+$('auth').hidden=connected;
+for(const id of ['zoom','budget','trials'])if(read(id))$(id).value=read(id);
+function error(e){
+ const msg=e?(e.message||String(e)):'';
+ $('error').textContent=$('review').hidden?msg:'';
+ $('reviewError').textContent=$('review').hidden?'':msg;
+}
+async function api(path,body,raw=false){
+ const opt={cache:'no-store',headers:{Authorization:'Bearer '+token}};
+ if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
+ const r=await fetch('/api/'+path,opt);
+ if(r.status===401){connected=false;$('auth').hidden=false;throw Error('Enter the server access token')}
+ if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d.detail==='string'?d.detail:d.detail?.[0]?.msg||r.statusText)}
+ return raw?r:r.json();
+}
+function metric(label,value){
+ const d=document.createElement('div');d.className='metric';
+ const s=document.createElement('span');s.textContent=label;const b=document.createElement('b');b.textContent=value;
+ d.append(s,b);return d;
+}
+function controls(){
+ const block=active||working||!connected||!!statusData?.frozen;
+ const canStart=!block&&session&&gate.run&&!gate.error;
+ $('generate').disabled=!canStart;
+ $('createSession').disabled=block;
+ $('download').disabled=working||!statusData?.final;
+ $('resumeSession').disabled=block||!$('sessionSelect').value;
+ $('train').disabled=!canStart||!gate.resolved_tap_rows||!gate.resolved_not_tap_rows||
+                       !$('trials').checkValidity()||!$('budget').checkValidity()||!$('trials').value||!$('budget').value;
+ for(const id of ['tap','notTap','unsure'])$(id).disabled=block||!target||!reserved;
+ $('sameTap').hidden=target?.nearby==null;
+ $('sameTap').disabled=block||!reserved||$('sameTap').hidden;
+ $('split').disabled=block||!reserved||target?.source!=='automatic'||target.row<=target.lo||target.row>=target.hi;
+ for(const id of ['queueMode','prevFile','nextFile','recordings','undo','skip'])$(id).disabled=block||!session||!run;
+ $('skip').disabled||=!target;
+}
+function sessions(rows){
+ const keep=$('sessionSelect').value||session?.id||read('session');
+ $('sessionSelect').replaceChildren(new Option('Choose saved session',''));
+ for(const r of rows)$('sessionSelect').append(new Option(r.name+' · '+num(r.reviewed),r.id));
+ if(keep&&rows.some(r=>r.id===keep))$('sessionSelect').value=keep;
+ const mine=rows.find(r=>r.id===session?.id);
+ $('sessionInfo').textContent=mine?mine.name+'   /   '+num(mine.reviewed)+' edits':'Choose a review session';
+}
+function renderGate(g){
+ gate=g||{};
+ $('summary').hidden=!g?.run;
+ $('intro').hidden=!!g?.run||active;
+ if(!g?.run)return;
+ $('summary').replaceChildren(metric('Contacts to review',num(g.review_regions)),
+   metric('Excluded edge samples',num(g.boundary_rows)),metric('Unsure contacts',num(g.deferred?.length)),
+   metric('TAP samples',num(g.resolved_tap_rows)),metric('NOT TAP samples',num(g.resolved_not_tap_rows)));
+ $('trainInfo').textContent='Round '+g.cycle+'   ·   '+num(g.uncertain_rows)+' samples excluded from fitting   ·   '+
+   (g.manual_ready?'Priority queue complete':'You can train on resolved labels at any time');
+ $('queueStatus').textContent=mode()==='deferred'?num(g.deferred?.length)+' left to revisit':
+   mode()==='browse'?num(files.length)+' eligible recordings':num(g.review_regions)+' contacts in '+num(g.review_files)+' recordings';
+ if(g.error)error(g.error);
+}
+function model(result){
+ $('model').hidden=!result;
+ if(!result)return;
+ const r=result.report,w=r.winner,m=w.nominal||{},groups=m.by_kind||{};
+ $('modelMetrics').replaceChildren(metric('CV F1',pct(w.cv_f1)),metric('Fold 4 F1',pct(w.f1)),
+   metric('Static bytes',num(w.bytes)),metric('Excluded samples',num(r.label_snapshot?.excluded_uncertain_rows)),
+   metric('Observed recall',pct(m.recall)),metric('Both taps detected',m.pair?pct(m.double_both):'—'),
+   metric('Soft tap recall',pct(groups.soft?.recall)),metric('Motion tap recall',pct(groups.swipe?.recall)));
+ const checks=[];
+ function check(label,value,passed){
+  const div=document.createElement('div'),b=document.createElement('b');
+  div.textContent=label;b.textContent=value;
+  b.style.color=passed?'var(--green)':'var(--amber)';
+  div.append(b);checks.push(div);
+ }
+ for(const name of ['finger','fist','hand']){
+  const v=groups[name]?.fp_min;
+  check(name+' false triggers / observed min',v==null?'—':v.toFixed(2),v!=null&&v<=r.caps?.[name]);
+ }
+ for(const [name,test] of Object.entries(w.readiness?.checks||{})){
+  const display=v=>typeof v==='boolean'?(v?'Pass':'Fail'):name==='model_budget'?num(v):pct(v);
+  check(name.replaceAll('_',' '),display(test.value)+' / '+display(test.target),test.passed);
+ }
+ $('checks').replaceChildren(...checks);
+ const stale=r.selflearn_run!==run||r.label_snapshot?.revision!==gate.revision;
+ $('modelInfo').textContent=(stale?'Earlier label snapshot · ':'')+w.model+' · '+
+   (w.readiness?.passed?'Passed experimental checks':'Experimental · readiness checks incomplete or failed')+
+   ' · Fold 4 uses V10 labels. Sparse recordings can miss consecutive samples. Verify on hardware.\n'+result.folder;
+}
+async function poll(){
+ if(!connected||working||polling)return;
+ polling=true;const version=generation;
+ try{
+  const s=await api('status');
+  if(working||version!==generation)return;
+  statusData=s;
+  const j=s.job||{},p=s.final_progress||s.progress||{},previous=run;
+  active=j.status==='running';run=s.plot_run;
+  $('jobStage').textContent=active?(p.stage||j.action||'Working').replaceAll('_',' '):
+    j.status==='failed'||j.status==='interrupted'?'Job stopped':s.latest?'V10 labels ready':'Ready';
+  $('progress').hidden=!active;
+  if(active){
+   const total=p.total_files||p.file_total||p.total,done=p.files??p.completed;
+   if(total&&done!=null){$('progress').max=total;$('progress').value=done}
+   else $('progress').removeAttribute('value');
+  }
+  $('jobInfo').textContent=active?[p.fold?'Fold '+p.fold:'',p.round?'Pass '+p.round+' / '+p.rounds:'',
+     p.files!=null?num(p.files)+' files':'',p.completed!=null?num(p.completed)+' / '+num(p.total)+' trials':''].filter(Boolean).join(' · '):j.error||'';
+  $('log').textContent=j.log||'';
+  $('scoreInfo').textContent=s.latest?'Fold 4 agreement with V10 · baseline '+pct(s.latest.validation?.v10?.rows?.f1)+
+    ' · cleaned '+pct(s.latest.validation?.selflearn?.rows?.f1)+'\n'+s.latest.folder:'';
+  sessions(s.sessions||[]);renderGate(s.gate);model(s.final);
+  if(!active&&session&&run&&(previous!==run||awaiting)){
+   awaiting=false;
+   await action(async()=>{await openRun(session.cursor)});
+  }
+ }catch(e){error(e)}finally{polling=false;controls()}
+}
+async function action(fn){
+ if(working)return;
+ working=true;generation++;controls();error(null);
+ try{await fn()}catch(e){error(e)}finally{working=false;controls()}
+}
+function context(){return {session_id:session.id,client_id:clientId,run}}
+async function release(){
+ if(!reserved)return;
+ const body=reserved;reserved=null;
+ await api('release',body);
+}
+async function start(id,retrain=false){
+ await release();
+ const x=await api('start',{client_id:clientId,session_id:id||undefined,name:id?undefined:$('sessionName').value.trim(),retrain});
+ session=x.session;remember('session',session.id);
+ $('sessionTools').open=false;$('sessionInfo').textContent=session.name;
+ $('sessionSelect').value=session.id;
+ $('review').hidden=true;
+ wave=null;target=null;skipped.clear();$('queueMode').value='priority';
+ active=x.started||x.job?.status==='running';awaiting=true;
+ $('jobStage').textContent=active?'Running V10':'Opening session';
+ if(!active&&run){await openRun(session.cursor);awaiting=false}
+ setTimeout(poll,0);
+}
+function filterFiles(){
+ const term=$('filter').value.toLowerCase(),sel=$('recordings');
+ sel.replaceChildren(...files.filter(r=>(r.subtype+' '+r.path).toLowerCase().includes(term))
+  .map(r=>new Option(r.kind+' · '+r.subtype+' · '+r.path.split('/').pop(),r.sha)));
+ if(wave&&Array.from(sel.options).some(o=>o.value===wave.record.sha))sel.value=wave.record.sha;
+}
+async function openRun(cursor){
+ files=(await api('recordings?run='+run)).recordings;
+ $('review').hidden=false;
+ $('filter').value='';filterFiles();
+ skipped.clear();wave=null;target=null;
+ const resume=cursor?.run===run&&gate.pending?.some(p=>p.sha===cursor.sha);
+ await next(resume?{sha:cursor.sha,row:cursor.row_index}:null,true);
+}
+const idFor=(sha,k)=>sha+'@'+k;
+function options(){
+ if(!wave)return [];
+ if(mode()==='priority')return wave.pending.map(k=>wave.events.find(e=>e.row===k));
+ if(mode()==='deferred')return wave.events.filter(e=>e.reason==='deferred');
+ return wave.events;
+}
+async function showFile(sha,automatic=false){
+ const result=await api('claim',{...context(),sha:sha||undefined,automatic});
+ renderGate(result.gate);
+ if(!result.assignment){
+  reserved=null;wave=null;target=null;return false;
+ }
+ const assigned=result.assignment.sha;
+ reserved={...context(),sha:assigned};
+ wave=null;target=null;
+ wave=await api('plot/'+assigned+'?run='+run);
+ $('gesture').textContent=wave.record.kind==='SWIPE'?'Motion · '+wave.record.subtype:'TAP · '+wave.record.subtype;
+ $('fileInfo').textContent=wave.record.path.split('/').pop().replace(/\.csv(\.gz)?$/,'');
+ $('recordings').value=assigned;
+ return true;
+}
+function empty(message){
+ target=null;
+ $('decision').textContent=message;
+ $('selectionInfo').textContent='Choose a recording to inspect any peak, or start the next learning round.';
+ if(!wave){
+  for(const id of ['detail','overview'])canvas(id);
+  $('fileInfo').textContent='';$('gesture').textContent='V10';
+ }else draw();
+ controls();
+}
+async function next(force=null,resume=false){
+ const browse=mode()==='browse',deferred=mode()==='deferred';
+ if(force){
+  if(!await showFile(force.sha,resume))return empty('Other reviewers have the available files');
+  const pool=resume?options():wave.events;
+  const event=pool.find(e=>e.lo<=force.row&&e.hi>=force.row)||pool[0];
+  if(event)return select(event);
+  if(browse)return point(0);
+ }
+ const pick=()=>options().find(e=>!skipped.has(idFor(wave.record.sha,e.row)));
+ if(wave&&reserved&&pick())return select(pick());
+ const queue=deferred?(gate.deferred||[]):browse?files:(gate.pending||[]);
+ const current=wave?.record.sha;
+ const ids=[...new Set(queue.map(p=>p.sha))];
+ if(!ids.length){
+  await release();
+  wave=null;
+  return empty(deferred?'No unsure contacts left':'Priority review complete');
+ }
+ const other=ids.filter(sha=>sha!==current&&!skipped.has(sha));
+ if(!other.length){
+  skipped.clear();
+  if(wave&&reserved&&pick())return select(pick());
+ }
+ const first=other[0]||ids[0];
+ if(!await showFile(first,!deferred&&!browse))return empty('No free recording right now');
+ if(!pick())skipped.clear();
+ if(pick())select(pick());else if(browse)point(0);else empty('No remaining questions in this recording');
+}
+function select(e,checkpoint=false){
+ target={...e};
+ const n=wave.t.length,width=Math.min(n,Number($('zoom').value)||n);
+ lo=Math.min(n-width,Math.max(0,e.row-Math.floor(width/2)));hi=lo+width-1;
+ const labels={confirmed:'Check automatic TAP',weak_seed:'Weak V10 contact',missed:'Possible missed tap',motion:'Tap or motion artifact?',
+  neighbor:'Possible separate tap',edge:'Excluded edge',split:'Check this half of the split',reviewed:e.label?'Reviewed TAP':'Reviewed NOT TAP',deferred:'Revisit unsure contact',manual:'New contact'};
+ const nearby=e.nearby==null?'':'Separate tap or edge of the tap on the '+(e.nearby<e.row?'left':'right')+'?';
+ $('decision').textContent=(nearby||(blind()?'Is this a TAP?':labels[e.reason]))+'  ·  '+(wave.t[e.row]/1000).toFixed(3)+' s';
+ $('selectionInfo').textContent='Center '+e.left+'–'+e.right+'  ·  '+(e.right-e.left+1)+' samples  ·  Contact '+e.lo+'–'+e.hi+
+  (blind()?'':'  ·  Teacher '+pct(wave.initial[e.row])+'  /  Learned '+pct(wave.prob[e.row]));
+ draw();controls();
+ if(checkpoint&&reserved)api('checkpoint',{...reserved,row_index:e.row}).catch(error);
+}
+function point(k){
+ if(wave.separators?.includes(k))return error('This sample separates two contacts. Undo the split to change it.');
+ error(null);
+ const e=wave.events.find(v=>v.lo<=k&&k<=v.hi);
+ if(e){
+  const width=e.right-e.left,left=Math.max(e.lo,Math.min(e.hi-width,k-Math.floor(width/2)));
+  select({...e,row:k,left,right:left+width},true);
+ }else select({lo:k,hi:k,left:k,right:k,row:k,reason:'manual'},true);
+}
+function mark(a,b){
+ const left=Math.min(a,b),right=Math.max(a,b);
+ if(right-left>=9)return error('Select up to nine samples around one peak.');
+ const overlaps=wave.events.filter(e=>e.hi>=left&&e.lo<=right);
+ if(overlaps.length>1||overlaps.length&&(left<overlaps[0].lo||right>overlaps[0].hi))return error('Select the center inside one contact.');
+ const e=overlaps[0]||{lo:left,hi:right,reason:'manual'};
+ const row=e.row>=left&&e.row<=right?e.row:Math.floor((left+right)/2);
+ error(null);select({...e,left,right,row},true);
+}
+function canvas(id){
+ const c=$(id),r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+ c.width=Math.max(1,Math.round(r.width*dpr));c.height=Math.max(1,Math.round(r.height*dpr));
+ const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
+ return {x,w:r.width,h:r.height};
+}
+function xAt(k,a,b,w){return 60+(k-a)*Math.max(1,w-73)/Math.max(1,b-a)}
+function trace(panel,data,a,b,yAt,color,width=1.4){
+ const {x,w}=panel;
+ x.beginPath();x.lineWidth=width;x.strokeStyle=color;
+ let pen=false;
+ for(let i=a;i<=b;i++){
+  if(!Number.isFinite(data[i])){pen=false;continue}
+  const u=xAt(i,a,b,w),v=yAt(data[i]);
+  if(pen&&wave.t[i]>=wave.t[i-1]&&wave.t[i]-wave.t[i-1]<60)x.lineTo(u,v);else x.moveTo(u,v);
+  pen=true;
+ }
+ x.stroke();
+}
+function draw(){
+ if(!wave||$('review').hidden)return;
+ const ov=canvas('overview'),q=canvas('detail'),n=wave.t.length;
+ const {x,w,h}=q,hide=blind();
+ const overview=wave.acc[0].map((v,i)=>Math.max(v,wave.acc[1][i],wave.acc[2][i]));
+ const max=overview.reduce((a,b)=>Math.max(a,b),.001);
+ ov.x.fillStyle='#a1acba';ov.x.font='10px system-ui';ov.x.fillText('FULL',9,ov.h/2);
+ trace(ov,overview,0,n-1,v=>ov.h-7-v*(ov.h-22)/max,'#7797b5',1.2);
+ const color=e=>hide||e.reason==='edge'?'#96a1ab':e.label===1?'#80dcb8':e.label===0?'#ff9697':'#e8c27b';
+ for(const e of wave.events){
+  const k=xAt(e.row,0,n-1,ov.w);
+  ov.x.fillStyle=color(e);ov.x.beginPath();ov.x.arc(k,8,e.source==='human'?4:2.5,0,2*Math.PI);ov.x.fill();
+ }
+ const left=xAt(lo,0,n-1,ov.w),span=Math.max(3,xAt(hi,0,n-1,ov.w)-left);
+ ov.x.fillStyle='#81caff22';ov.x.fillRect(left,1,span,ov.h-2);
+ ov.x.strokeStyle='#89c7ff';ov.x.strokeRect(left,1,span,ov.h-2);
+ const split=hide?10:Math.round(h*.30),bottom=h-21;
+ x.font='11px system-ui';
+ for(let j=0;j<=8;j++){
+  const u=xAt(lo+(hi-lo)*j/8,lo,hi,w);
+  x.fillStyle='#1b232b';x.fillRect(u,5,1,bottom-5);
+ }
+ const shade=(a,b,color)=>{
+  if(a>hi||b<lo||a>b)return;
+  const start=xAt(Math.max(lo,a-.5),lo,hi,w),end=xAt(Math.min(hi,b+.5),lo,hi,w);
+  x.fillStyle=color;x.fillRect(start,2,Math.max(1,end-start),bottom-2);
+ };
+ for(let i=lo;i<=hi;i++){
+  if(!hide&&(!target||i<target.lo||i>target.hi)){
+   if(wave.boundary_ignored[i])shade(i,i,'#9aa4ad28');
+   else if(wave.state[i]===1)shade(i,i,'#78d5ad34');
+   else if(wave.state[i]<0)shade(i,i,'#e8c27b21');
+  }
+  if(i>lo&&(wave.t[i]-wave.t[i-1]>=60||wave.t[i]<wave.t[i-1])){
+   x.fillStyle='#ff9697';x.fillRect(xAt(i-.5,lo,hi,w),8,1,bottom-8);
+  }
+ }
+ if(!hide)for(const e of wave.events)if(e.label===0)shade(e.lo,e.hi,'#ff969726');
+ for(const k of wave.separators||[])shade(k,k,'#ac94ff66');
+ if(target){
+  shade(target.lo,target.left-1,'#adb5bf38');shade(target.right+1,target.hi,'#adb5bf38');
+  shade(target.left,target.right,'#72dda944');
+ }
+ if(!hide){
+  const y=v=>split-9-v*(split-36);
+  for(const v of [0,.5,1]){
+   x.fillStyle='#34414e';x.fillRect(60,y(v),w-73,1);x.fillStyle='#8d9aa9';x.fillText(v.toFixed(1),25,y(v)+4);
+  }
+  const series=[['V10',wave.original,'#a1acba'],['Teacher',wave.initial,'#83bcfe'],['Learned',wave.prob,'#e7b469']];
+  let offset=60;
+  for(const [name,arr,col] of series){
+   x.fillStyle=col;x.fillText(name,offset,16);offset+=x.measureText(name).width+19;
+   trace(q,arr,lo,hi,y,col,1.55);
+  }
+  x.fillStyle='#d4abff';x.fillText('Press',offset,16);
+  for(let i=lo;i<=hi;i++)if(wave.pointer[i]){
+   const start=xAt(Math.max(lo,i-.5),lo,hi,w),end=xAt(Math.min(hi,i+.5),lo,hi,w);
+   x.fillRect(start,split-4,Math.max(1,end-start),3);
+  }
+ }
+ const laneH=(bottom-split)/6;
+ const lanes=[...wave.acc,...wave.emg],names=['ACC X','ACC Y','ACC Z','EMG 1','EMG 2','EMG 3'];
+ for(let j=0;j<6;j++){
+  const arr=lanes[j],y0=split+j*laneH,y1=y0+laneH-6;
+  let mn=Infinity,mx=-Infinity;
+  for(let i=lo;i<=hi;i++){mn=Math.min(mn,arr[i]);mx=Math.max(mx,arr[i])}
+  const col=['#71d2b8','#79b1f1','#b69bec','#dfbc79','#df9779','#de9cbe'][j];
+  x.fillStyle='#252e38';x.fillRect(0,y0,w,1);x.fillStyle=col;x.fillText(names[j],9,y0+laneH/2+3);
+  trace(q,arr,lo,hi,v=>y1-(laneH-12)*(mx-mn<1e-6?.5:(v-mn)/(mx-mn)),col);
+ }
+ x.fillStyle='#a6afb9';x.fillText((wave.t[lo]/1000).toFixed(2)+' s',60,h-5);
+ x.textAlign='right';x.fillText((wave.t[hi]/1000).toFixed(2)+' s',w-12,h-5);x.textAlign='left';
+ if(target){
+  const k=target.row,u=xAt(k,lo,hi,w);
+  x.fillStyle='#fff';x.fillRect(u-.75,21,1.5,bottom-21);
+  x.beginPath();x.moveTo(u-5,bottom);x.lineTo(u+5,bottom);x.lineTo(u,bottom-7);x.fill();
+  ov.x.fillStyle='#fff';ov.x.fillRect(xAt(k,0,n-1,ov.w),3,1.5,ov.h-6);
+ }
+}
+function sampleAt(c,e,a,b){
+ const r=c.getBoundingClientRect(),px=e.clientX-r.left;
+ return Math.max(a,Math.min(b,Math.round(a+(px-60)/Math.max(1,r.width-73)*(b-a))));
+}
+$('overview').onclick=e=>{
+ if(!wave||working||!reserved)return;
+ const k=sampleAt($('overview'),e,0,wave.t.length-1);
+ const closest=wave.events.reduce((v,d)=>!v||Math.abs(d.row-k)<Math.abs(v.row-k)?d:v,null);
+ if(closest&&Math.abs(closest.row-k)<10*wave.t.length/$('overview').clientWidth)select(closest,true);
+ else point(k);
+};
+$('detail').onpointerdown=e=>{
+ if(!wave||working||!reserved||e.button!==0)return;
+ drag=sampleAt($('detail'),e,lo,hi);$('detail').setPointerCapture(e.pointerId);
+};
+$('detail').onpointermove=e=>{
+ if(drag==null||working||!wave)return;
+ const k=sampleAt($('detail'),e,lo,hi);
+ draw();
+ const c=$('detail'),ctx=c.getContext('2d'),w=c.clientWidth;
+ const a=xAt(Math.min(drag,k)-.5,lo,hi,w),b=xAt(Math.max(drag,k)+.5,lo,hi,w);
+ ctx.fillStyle=Math.abs(k-drag)<9?'#82ebbf48':'#ff96974d';ctx.fillRect(a,2,b-a,c.clientHeight-21);
+};
+$('detail').onpointerup=e=>{
+ if(drag==null||working||!wave)return;
+ const k=sampleAt($('detail'),e,lo,hi);
+ if(k===drag)point(k);else mark(drag,k);drag=null;draw();
+};
+$('detail').onpointercancel=()=>{drag=null;draw()};
+async function answer(decision,split=false,sameTap=false){
+ if(!target||!reserved||active)return;
+ const e=target;
+ const result=await api('review',{...reserved,lo:e.lo,hi:e.hi,row_index:e.row,decision,split,same_tap:sameTap,
+   positive:decision===1?[[e.left,e.right]]:[],request:randomId()});
+ renderGate(result.gate);
+ $('reviewStatus').textContent=(sameTap?'Same tap · edge excluded, nearby center preserved':split?'Split saved · verify each side separately':decision===1?'TAP saved · '+(e.right-e.left+1)+' positive samples · '+(e.hi-e.lo-e.right+e.left)+' edges excluded':
+    decision===0?'NOT TAP saved':'Unsure saved · excluded from fitting')+'  /  Z to undo';
+ const sha=reserved.sha;
+ target=null;
+ wave=await api('plot/'+sha+'?run='+run);
+ if(split){
+  $('queueMode').value='priority';renderGate(gate);
+  const first=wave.events.find(x=>x.lo===e.lo&&x.reason==='split');
+  if(first)return select(first);
+ }
+ if(mode()==='browse'){
+   const following=wave.events.find(x=>x.row>e.hi);
+   return select(following||wave.events.find(x=>x.lo===e.lo)||wave.events[0]);
+ }
+ await next();
+}
+async function undo(){
+ const result=await api('undo',context());
+ renderGate(result.gate);
+ if(!result.cursor)return error('No saved answer to undo on this device.');
+ $('reviewStatus').textContent='Last answer undone';
+ skipped.clear();
+ const c=result.cursor;
+ await next({sha:c.sha,row:c.row_index});
+ if(wave&&!wave.events.some(e=>e.lo<=c.row_index&&c.row_index<=e.hi))point(c.row_index);
+}
+function skip(){
+ if(!target||!wave)return;
+ const sha=wave.record.sha;
+ if(mode()==='browse'){
+  const other=wave.events.find(e=>e.row>target.hi)||wave.events[0];
+  if(other)select(other,true);
+  return;
+ }
+ const e=wave.events.find(e=>e.lo===target.lo&&e.hi===target.hi)||target;
+ skipped.add(idFor(sha,e.row));$('reviewStatus').textContent='Skipped · labels unchanged';
+ if(!options().some(o=>!skipped.has(idFor(sha,o.row))))skipped.add(sha);
+ return next().then(()=>target&&reserved?api('checkpoint',{...reserved,row_index:target.row}):null);
+}
+function browseFile(sha){
+ return action(async()=>{
+  if(!sha)return;
+  $('queueMode').value='browse';renderGate(gate);
+  await next({sha,row:-1});
+ });
+}
+$('filter').oninput=filterFiles;
+$('recordings').onchange=()=>browseFile($('recordings').value);
+for(const [id,d] of [['prevFile',-1],['nextFile',1]])$(id).onclick=()=>{
+ const sel=$('recordings'),n=sel.options.length;if(n)browseFile(sel.options[(sel.selectedIndex+d+n)%n].value);
+};
+$('queueMode').onchange=()=>action(async()=>{
+ skipped.clear();renderGate(gate);
+ $('browse').open=mode()==='browse';
+ if(!files.length)return empty('No eligible recordings');
+ if(mode()==='browse')await next({sha:wave?.record.sha||files[0].sha,row:-1});
+ else await next();
+});
+$('zoom').onchange=()=>{remember('zoom',$('zoom').value);if(target)select(target)};
+$('blind').onchange=()=>{if(target)select(target);else draw()};
+for(const id of ['budget','trials'])$(id).oninput=()=>{if($(id).checkValidity())remember(id,$(id).value);controls()};
+$('login').onsubmit=e=>{
+ e.preventDefault();token=$('token').value;connected=true;
+ try{sessionStorage.setItem(key('token'),token)}catch{}
+ $('auth').hidden=true;error(null);poll();
+};
+$('createSession').onclick=()=>action(()=>start(null));
+$('sessionSelect').onchange=controls;
+$('resumeSession').onclick=()=>action(()=>start($('sessionSelect').value));
+$('generate').onclick=()=>action(()=>start(session.id,true));
+$('train').onclick=()=>action(async()=>{
+ await api('train',{...context(),allow_unresolved:!gate.ready,trials_per_family:Number($('trials').value),budget_kib:Number($('budget').value)});
+ active=true;$('jobStage').textContent='Taking label snapshot';setTimeout(poll,0);
+});
+$('download').onclick=()=>action(async()=>{
+ const r=await api('models/'+statusData.final.id,undefined,true);
+ const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');
+ a.href=url;a.download='models.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+});
+for(const [id,value] of [['tap',1],['notTap',0],['unsure',-1]])$(id).onclick=()=>action(()=>answer(value));
+$('skip').onclick=()=>action(skip);
+$('split').onclick=()=>action(()=>answer(-1,true));
+$('sameTap').onclick=()=>action(()=>answer(-1,false,true));
+$('undo').onclick=()=>action(undo);
+$('fullscreen').onclick=async()=>{
+ try{if(document.fullscreenElement)await document.exitFullscreen();else await $('review').requestFullscreen()}catch(e){error(e)}
+};
+document.addEventListener('keydown',e=>{
+ if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||working||active||$('review').hidden||
+    /SELECT|TEXTAREA/.test(e.target.tagName)||(e.target.tagName==='INPUT'&&e.target.type!=='checkbox'))return;
+ const id=({'1':'tap','2':'notTap','3':'unsure','4':'sameTap',z:'undo',s:'split',Enter:'skip',f:'fullscreen'})[e.key.length===1?e.key.toLowerCase():e.key];
+ if(id){e.preventDefault();$(id).click()}
+ if(target&&['ArrowLeft','ArrowRight'].includes(e.key)){
+  e.preventDefault();point(Math.max(0,Math.min(wave.t.length-1,target.row+(e.key==='ArrowRight'?1:-1))));
+ }
+});
+document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'Exit full screen · F':'Full screen · F';draw()});
+window.addEventListener('resize',draw);
+setInterval(async()=>{
+ if(!reserved||working||active)return;
+ const current=reserved;
+ try{await api('heartbeat',current)}catch(e){if(current===reserved){reserved=null;controls();error(e)}}
+},30000);
+setInterval(poll,3000);
+controls();poll();
+</script></body></html>

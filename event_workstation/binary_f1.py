@@ -35,6 +35,8 @@ TOTAL_TRIALS=TRIALS_PER_FAMILY*len(T.MODEL_FAMILY_ORDER)
 MAX_TRIALS_PER_FAMILY=100000
 BINARY_POLICY="legacy-f1-human-zone-corrections-max9-v6"
 MAX_TAP_ROWS=9
+CONTACT_BUDGET_KIB=14
+CONTACT_TRIALS=60
 LABEL_OPTIONS=dict(TS.PRESETS["pressed"],top=(TS.TOP_DROP,TS.TOP_AFTER_MS),top_max_rows=MAX_TAP_ROWS)
 TOP_DROP,TOP_AFTER=LABEL_OPTIONS["top"]
 
@@ -265,9 +267,18 @@ def train(st,settings):
         training_gate(st,settings.get("tap_score_v2_session"))
     elif not st.get("scan_complete") or not st.get("round"):raise RuntimeError("Initialize first")
     if st.get("final_used"):raise RuntimeError("Final fold already opened")
-    trials_per_family=trial_count(settings.get("trials_per_family"))
+    contacts=settings.get("selflearn") and st.get("tap_contacts")
+    trials_per_family=trial_count(settings.get("trials_per_family",CONTACT_TRIALS if contacts else None))
     total_trials=trials_per_family*len(T.MODEL_FAMILY_ORDER)
     configure_trainer(trials_per_family)
+    budget=MAX_MODEL_SIZE_BYTES
+    if contacts:
+        kib=settings.get("budget_kib",CONTACT_BUDGET_KIB)
+        if type(kib) is not int or not 8<=kib<=MAX_MODEL_SIZE_BYTES//1024:
+            raise ValueError("Invalid TAP model size")
+        # Each job runs in its own subprocess. Apply the same limit during
+        # search and to the actual validated export_plus payload.
+        budget=T.MAX_MODEL_SIZE_BYTES=1024*kib
     stamp=time.strftime("%Y%m%d-%H%M%S")+"-"+str(time.time_ns()%1000000)
     out=st.path/"students"/stamp;out.mkdir(parents=True)
     work=out/"_work";work.mkdir();data=work/"csv";data.mkdir()
@@ -278,7 +289,7 @@ def train(st,settings):
     review_revision=st.get("review_revision",0);fit_revision=st.get("fit_revision",0)
     reports=[];finished=0
     def stage(name,**extra):S.train_progress(out,name,finished,total=total_trials,
-        budget_bytes=MAX_MODEL_SIZE_BYTES,min_realistic_size=MIN_REALISTIC_SIZE,**extra)
+        budget_bytes=budget,min_realistic_size=MIN_REALISTIC_SIZE,**extra)
     previous_source_manifest=os.environ.get("TAP_V10_NO_WL_MANIFEST")
     try:
         stage("snapshot")
@@ -328,6 +339,10 @@ def train(st,settings):
                     swipe_tap_decisions=selflearn_run["swipe_tap_decisions"],
                     swipe_motion_only_negatives=selflearn_run["swipe_motion_only_negatives"])
                 review_revision=selflearn_run["label_revision"]
+            if selflearn_run.get("contacts"):
+                label_snapshot["contacts"]=selflearn_run["contacts"]
+                review_revision=selflearn_run["label_revision"]
+                label_snapshot["contact_decisions"]=sum(len(r.get("contact_answers",[])) for r in summaries)
             print("F1 LABEL SNAPSHOT",json.dumps(label_snapshot),flush=True)
             corrections={}
         # No row-level teacher from an older experiment (which may have
@@ -362,6 +377,7 @@ def train(st,settings):
             B.DEFAULT_RFE_ROWS,workers,raw_cols,{"signature":signature},client.data_fingerprint,print,
             emg=B.F.DEFAULT_EMG,aug=True,threads=S.threads())
         if selflearn_run:B.F.assert_no_wl(names)
+        if not 1<=len(names)<=250:raise RuntimeError("Binary TAP RFE must select 1–250 features")
         shutil.copyfile(meta/"selected_features.json",out/"selected_features.json")
         schema=out/"feature_schema.json"
         atomic_json(schema,{"feature_names":names,"feature_count":len(names),
@@ -433,7 +449,7 @@ def train(st,settings):
             try:
                 export=T.export_to_c_header(model,info,path/"TAP_EVENT.h",schema,validate=True)
                 size=int(export["total_static_data_bytes"])
-                if size>MAX_MODEL_SIZE_BYTES:raise ValueError(f"Actual export exceeds {MAX_MODEL_SIZE_BYTES} bytes")
+                if size>budget:raise ValueError(f"Actual export exceeds {budget} bytes")
                 dump(model,path/"model.joblib",compress=3)
                 # Exact original trainer info, including threshold metrics
                 # and selected firmware accessors.
@@ -450,7 +466,7 @@ def train(st,settings):
                          passes_caps=bool(S.violation(m,caps)[0]+S.violation(p,caps)[0]<=1e-12),
                          export=export,decision_threshold=S.FIRE,validation_fold=S.VALID,
                          training_info=info)
-                row["readiness"]=S.readiness(row,model_budget=MAX_MODEL_SIZE_BYTES)
+                row["readiness"]=S.readiness(row,model_budget=budget)
                 row["status"]="experimental_pass" if row["readiness"]["passed"] else "experimental_not_ready"
                 atomic_json(path/"report.json",row)
                 selected.append(row)
@@ -472,7 +488,7 @@ def train(st,settings):
             "readiness":winner["readiness"],"snapshot_sha256":signature,
             "search":{"method":"train_tap_f1.py: binary F1 + size, original Pareto search","requested_trials":total_trials,
                 "completed_trials":finished,"trials_per_family":trials_per_family,
-                "max_model_size_bytes":MAX_MODEL_SIZE_BYTES,"min_realistic_size":MIN_REALISTIC_SIZE,
+                "max_model_size_bytes":budget,"min_realistic_size":MIN_REALISTIC_SIZE,
                 "requested_models":S.TOP_MODELS,"exported_models":len(selected),
                 "export_errors":errors,"threshold_optimized":False},
             "validation_fold":S.VALID,"final_fold":S.FINAL,

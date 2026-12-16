@@ -22,6 +22,7 @@ import pandas as pd
 from joblib import dump
 
 from . import binary_f1 as BF, engine as E, reference64 as R, student as S, selflearn_review as H
+from . import tap_contacts as C
 
 POLICY="v10-disagreement-dot-cycle-v5-no-wl-strict-swipe"
 PREVIOUS_POLICIES=("v10-disagreement-dot-cycle-v4","v10-disagreement-dot-cycle-v3","v10-disagreement-cycle-v2","v10-disagreement-selflearn-v1")
@@ -124,7 +125,10 @@ def review_state(st,cache=None):
                 auto=automatic_labels(folder,row,z)
                 teacher=z["ml_prob_initial"] if row["kind"] in E.POS and "ml_prob_initial" in z else None
                 final=z["ml_prob"] if teacher is not None and "ml_prob" in z else None
-                cache["arrays"][row["sha"]]=(auto,teacher,final)
+                meta=C.metadata(z)
+                if latest.get("contacts") and row["kind"] in E.POS and meta is None:
+                    raise RuntimeError("Missing contact proposals for "+row["path"])
+                cache["arrays"][row["sha"]]=(auto,teacher,final,meta)
         cache["run"]=run_id
     revision,reviews=H.snapshot(st,run_id)
     pending=[];total=0;regions=0;unknown_files=0;reviewed=0;dev_rows=0;tap_rows=0;not_tap_rows=0
@@ -136,15 +140,27 @@ def review_state(st,cache=None):
         key=tuple(z["seq"] for z in history)
         saved=cache["file_stats"].get(sha)
         if saved is None or saved[0]!=key:
-            auto,teacher,final=cache["arrays"][sha]
-            y,human,ignored,promoted=H.effective_labels(auto,history,teacher,final,strict=row["kind"]=="SWIPE")
-            mask=y<0;actionable=mask&~ignored
-            blocks=list(runs(actionable));all_blocks=list(runs(mask))
+            auto,teacher,final,meta=cache["arrays"][sha]
+            priority=0.
+            if meta is not None:
+                view=C.project(auto,history,meta)
+                y,human,ignored,promoted=view.state,view.human,view.ignored,view.promoted
+                blocks=[(e["lo"],e["hi"]) for e in view.pending]
+                actionable=(y<0)&~ignored&~human
+                if blocks:priority=view.pending[0]["priority"]
+            else:
+                y,human,ignored,promoted=H.effective_labels(auto,history,teacher,final,strict=row["kind"]=="SWIPE")
+                actionable=(y<0)&~ignored
+                blocks=list(runs(actionable))
+            mask=y<0;all_blocks=list(runs(mask))
             stats=dict(rows=len(y),tap=int((y==1).sum()),negative=int((y==0).sum()),
                 unknown=int(mask.sum()),unknown_regions=len(all_blocks),
                 human=int((human&~mask).sum()),boundary=int(ignored.sum()),
                 boundary_regions=len(list(runs(ignored))),promoted=int(promoted.sum()),
                 pending=dict(sha=sha,first=int(blocks[0][0]),rows=int(actionable.sum()),regions=len(blocks)) if blocks else None)
+            if meta is not None and blocks:stats["pending"]["priority"]=priority
+            if meta is not None:
+                stats["deferred"]=[e["row"] for e in view.events if e["reason"]=="deferred"]
             cache["file_stats"][sha]=(key,stats)
         else:stats=saved[1]
         dev_rows+=stats["rows"];tap_rows+=stats["tap"];not_tap_rows+=stats["negative"]
@@ -152,7 +168,7 @@ def review_state(st,cache=None):
         reviewed+=stats["human"];boundary_rows+=stats["boundary"];boundary_regions+=stats["boundary_regions"];boundary_promoted+=stats["promoted"]
         if stats["pending"]:
             pending.append(stats["pending"]);review_rows+=stats["pending"]["rows"];review_regions+=stats["pending"]["regions"]
-    pending.sort(key=lambda p:(-p["rows"],p["sha"]))
+    pending.sort(key=lambda p:(-p.get("priority",0),-p["rows"],p["sha"]))
     result=dict(run=run_id,cycle=int(latest.get("cycle",1)),ready=total==0,manual_ready=review_rows==0,
         upgrade_required=latest.get("policy",POLICY)!=POLICY,
         uncertain_rows=total,uncertain_regions=regions,uncertain_files=unknown_files,
@@ -161,6 +177,9 @@ def review_state(st,cache=None):
         reviewed_rows=reviewed,revision=revision,pending=pending,
         development_rows=dev_rows,resolved_rows=tap_rows+not_tap_rows,
         resolved_tap_rows=tap_rows,resolved_not_tap_rows=not_tap_rows)
+    if latest.get("contacts"):
+        result["deferred"]=[dict(sha=sha,row=k) for sha,(_,stats) in cache["file_stats"].items()
+                            for k in stats.get("deferred",[])]
     cache.update(revision=revision,result=result)
     return result
 
@@ -254,7 +273,10 @@ def prepare(st,row,names,cache,baseline=None):
         R._atomic_npz(path,t=t,x=x,aug=aug)
     with np.load(path,allow_pickle=False) as z:
         if not np.array_equal(t,z["t"]):raise RuntimeError("Feature cache timestamp mismatch")
-    return dict(row=row,feature=path,y=y,t=t,ts=ts,info=info)
+    item=dict(row=row,feature=path,y=y,t=t,ts=ts,info=info)
+    if row["fold"] in E.DEV and row["kind"] in E.POS and st.get("tap_contacts"):
+        item["traces"]=C.signals(E.TS.signals(df))
+    return item
 
 def training_pool(items,use_human=True):
     xs=[];nominal=[];ys=[];ws=[];locked=[]
@@ -323,7 +345,8 @@ def save_labels(folder,it,state,certainty,previous,current,ever,validation=False
     initial=previous if initial is None else initial
     automatic_state=state if automatic_state is None else automatic_state
     R._atomic_npz(target,t=it["t"],timestamp=it["ts"],original=y,input_state=it["y"],state=state,automatic_state=automatic_state,certainty=certainty,
-                  ml_prob=current,ml_prob_prev=previous,ml_prob_initial=initial,disagreed=ever)
+                  ml_prob=current,ml_prob_prev=previous,ml_prob_initial=initial,disagreed=ever,
+                  **it.get("traces",{}),**it.get("contacts",{}))
     # Portable per-row diagnostics, keyed by the immutable source SHA and
     # original row index. No copying millions of raw sensor feature columns.
     csv=folder/"labels"/(sha+".csv.gz")
@@ -358,9 +381,10 @@ def run(st,rounds=ROUNDS):
     if st.get("final_used"):raise RuntimeError("Final fold already opened")
     if not 2<=rounds<=5:raise ValueError("Use 2–5 self-learning rounds")
     parent=status(st)["latest"]
+    contacts=st.get("tap_contacts")
     # Recompute automatic baselines and model scores on upgrade. Human review
     # history is independent of run IDs; old auto batches are not carried.
-    if parent and parent.get("policy")!=POLICY:parent=None
+    if parent and (parent.get("policy")!=POLICY or parent.get("contacts")!=contacts):parent=None
     previous_folder=None;previous_rows={}
     if parent:
         parent,previous_folder,old_rows=completed_round(st,parent)
@@ -412,7 +436,7 @@ def run(st,rounds=ROUNDS):
             it["auto_input"],_=H.apply(automatic,[z for z in reviews if z.get("auto_batch")])
             it["human"]=[z for z in reviews if not z.get("auto_batch")]
             it["y"],it["human_mask"]=H.apply(it["auto_input"],it["human"])
-            if row["kind"] in E.POS:
+            if row["kind"] in E.POS and not contacts:
                 it["y"],it["boundary_ignored"],_=H.refine_boundaries(it["y"],it["human_mask"],prior_teacher,prior_final,strict=row["kind"]=="SWIPE")
             else:it["boundary_ignored"]=np.zeros(len(it["y"]),bool)
             if not np.isin(it["y"],[-1,0,1]).all():raise RuntimeError("Invalid carried label state")
@@ -465,7 +489,14 @@ def run(st,rounds=ROUNDS):
                 # Undo can still expose the previous automatic label.
                 automatic_state=state.copy()
                 automatic_state[it["human_mask"]]=it["auto_input"][it["human_mask"]]
+                if contacts and row["kind"] in E.POS:
+                    automatic_state,it["contacts"]=C.plan(
+                        automatic_state,it["original"],initial[sha],predictions[sha],
+                        it["t"],it["traces"]["contact_acc"].max(axis=0),strict=row["kind"]=="SWIPE")
                 state,human=H.apply(automatic_state,it.get("human",[]))
+                if contacts:
+                    certainty[state<0]=0
+                    certainty[human&(state>=0)]=1
                 manifests.append(save_labels(folder,it,state,certainty,previous[sha],predictions[sha],uncertain[sha],initial=initial[sha],automatic_state=automatic_state))
                 if i%25==0 or i==len(dev[fold]):
                     E.atomic_json(folder/"manifest.partial.json",manifests)
@@ -513,7 +544,7 @@ def run(st,rounds=ROUNDS):
                         baseline_bytes=size0,selflearn_bytes=size1)
         count_keys=("rows","original_tap","tap","not_tap","uncertain","disagreed","recovered_tap_rows","removed_tap_rows")
         totals=_sum([{k:m[k] for k in count_keys} for m in manifests if m["fold"] in E.DEV])
-        report=dict(policy=POLICY,run=stamp,folder=str(folder),cycle=cycle,parent_run=parent["run"] if parent else None,
+        report=dict(policy=POLICY,contacts=contacts,run=stamp,folder=str(folder),cycle=cycle,parent_run=parent["run"] if parent else None,
             rounds=rounds,files=len(manifests),input_uncertain_rows=input_uncertain_rows,
             totals=totals,folds=summaries,validation=comparison,feature_count=len(names),
             human_revision=human_revision,selflearn_review_revision=human_revision_new,
@@ -543,6 +574,7 @@ def copy_labels(st,records,label_dir,*,allow_unresolved=False):
         if E.digest(E.raw(E.data_path(row["path"])))!=row["sha"]:raise RuntimeError("Recording content changed; rerun self-learning")
         with np.load(folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
             y=z["automatic_state"] if "automatic_state" in z.files else z["state"];original=z["original"]
+            meta=C.metadata(z)
             teacher=z["ml_prob_initial"] if "ml_prob_initial" in z else None
             final=z["ml_prob"] if teacher is not None and "ml_prob" in z else None
         if not np.isin(y,[-1,0,1]).all() or y.shape!=(m["rows"],):raise RuntimeError("Invalid self-learned labels")
@@ -551,7 +583,18 @@ def copy_labels(st,records,label_dir,*,allow_unresolved=False):
         if row["kind"] in E.NEG and np.any(y!=0):raise RuntimeError("Hard negative relabeled")
         human=np.zeros(len(y),bool);ignored=human.copy();promoted=human.copy()
         if row["fold"] in E.DEV and row["kind"] in E.POS:
-            y,human,ignored,promoted=H.effective_labels(y,human_reviews.get(row["sha"],[]),teacher,final,strict=row["kind"]=="SWIPE")
+            history=human_reviews.get(row["sha"],[])
+            if latest.get("contacts"):
+                if meta is None:raise RuntimeError("Missing contact proposals")
+                view=C.project(y,history,meta)
+                y,human,ignored,promoted=view.state,view.human,view.ignored,view.promoted
+                # Export the effective decisions with their sample coordinates,
+                # without reviewer names, client IDs or access tokens.
+                m=dict(m,contact_separators=view.separators,
+                       contact_answers=[{k:e[k] for k in ("lo","hi","row","label","left","right","reason","edge_anchor")}
+                                           for e in view.events if e["source"]=="human"])
+            else:
+                y,human,ignored,promoted=H.effective_labels(y,history,teacher,final,strict=row["kind"]=="SWIPE")
         if np.any(y<0) and not (allow_unresolved and row["fold"] in E.DEV and row["kind"] in E.POS):
             raise RuntimeError("Uncertain labels remain: "+row["path"])
         rel=BF.B._rel(rec);path=label_dir/rec.category/(Path(rel).name+".npy")

@@ -1,8 +1,4 @@
-"""Minimal, read-only inspection UI for the automatic V10 self-learning job.
-
-The default server has no legacy review routes, sessions, teacher scheduler,
-or automatic reference training. Only an explicit Start can launch a job.
-"""
+"""V10 self-learning, human review and binary training endpoints."""
 from __future__ import annotations
 import hmac
 import json
@@ -17,7 +13,7 @@ from pydantic import BaseModel,Field
 from typing import Literal
 from fastapi.middleware.gzip import GZipMiddleware
 
-from . import engine as E, selflearn as M, verification, selflearn_review as H
+from . import engine as E, selflearn as M, verification, selflearn_review as H, tap_contacts as C
 from .jobs import Jobs
 
 WEB=Path(__file__).with_name("simple.html")
@@ -43,6 +39,8 @@ class Review(Cursor):
     decision:Literal[-1,0,1]
     positive:list[tuple[int,int]]=Field(default_factory=list,max_length=1)
     request:str=Field(min_length=1,max_length=100)
+    split:bool=False
+    same_tap:bool=False
 
 class Undo(BaseModel):
     client_id:str|None=Field(default=None,pattern="^[0-9a-f]{32}$")
@@ -66,6 +64,7 @@ class Train(Undo):
     run:str=Field(pattern=r"^\d{8}-\d{6}-\d+$")
     allow_unresolved:bool=False
     trials_per_family:int|None=Field(default=None,strict=True,ge=1,le=100000)
+    budget_kib:int=Field(default=14,strict=True,ge=8,le=100)
 
 class View(Undo):
     visible_samples:Literal[0,32,64,128,160,256,512,1024,2048]
@@ -127,6 +126,20 @@ def plot_record(st,run,sha):
     if not row:raise ValueError("Recording is not available for development inspection")
     with np.load(_folder(st,run)/"labels"/(sha+".npz"),allow_pickle=False) as z:
         data={k:z[k].copy() for k in z.files}
+    meta=C.metadata(data)
+    if meta is not None:
+        revision,history=H.snapshot(st,run)
+        view=C.project(data["automatic_state"],history.get(sha,[]),meta)
+        for e in view.events:
+            e["nearby"]=C.adjacent_tap(view,e,data["t"])
+        def rounded(key):
+            return np.round(data[key].astype(float),5).tolist()
+        return dict(record=row,revision=revision,t=data["t"].tolist(),acc=rounded("contact_acc"),
+                    emg=rounded("contact_emg"),pointer=data["contact_pointer"].tolist(),
+                    original=data["original"].tolist(),state=view.state.tolist(),
+                    initial=rounded("ml_prob_initial"),prob=rounded("ml_prob"),
+                    boundary_ignored=view.ignored.astype(int).tolist(),events=view.events,
+                    separators=view.separators,pending=[e["row"] for e in view.pending])
     df,_=E.read_df(E.data_path(row["path"]),sha)
     s=E.TS.signals(df)
     t=data["t"]
@@ -168,7 +181,7 @@ def plot_record(st,run,sha):
         uncertain=data["disagreed"].astype(int).tolist(),certainty=series(data["certainty"]),
         initial=series(initial),prob=series(data["ml_prob"]),initial_available="ml_prob_initial" in data)
 
-def create_app(st,token,*,no_auth=False):
+def create_app(st,token,*,no_auth=False,tap_only=False):
     app=FastAPI(title="V10 self-learning",docs_url=None,redoc_url=None,openapi_url=None)
     app.add_middleware(GZipMiddleware,minimum_size=1024)
     jobs=Jobs(st);mutex=threading.RLock();gate_cache={}
@@ -197,13 +210,20 @@ def create_app(st,token,*,no_auth=False):
             raise HTTPException(401,"Invalid access token")
     protected=[Depends(auth)]
 
-    # Independent FIT CHECK page; no TAP state or review migrations.
-    from .fit_web import register as register_fit_check
-    register_fit_check(app, st, protected, no_auth)
-    from .lp_activity_web import register as register_lp_activity
-    register_lp_activity(app, st, protected, no_auth)
-    from .tap_score_v2_web import register as register_tap_score_v2
-    register_tap_score_v2(app, st, protected, no_auth)
+    if tap_only:
+        previous=M.status(st)["latest"]
+        if previous and not previous.get("contacts"):
+            raise ValueError("This directory contains a different workflow. Use the default TAP state or a new --state.")
+        st.set("tap_contacts",C.POLICY)
+    elif st.get("tap_contacts"):
+        raise ValueError("Use --tap-only for this contact review directory")
+    else:
+        from .fit_web import register as register_fit_check
+        register_fit_check(app, st, protected, no_auth)
+        from .lp_activity_web import register as register_lp_activity
+        register_lp_activity(app, st, protected, no_auth)
+        from .tap_score_v2_web import register as register_tap_score_v2
+        register_tap_score_v2(app, st, protected, no_auth)
 
     @app.middleware("http")
     async def headers(request,call_next):
@@ -216,7 +236,7 @@ def create_app(st,token,*,no_auth=False):
 
     @app.get("/",response_class=HTMLResponse)
     def home():
-        html=WEB.read_text()
+        html=(WEB.with_name("tap_review.html") if tap_only else WEB).read_text(encoding="utf-8")
         if no_auth:html=html.replace("const OPEN_ACCESS = false;","const OPEN_ACCESS = true;")
         return HTMLResponse(html)
 
@@ -231,10 +251,11 @@ def create_app(st,token,*,no_auth=False):
             try:g=gate()
             except (ValueError,OSError,RuntimeError,KeyError) as e:g=dict(run=run,ready=False,error=str(e),pending=[])
         from . import binary_f1 as BF
+        trials=BF.CONTACT_TRIALS if tap_only else BF.TRIALS_PER_FAMILY
         return dict(job=job,progress=result["progress"],latest=result["latest"],plot_run=run,
                     final_progress=final_progress(job),
                     final_config=dict(max_model_size_bytes=BF.MAX_MODEL_SIZE_BYTES,min_realistic_size=BF.MIN_REALISTIC_SIZE,
-                        trials_per_family=BF.TRIALS_PER_FAMILY,total_trials=BF.TOTAL_TRIALS,
+                        trials_per_family=trials,total_trials=trials*len(BF.T.MODEL_FAMILY_ORDER),
                         family_count=len(BF.T.MODEL_FAMILY_ORDER),max_trials_per_family=BF.MAX_TRIALS_PER_FAMILY),
                     available=available,frozen=bool(st.get("final_used")),sessions=H.list_sessions(st),
                     human_revision=st.get("selflearn_review_revision",0),gate=g,final=final_result(),
@@ -337,12 +358,31 @@ def create_app(st,token,*,no_auth=False):
             editable()
             try:
                 row=checked_record(body)
-                H.save(st,body.session_id,body.run,row,row["rows"],body.lo,body.hi,body.decision,body.positive,body.request,body.client_id)
+                split=edge=None
+                if (body.split or body.same_tap) and (not tap_only or body.decision!=-1 or body.split==body.same_tap):
+                    raise ValueError("Choose one review action")
+                if tap_only:
+                    if not body.client_id or row["kind"] not in E.POS:raise ValueError("Reserve an editable recording")
+                    with np.load(_folder(st,body.run)/"labels"/(body.sha+".npz"),allow_pickle=False) as data:
+                        _,history=H.snapshot(st,body.run)
+                        meta=C.metadata(data)
+                        if meta is None:raise ValueError("Missing contact proposals")
+                        view=C.project(data["automatic_state"],history.get(body.sha,[]),meta)
+                        C.check_answer(view,data["t"],body.lo,body.hi,body.row_index,body.decision,body.positive)
+                        if body.split:
+                            split=C.split_at(view,body.lo,body.hi,body.row_index,data["contact_acc"].max(axis=0))
+                        if body.same_tap:
+                            event=next((e for e in view.events if (e["lo"],e["hi"])==(body.lo,body.hi)),None)
+                            if event:edge=C.adjacent_tap(view,event,data["t"])
+                            if edge is None:raise ValueError("No adjacent confirmed TAP")
+                H.save(st,body.session_id,body.run,row,row["rows"],body.lo,body.hi,body.decision,body.positive,
+                       body.request,body.client_id,contact_peak=body.row_index if tap_only else None,split=split,edge=edge)
                 return {"saved":True,"revision":st.get("selflearn_review_revision",0),"gate":gate()}
             except ValueError as e:raise HTTPException(409,str(e)) from e
 
     @app.post("/api/auto-label",dependencies=protected)
     def auto_label(body:AutoLabel):
+        if tap_only:raise HTTPException(409,"Review one contact at a time")
         with mutex:
             editable()
             try:
@@ -373,6 +413,7 @@ def create_app(st,token,*,no_auth=False):
                 g=M.training_gate(st,gate_cache,allow_unresolved=body.allow_unresolved)
                 if body.run!=g["run"]:raise RuntimeError("Open the latest completed learning round")
                 settings={"selflearn":True,"confirm":True}
+                if tap_only:settings["budget_kib"]=body.budget_kib
                 if body.allow_unresolved:settings["allow_unresolved"]=True
                 if body.trials_per_family is not None:settings["trials_per_family"]=body.trials_per_family
                 return jobs.start("train",settings)
@@ -399,6 +440,7 @@ def create_app(st,token,*,no_auth=False):
             pending={v["sha"]:v for v in gate()["pending"]} if latest.get("run")==run else {}
         for row in rows:
             row["remaining"]=pending.get(row["sha"],{}).get("rows",0)
+        if tap_only:rows=[r for r in rows if r["kind"] in E.POS]
         rows.sort(key=lambda r:(not r["remaining"],r["kind"] not in E.POS,-r["remaining"],r["path"]))
         return {"recordings":rows}
 
