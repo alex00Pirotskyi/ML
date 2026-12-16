@@ -17,6 +17,27 @@ WEB = Path(__file__).with_name("v10_check.html")
 STUDENT_RE = re.compile(r"^\d{8}-\d{6}-\d+$")
 DOWNLOADS = {"TAP_EVENT.h", "report.json", "feature_schema.json", "model_info.json", "models.zip"}
 MAX_TRIALS = 200
+RANK_FILES = {"TAP_EVENT.h", "model_info.json", "report.json", "feature_schema.json"}
+
+
+def _worst_false(metrics):
+    """Largest false activations per minute over the negative categories."""
+    vals = [v.get("fp_min") for v in ((metrics or {}).get("by_kind") or {}).values() if v.get("fp_min") is not None]
+    return max(vals) if vals else None
+
+
+def _candidates(report):
+    out = []
+    for row in report.get("selected_models") or []:
+        nominal, placement = row.get("nominal") or {}, row.get("placement") or {}
+        worst = [x for x in (_worst_false(nominal), _worst_false(placement)) if x is not None]
+        out.append(dict(rank=row.get("rank"), folder=row.get("folder"), trial=row.get("trial"), model=row.get("model"),
+                        recall=nominal.get("recall"), placement_recall=placement.get("recall"),
+                        double_both=nominal.get("double_both"), peak_near_one=nominal.get("peak_near_one_fraction"),
+                        worst_false_per_min=max(worst) if worst else None,
+                        passes_caps=row.get("passes_caps"), bytes=row.get("size_bytes", row.get("bytes")),
+                        status=row.get("status")))
+    return out
 
 
 class Answer(BaseModel):
@@ -32,6 +53,7 @@ class AnswersRequest(BaseModel):
 
 class TrainRequest(BaseModel):
     trials: int = Field(default=60, strict=True, ge=1, le=MAX_TRIALS)
+    budget_kib: int = Field(default=14, strict=True, ge=4, le=100)
 
 
 class StopRequest(BaseModel):
@@ -64,6 +86,9 @@ def _model(st):
         latency_p50_ms=nominal.get("latency_p50_ms"), by_kind=by_kind,
         check=report.get("v10_check"), folder=str(folder),
         downloads=sorted(n for n in DOWNLOADS if (folder / n).is_file()),
+        budget_bytes=report.get("budget_bytes", 14 * 1024), trials_requested=(report.get("search") or {}).get("requested_trials"),
+        trials_completed=(report.get("search") or {}).get("completed_trials"),
+        candidates=_candidates(report),
     )
 
 
@@ -151,7 +176,7 @@ def register(app, st, protected, no_auth, jobs):
         if not s.get("verified"):
             raise HTTPException(409, "Check the labels first: every group must be kept, left out or done")
         try:
-            return jobs.start("regression", {"v10_check": True, "trials": body.trials})
+            return jobs.start("regression", {"v10_check": True, "trials": body.trials, "budget_kib": body.budget_kib})
         except (ValueError, RuntimeError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
 
@@ -161,6 +186,20 @@ def register(app, st, protected, no_auth, jobs):
             return jobs.stop_regression(body.pid, body.started)
         except (ValueError, RuntimeError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/v10-check/models/{run}/rank/{rank}/{name}", dependencies=protected)
+    def download_rank(run: str, rank: int, name: str):
+        if not STUDENT_RE.fullmatch(run) or name not in RANK_FILES or not 1 <= rank <= 99:
+            raise HTTPException(404, "Unknown model file")
+        if jobs.busy():
+            raise HTTPException(409, "Training is still running")
+        model = _model(st)
+        if not model or model["run"] != run:
+            raise HTTPException(404, "This is not the latest V10 CHECK model")
+        path = st.path / "students" / run / f"rank_{rank:02d}" / name
+        if not path.is_file():
+            raise HTTPException(404, "File not found")
+        return FileResponse(path, filename=f"rank{rank:02d}_{name}", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v10-check/models/{run}/{name}", dependencies=protected)
     def download(run: str, name: str):

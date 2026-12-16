@@ -21,12 +21,12 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px;margin-top:10px}
 .tile{background:#171b20;border:2px solid var(--line);border-radius:9px;padding:6px;cursor:pointer;outline:none}.tile.focus{border-color:var(--blue);box-shadow:0 0 0 2px #82b8f955}
 .tile.a1{border-color:var(--green)}.tile.a0{border-color:var(--red)}.tile.a-1{border-color:var(--amber)}.tile.focus.a1,.tile.focus.a0,.tile.focus.a-1{box-shadow:0 0 0 3px #82b8f9aa}
-.tile canvas{display:block;width:100%;height:130px}.tile .cap{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:var(--muted);white-space:nowrap}.tile .cap span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}.tile .ans{font-weight:700;flex:none;color:var(--text)}
+.tile canvas{display:block;width:100%;height:130px}.tile .cap{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:var(--muted);white-space:nowrap;flex-wrap:wrap}.tile .cap span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}.tile .ans{font-weight:700;flex:none;color:var(--text)}
+.mismatch-flag{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--amber);white-space:nowrap}.mismatch-flag input{accent-color:var(--amber)}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
 pre{background:#111418;border-radius:8px;padding:10px;max-height:260px;overflow:auto;font-size:11px;color:var(--muted);white-space:pre-wrap}
 .downloads a{display:inline-block;margin:4px 10px 4px 0}
 [hidden]{display:none!important}
- .mismatch-flag{display:inline-flex;align-items:center;gap:5px;margin-left:8px;font-size:11px;color:var(--amber);white-space:nowrap}.mismatch-flag input{accent-color:var(--amber)}
 </style></head><body><main>
 <nav aria-label="Workstation">
 <a href="/">V10</a><a href="/fit-check">FIT CHECK</a><a href="/muscle-activity">MUSCLE ACTIVITY</a><a href="/tap-score-v2">TAP SCORE V2</a><a href="/v10-check" aria-current="page">V10 CHECK</a>
@@ -47,20 +47,21 @@ pre{background:#111418;border-radius:8px;padding:10px;max-height:260px;overflow:
  <p id="verdictInfo" class="small"></p>
  <div id="checkBody" hidden>
  <div class="metrics" id="metrics"></div>
- <table><thead><tr><th>Category</th><th>Group</th><th>V10 label</th><th>Events</th><th>Checked</th><th>TAP</th><th>Not TAP</th><th>Unsure</th><th>Strength flags</th><th>Wrong share (95% range)</th><th>Unchecked</th><th>Status</th></tr></thead><tbody id="groups"></tbody></table>
+ <table><thead><tr><th>Category</th><th>Group</th><th>V10 label</th><th>Events</th><th>Checked</th><th>TAP</th><th>Not TAP</th><th>Unsure</th><th>Strength flags</th><th>Wrong share (95% range)</th><th>Unchecked</th><th>Status</th><th></th></tr></thead><tbody id="groups"></tbody></table>
  <details id="subtypeBox" hidden><summary class="small">Your answers by subtype (random checks only)</summary>
   <table><thead><tr><th>Category</th><th>Subtype</th><th>Checked</th><th>Wrong</th><th>Wrong share</th></tr></thead><tbody id="subtypes"></tbody></table></details>
  <details id="magnitudeBox" hidden><summary class="small">STRONG / MID / SOFT consistency audit (human flags)</summary>
   <p class="small">Expected magnitude comes from the existing recording filename. The median dominant-rest score is a baseline-normalized diagnostic, not a calibrated physical force measurement. A flagged event remains a TAP positive but is excluded from magnitude-specific sample-weight balancing.</p>
   <table><thead><tr><th>Category</th><th>Expected</th><th>Events</th><th>Checked</th><th>Confirmed TAP</th><th>Strength mismatch</th><th>Mismatch share</th><th>Median dominant-rest score</th></tr></thead><tbody id="magnitudes"></tbody></table>
  </details>
- <p class="small">Each group is checked with random events, one page at a time, until it is decided. <b>kept</b>: 95% sure at most 5% of its V10 labels are wrong; its unchecked events keep their V10 label. <b>left out</b>: 95% sure more than 5% are wrong; its unchecked events get weight 0 in training (neither TAP nor zero). After 8 pages the estimate decides, so a group never needs more than 96 checks. Your answers always win over V10: TAP adds the V10-shaped TAP profile at the line, NOT TAP makes it zero, UNSURE gives it weight 0.</p>
+ <p class="small"><b>Check more</b> keeps checking a decided group in the same random order. In a left-out group every answer turns a weight-0 event into a real label, so TAP answers there add taps V10 missed. Each group is checked with random events, one page at a time, until it is decided. <b>kept</b>: 95% sure at most 5% of its V10 labels are wrong; its unchecked events keep their V10 label. <b>left out</b>: 95% sure more than 5% are wrong; its unchecked events get weight 0 in training (neither TAP nor zero). After 8 pages the estimate decides, so a group never needs more than 96 checks. Your answers always win over V10: TAP adds the V10-shaped TAP profile at the line, NOT TAP makes it zero, UNSURE gives it weight 0.</p>
  </div>
 </section>
 
 <section class="card" id="check" hidden>
  <div class="bar">
   <h2 class="grow" id="pageTitle">Check</h2>
+  <button id="auto" hidden>Back to automatic order</button>
   <button id="undo">Undo last saved page (Z)</button>
  </div>
  <p class="small">Is there a <b>TAP</b> at the dashed line? A tap is a sharp ACC rise inside the shaded band, usually with EMG and a pointer press starting near it. A release or swipe movement without a new contact is NOT TAP; the second tap of a double tap is a TAP. For STRONG / MID / SOFT files, also tick <b>Strength mismatch</b> if this is a real tap but its magnitude does not match the file label. It remains a TAP, but will not be used to balance that magnitude group. Answer every tile: <b>1</b> TAP · <b>2</b> NOT TAP · <b>3</b> UNSURE, then <b>Enter</b> saves. Arrow keys move. V10's answer stays hidden.</p>
@@ -76,22 +77,26 @@ pre{background:#111418;border-radius:8px;padding:10px;max-height:260px;overflow:
 <section class="card" id="trainCard">
  <div class="bar"><span class="step" id="s3">3</span><h2 class="grow">Train</h2>
   <label class="small" for="trials">Optuna trials</label><input id="trials" type="number" min="1" max="200" value="60">
+  <label class="small" for="budget">Model budget (KiB)</label><input id="budget" type="number" min="4" max="100" value="14">
   <button id="train" class="primary" disabled>Train</button><button id="stop" hidden>Stop</button></div>
  <p id="trainInfo">Available when every group is decided.</p>
  <div class="meter" id="trainMeter" hidden><i id="trainFill"></i></div>
- <p class="small">Uses the workstation's regression trainer: firmware feature extraction, RFE, Optuna trials (XGBoost and LightGBM regressors within the 14 KiB budget), fold-4 model selection and export to TAP_EVENT.h.</p>
+ <p class="small">Uses the workstation's regression trainer: firmware feature extraction, RFE, Optuna trials (XGBoost and LightGBM regressors within the model budget), fold-4 model selection and export to TAP_EVENT.h. Set the budget to the static model memory your firmware has for this model (14 KiB by default, up to 100 KiB); larger budgets let Optuna try more and deeper trees, and each trial takes longer. Models that find no fold-4 taps are dropped.</p>
  <div id="result" hidden>
   <div class="metrics" id="resultMetrics"></div>
   <table><thead><tr><th>Fold 4 category</th><th>Events</th><th>Found</th><th>False fires / min</th></tr></thead><tbody id="byKind"></tbody></table>
   <p class="downloads" id="downloads"></p>
   <p class="small" id="resultInfo"></p>
+  <h2 style="margin-top:14px">Exported candidates</h2>
+  <p class="small">The best trials, each exported and validated. Rank 1 is the automatic pick: protection limits first, then taps found. If you prefer more taps for some false clicks, download another candidate's TAP_EVENT.h.</p>
+  <table><thead><tr><th>Rank</th><th>Model</th><th>Taps found</th><th>With placement shift</th><th>Both taps of double</th><th>Worst false clicks / min</th><th>Limits</th><th>Size</th><th>Header</th></tr></thead><tbody id="candidates"></tbody></table>
  </div>
  <details id="logBox" hidden><summary class="small">Job log</summary><pre id="log"></pre></details>
 </section>
 <script>
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
-let token='',current=null,answers={},magnitudeMismatch={},focus=0,saving=false,last=null,timer=null,loadedFor='';
+let token='',current=null,answers={},magnitudeMismatch={},focus=0,saving=false,last=null,timer=null,loadedFor='',pinned=null;
 try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
 const num=x=>x==null?'—':Number(x).toLocaleString();
 const pct=(x,d=1)=>x==null?'—':(100*Number(x)).toFixed(d)+'%';
@@ -137,12 +142,18 @@ function renderCheck(d){
  meter($('meterFill'),$('meterFill').parentNode,total?s.checks_done/total:1,s.verified);
  $('metrics').replaceChildren(metric('Checks done',num(s.checks_done)),metric('Pages left (at most)',num(s.pages_left)),
   metric('Events kept in training',num(s.trusted_events)),metric('Left out (weight 0)',num(s.left_out_events)),
-  metric('Wrong (estimate)',s.estimate_ready?num(Math.round(s.wrong_expected)):'—'),metric('Wrong (95% upper)',s.estimate_ready?num(Math.round(s.wrong_upper)):'—'));
+  metric('Wrong (estimate)',s.estimate_ready?num(Math.round(s.wrong_expected)):'—'),metric('Wrong (95% upper)',s.estimate_ready?num(Math.round(s.wrong_upper)):'—'),
+  metric('SWIPE motion audit',num(s.swipe_motion_audit_events||0)),metric('Strength mismatches',num(s.magnitude_mismatch_events||0)));
  const body=$('groups');body.replaceChildren();
  for(const g of s.groups){const tr=document.createElement('tr');
   const range=g.checked?pct(g.wrong_rate)+' ('+pct(g.wrong_lower)+'–'+pct(g.wrong_upper)+')':'—';
   const cls=(g.status==='kept'||g.status==='done')?'status-kept':g.status==='left out'?'status-left':'status-checking';
-  cells(tr,[[g.kind],[g.name],[g.v10_target==='TAP'?'TAP profile':'zero'],[num(g.events)],[num(g.checked)],[num(g.yes)],[num(g.no)],[num(g.unsure)],[num(g.magnitude_mismatches||0)],[range],[num(g.unchecked)],[g.status,cls]]);body.append(tr)}
+  cells(tr,[[g.kind],[g.name],[g.v10_target==='TAP'?'TAP profile':'zero'],[num(g.events)],[num(g.checked)],[num(g.yes)],[num(g.no)],[num(g.unsure)],[num(g.magnitude_mismatches||0)],[range],[num(g.unchecked)],[g.status,cls]]);
+  const td=document.createElement('td');
+  if(g.status!=='checking'&&g.unchecked>0){const b=document.createElement('button');b.textContent='Check more';b.className='small';b.style.padding='4px 8px';
+   b.title=g.status==='left out'?'Every answer here turns a weight-0 event into a real label (TAP answers add taps V10 missed)':'More random checks of this group';
+   b.disabled=!!d.locked;b.onclick=()=>{pinned={kind:g.kind,group:g.group};loadPage(g.kind,g.group).then(()=>$('check').scrollIntoView({behavior:'smooth'})).catch(error)};td.append(b)}
+  tr.append(td);body.append(tr)}
  const sb=$('subtypes');sb.replaceChildren();
  for(const r of s.subtypes||[]){const tr=document.createElement('tr');cells(tr,[[r.kind],[r.subtype||'—'],[num(r.checked)],[num(r.wrong)],[r.checked?pct(r.wrong/r.checked):'—']]);sb.append(tr)}
  $('subtypeBox').hidden=!(s.subtypes||[]).length;
@@ -173,13 +184,20 @@ function renderTrain(d){
   for(const r of m.by_kind||[]){const tr=document.createElement('tr');cells(tr,[[r.kind],[r.events?num(r.events):'—'],[r.events?pct(r.recall):'—'],[r.fp_min==null?'—':Number(r.fp_min).toFixed(2)]]);bk.append(tr)}
   const dl=$('downloads');dl.replaceChildren();
   for(const n of m.downloads||[]){const a=document.createElement('a');a.textContent='⬇ '+n;a.href='#';a.onclick=e=>{e.preventDefault();download(m.run,n)};dl.append(a)}
-  $('resultInfo').textContent='Model '+m.run+(m.status?' · '+m.status:'')+(m.passes_caps===false?' · does not meet every protection cap':'')+' · folder '+m.folder;
+  $('resultInfo').textContent='Model '+m.run+(m.status?' · '+m.status:'')+(m.passes_caps===false?' · does not meet every protection cap':'')+' · budget '+Math.round((m.budget_bytes||14336)/1024)+' KiB'+(m.trials_completed!=null?' · '+m.trials_completed+' trials':'')+' · folder '+m.folder;
+  const cb=$('candidates');cb.replaceChildren();
+  for(const c of m.candidates||[]){const tr=document.createElement('tr');
+   cells(tr,[[String(c.rank)],[(c.model||'')+' (trial '+c.trial+')'],[pct(c.recall)],[pct(c.placement_recall)],[pct(c.double_both)],
+    [c.worst_false_per_min==null?'—':Number(c.worst_false_per_min).toFixed(2)],[c.passes_caps?'met':'exceeded',c.passes_caps?'status-kept':'status-left'],
+    [c.bytes==null?'—':(c.bytes/1024).toFixed(1)+' KiB']]);
+   const td=document.createElement('td');const a=document.createElement('a');a.href='#';a.textContent='⬇ .h';
+   a.onclick=e=>{e.preventDefault();download(m.run,'rank/'+c.rank+'/TAP_EVENT.h','rank'+String(c.rank).padStart(2,'0')+'_TAP_EVENT.h')};td.append(a);tr.append(td);cb.append(tr)}
  }
 }
-async function download(run,name){
+async function download(run,name,as){
  try{const r=await fetch('/api/v10-check/models/'+run+'/'+name,{headers:token?{Authorization:'Bearer '+token}:{}});
   if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.detail||r.statusText)}
-  const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
+  const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=as||name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
  catch(e){error(e)}
 }
 async function refresh(){
@@ -192,9 +210,10 @@ async function refresh(){
  clearTimeout(timer);timer=setTimeout(()=>refresh().catch(error),d.locked?2000:15000);
 }
 async function loadPage(kind,group){
- current=await api('page'+(group?'?kind='+encodeURIComponent(kind)+'&group='+encodeURIComponent(group):''));answers={};focus=0;$('check').hidden=false;
- $('pageTitle').textContent=current.items.length?current.kind+' · '+current.name:(current.verified?'Nothing left to check: labels verified':'No more events to check');
- magnitudeMismatch={};
+ current=await api('page'+(group?'?kind='+encodeURIComponent(kind)+'&group='+encodeURIComponent(group):''));answers={};magnitudeMismatch={};focus=0;$('check').hidden=false;
+ if(pinned&&(!group||!current.items.length)){pinned=null;if(group)current=await api('page')}
+ $('auto').hidden=!pinned;
+ $('pageTitle').textContent=current.items.length?current.kind+' · '+current.name+(pinned?' (checking more)':''):(current.verified?'Nothing left to check: labels verified':'No more events to check');
  render()
 }
 function tileCanvas(cv,it){
@@ -255,7 +274,7 @@ async function submit(){
  const items=current.items.map(it=>({key:it.key,decision:answers[it.key],magnitude_mismatch:!!magnitudeMismatch[it.key],request:requestId()}));
  if(items.some(x=>x.decision===undefined))return;
  saving=true;render();
- try{await api('answers',{items});error('');await loadPage();await refresh()}
+ try{await api('answers',{items});error('');await loadPage(pinned&&pinned.kind,pinned&&pinned.group);await refresh()}
  catch(e){error(e);await refresh().catch(()=>{})}
  finally{saving=false;render()}
 }
@@ -268,9 +287,11 @@ async function act(path,body,confirmText){
  try{error('');await api(path,body);await refresh()}catch(e){error(e)}
 }
 $('prepare').onclick=()=>act('prepare',{},last&&last.check&&last.check.prepared?'Run V10 again on every development TAP / SWIPE recording? Your answers are kept.':null);
-$('train').onclick=()=>{const n=Math.round(Number($('trials').value)||60);act('train',{trials:Math.max(1,Math.min(n,Number($('trials').max)||200))})};
+$('train').onclick=()=>{const n=Math.round(Number($('trials').value)||60),b=Math.round(Number($('budget').value)||14);
+ act('train',{trials:Math.max(1,Math.min(n,Number($('trials').max)||200)),budget_kib:Math.max(4,Math.min(b,100))})};
 $('stop').onclick=()=>{const j=last&&last.job;if(j)act('stop',{pid:j.pid,started:j.started},'Stop training?')};
 $('refresh').onclick=()=>refresh().catch(error);
+$('auto').onclick=()=>{pinned=null;loadPage().catch(error)};
 $('b1').onclick=()=>setAnswer(1);$('b2').onclick=()=>setAnswer(0);$('b3').onclick=()=>setAnswer(-1);
 $('submit').onclick=submit;$('undo').onclick=undo;
 document.addEventListener('keydown',e=>{
