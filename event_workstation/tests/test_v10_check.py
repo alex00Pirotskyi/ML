@@ -39,6 +39,9 @@ class Report:
     dominance_over_second_axis: Optional[float] = None
     dominant_score_share: Optional[float] = None
     local_prominence_sigma: Optional[float] = None
+    support_samples: Optional[int] = None
+    impact_width_samples: Optional[int] = None
+    dominant_rows_fraction: Optional[float] = None
 
 
 def accepted(peak, scale):
@@ -96,6 +99,18 @@ def test_recording_groups_every_candidate(monkeypatch):
     assert by["impact:1500"]["anchor"] == 250 and by["impact:4200"]["anchor"] == 700
     assert by["impact:1500"]["group"] == "impact_no_press"
     assert all(e["t"] >= VC.WARMUP_MS for e in events)
+
+
+def test_swipe_strict_audit_is_review_only_and_preserves_v10_positive(monkeypatch):
+    df, fake, _, _ = synthetic_recording()
+    monkeypatch.setattr(VC, "_v10", lambda: fake)
+    _, events = VC.recording(df, "/data/DATA_TAP/SWIPE/alex_SwipeMID.csv", "SWIPE")
+    taps = [e for e in events if e["key"].endswith("tap:1800")]
+    assert len(taps) == 1
+    assert taps[0]["magnitude"] == "mid"
+    assert taps[0]["group"] == "swipe_motion_audit"
+    assert taps[0]["swipe_audit_reasons"]
+    assert VC.V10_TARGET[taps[0]["group"]] == 1
 
 
 def fake_events(sizes, kind="TAP"):
@@ -199,6 +214,20 @@ def test_answers_are_validated_idempotent_and_undoable(tmp_path):
     assert VC.answers(st) == {key: 0}
     assert VC.undo(st)["keys"] == [key] and VC.answers(st) == {}
     assert VC.undo(st) == dict(undone=False, count=0)
+
+
+def test_strength_mismatch_is_saved_and_passed_to_training_annotations(tmp_path):
+    st = E.State(tmp_path)
+    ev = fake_events({"v10_clear": 30})
+    ev[0]["magnitude"] = "strong"
+    prepared(st, ev)
+    VC.save(st, [dict(key=ev[0]["key"], decision=1, magnitude_mismatch=True, request="mag-00001")])
+    assert VC.answers(st)[ev[0]["key"]] == 1
+    assert VC.mismatch_answers(st)[ev[0]["key"]] is True
+    reviews, summary = VC.training_annotations(st)
+    saved = next(r for r in reviews[SHA] if r["seq"] == 1)
+    assert saved["decision"] == 1 and saved["magnitude_mismatch"] is True
+    assert summary["magnitude_mismatch_events"] == 1
 
 
 def test_training_annotations_follow_answers_and_never_mask_another_v10_event(tmp_path):

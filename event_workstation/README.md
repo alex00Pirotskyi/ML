@@ -51,26 +51,36 @@ sessions, no teacher model, no binary labels:
    (claude_labeling/unified_tap_labeler_deterministic.py, unchanged) on every
    checked development TAP/SWIPE recording (folds 1-3). The training targets
    are V10's continuous `regression` profiles (Gaussian, sigma 2 rows) and
-   `tap_id`. Every candidate event goes into one of four groups per category:
-   V10 TAP with a clear impact, V10 TAP with a borderline impact (some V10 gate
-   passed by less than 25%), pointer press where V10 accepted no tap, and a
-   V10-strength ACC impact outside every press cycle.
+   `tap_id`. TAP candidates go into four groups: V10 clear impact, V10 borderline
+   impact (some V10 gate passed by less than 25%), pointer press where V10
+   accepted no tap, and V10-strength ACC impact outside every press cycle.
+   Accepted SWIPE events that fail a stricter motion-artifact diagnostic get
+   their own human-review group. This extra SWIPE gate is audit-only: it does
+   not silently turn a V10-positive SWIPE into a negative.
 2. **Check.** Pages of 12 random events from one group: 1 TAP, 2 NOT TAP,
    3 UNSURE, Enter saves. Each group is shuffled once with a fixed random key,
    so the answers are always a simple random sample. A group is *kept* when it
    is 95% sure that at most 5% of its V10 labels are wrong (its unchecked
    events keep their V10 label) and *left out* when it is 95% sure that more
    than 5% are wrong (its unchecked events get weight 0: neither TAP nor zero).
+   The viewer shows +/-1.5 s of context and the expected STRONG / MID / SOFT
+   magnitude from the filename. For a confirmed TAP, tick "Strength mismatch"
+   if the impact does not match the file's magnitude tag. This does not change
+   TAP truth; it is reported and excluded from magnitude-specific balancing.
    After 8 pages the estimate decides, so the whole check needs at most
-   8 groups x 96 events and usually a few hundred. Your answers always win:
-   TAP puts a V10-shaped TAP profile at the event, NOT TAP makes it zero,
-   UNSURE gives it weight 0.
+   9 active groups x 96 events. Your answers always win: TAP puts a V10-shaped
+   TAP profile at the event, NOT TAP makes it zero, UNSURE gives it weight 0.
 3. **Train** (enabled once every group is decided): the workstation's own
    regression trainer, i.e. firmware feature extraction, RFE, Optuna trials
-   (XGBoost and LightGBM regressors in the 14 KiB budget), fold-4 model
-   selection and export to TAP_EVENT.h, downloadable from the page. Locked
-   negative recordings are all zero; their hard rows are picked by the ACC
-   impact envelope instead of a teacher model.
+   (XGBoost and LightGBM regressors; 14 KiB default, selectable up to 100 KiB),
+   fold-4 model selection and export to TAP_EVENT.h. The trainer balances
+   positive target mass across represented STRONG / MID / SOFT groups
+   independently for TAP and SWIPE, with factors capped to 0.67–1.50.
+   Human-flagged magnitude mismatches remain valid generic TAP positives but
+   are excluded from this strength-specific balancing. This is sample
+   weighting, not a three-class magnitude output. Locked negative recordings
+   are all zero; their hard rows are picked by the ACC impact envelope instead
+   of a teacher model.
 
 State lives in event_workstation/state/v10_check (events, V10 arrays and
 decisions.sqlite3). Preparing again keeps your answers.
