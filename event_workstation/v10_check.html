@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V10 check</title>
+<style>
+:root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--red:#f28d92;--amber:#e3c076;--blue:#82b8f9}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}
+main{max-width:1500px;margin:auto;padding:18px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:0}p{margin:7px 0;color:var(--muted)}
+nav{display:flex;gap:17px;margin-bottom:22px;border-bottom:1px solid var(--line);overflow-x:auto}nav a{padding:10px 0;color:var(--muted);text-decoration:none;font-weight:600;white-space:nowrap}nav a[aria-current]{color:var(--green);border-bottom:2px solid var(--green)}
+a{color:var(--blue)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px;margin:12px 0}.bar{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.grow{flex:1;min-width:0}
+.step{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:#2c333b;color:var(--muted);font-weight:700;flex:none}.step.ok{background:#205b47;color:var(--text)}
+button,input,select{font:inherit;color:var(--text);background:#272d34;border:1px solid #47515b;border-radius:7px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}
+input[type=number]{width:90px}
+.primary{background:#237c65;border-color:#459b81;font-weight:700}.positive{background:#205b47;border-color:#459b81}.negative{background:#713b42;border-color:#a45a62}.uncertain{background:#594b2c;border-color:#8d7641}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}.metric{background:#252b31;border-radius:8px;padding:10px}.metric span{font-size:11px;color:var(--muted);display:block}.metric b{font-size:21px;font-variant-numeric:tabular-nums}
+#error{color:var(--red);white-space:pre-wrap}.small{font-size:12px;color:var(--muted)}.notice{background:#252b31;border-radius:8px;padding:10px 12px;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}th{color:var(--muted);font-weight:600;font-size:12px}
+.status-kept{color:var(--green)}.status-left{color:var(--red)}.status-checking{color:var(--amber)}
+.verdict{font-size:20px;font-weight:700}.verdict.ok{color:var(--green)}.verdict.todo{color:var(--amber)}.verdict.off{color:var(--muted)}
+.meter{height:12px;background:#252b31;border-radius:6px;position:relative;overflow:hidden;margin:8px 0}.meter i{position:absolute;left:0;top:0;bottom:0;background:var(--amber)}.meter i.ok{background:var(--green)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px;margin-top:10px}
+.tile{background:#171b20;border:2px solid var(--line);border-radius:9px;padding:6px;cursor:pointer;outline:none}.tile.focus{border-color:var(--blue);box-shadow:0 0 0 2px #82b8f955}
+.tile.a1{border-color:var(--green)}.tile.a0{border-color:var(--red)}.tile.a-1{border-color:var(--amber)}.tile.focus.a1,.tile.focus.a0,.tile.focus.a-1{box-shadow:0 0 0 3px #82b8f9aa}
+.tile canvas{display:block;width:100%;height:130px}.tile .cap{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:var(--muted);white-space:nowrap}.tile .cap span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}.tile .ans{font-weight:700;flex:none;color:var(--text)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+pre{background:#111418;border-radius:8px;padding:10px;max-height:260px;overflow:auto;font-size:11px;color:var(--muted);white-space:pre-wrap}
+.downloads a{display:inline-block;margin:4px 10px 4px 0}
+[hidden]{display:none!important}
+</style></head><body><main>
+<nav aria-label="Workstation">
+<a href="/">V10</a><a href="/fit-check">FIT CHECK</a><a href="/muscle-activity">MUSCLE ACTIVITY</a><a href="/tap-score-v2">TAP SCORE V2</a><a href="/v10-check" aria-current="page">V10 CHECK</a>
+</nav>
+<header><h1>V10 check</h1><p>The deterministic V10 labels (continuous TAP profiles), checked with a few random events per group, then trained with feature extraction, RFE and Optuna trials. No sessions, no teacher model, no binary labels.</p></header>
+<div id="error" role="alert"></div>
+
+<section class="card" id="prepCard">
+ <div class="bar"><span class="step" id="s1">1</span><h2 class="grow">V10 labels</h2><button id="prepare" class="primary">Prepare V10 labels</button></div>
+ <p id="prepInfo">…</p>
+ <div class="meter" id="prepMeter" hidden><i id="prepFill"></i></div>
+ <p class="small">Runs the V10 labeler on every checked development TAP / SWIPE recording (folds 1–3) and collects the events to check. Run it again after scanning new recordings; your answers are kept.</p>
+</section>
+
+<section class="card" id="summary">
+ <div class="bar"><span class="step" id="s2">2</span><div id="verdict" class="verdict off grow">Check the labels</div><button id="refresh">Refresh</button></div>
+ <div class="meter" title="Checks done against the most that can still be needed"><i id="meterFill"></i></div>
+ <p id="verdictInfo" class="small"></p>
+ <div id="checkBody" hidden>
+ <div class="metrics" id="metrics"></div>
+ <table><thead><tr><th>Category</th><th>Group</th><th>V10 label</th><th>Events</th><th>Checked</th><th>TAP</th><th>Not TAP</th><th>Unsure</th><th>Wrong share (95% range)</th><th>Unchecked</th><th>Status</th></tr></thead><tbody id="groups"></tbody></table>
+ <details id="subtypeBox" hidden><summary class="small">Your answers by subtype (random checks only)</summary>
+  <table><thead><tr><th>Category</th><th>Subtype</th><th>Checked</th><th>Wrong</th><th>Wrong share</th></tr></thead><tbody id="subtypes"></tbody></table></details>
+ <p class="small">Each group is checked with random events, one page at a time, until it is decided. <b>kept</b>: 95% sure at most 5% of its V10 labels are wrong; its unchecked events keep their V10 label. <b>left out</b>: 95% sure more than 5% are wrong; its unchecked events get weight 0 in training (neither TAP nor zero). After 8 pages the estimate decides, so a group never needs more than 96 checks. Your answers always win over V10: TAP adds the V10-shaped TAP profile at the line, NOT TAP makes it zero, UNSURE gives it weight 0.</p>
+ </div>
+</section>
+
+<section class="card" id="check" hidden>
+ <div class="bar">
+  <h2 class="grow" id="pageTitle">Check</h2>
+  <button id="undo">Undo last saved page (Z)</button>
+ </div>
+ <p class="small">Is there a <b>TAP</b> at the dashed line? A tap is a sharp ACC rise inside the shaded band, usually with EMG and a pointer press starting near it. A release, a swipe movement without a new contact, or a tap clearly outside the band is NOT TAP; the second tap of a double tap is a TAP. Answer every tile: <b>1</b> TAP · <b>2</b> NOT TAP · <b>3</b> UNSURE, then <b>Enter</b> saves the page. Arrow keys move. V10's own answer is hidden on purpose.</p>
+ <div class="legend"><span><i style="background:var(--blue)"></i>ACC</span><span><i style="background:var(--green)"></i>EMG</span><span><i style="background:#6b7480;height:8px"></i>pointer pressed</span><span><i style="background:var(--amber)"></i>event ±25 ms</span><span>window ±0.6 s, ticks every 100 ms</span></div>
+ <div id="grid"></div>
+ <div class="bar" style="margin-top:12px">
+  <button id="b1" class="positive">1 · TAP</button><button id="b2" class="negative">2 · NOT TAP</button><button id="b3" class="uncertain">3 · UNSURE</button>
+  <span class="grow"></span><span id="pageInfo" class="small"></span>
+  <button id="submit" class="primary" disabled>Save page (Enter)</button>
+ </div>
+</section>
+
+<section class="card" id="trainCard">
+ <div class="bar"><span class="step" id="s3">3</span><h2 class="grow">Train</h2>
+  <label class="small" for="trials">Optuna trials</label><input id="trials" type="number" min="1" max="200" value="60">
+  <button id="train" class="primary" disabled>Train</button><button id="stop" hidden>Stop</button></div>
+ <p id="trainInfo">Available when every group is decided.</p>
+ <div class="meter" id="trainMeter" hidden><i id="trainFill"></i></div>
+ <p class="small">Uses the workstation's regression trainer: firmware feature extraction, RFE, Optuna trials (XGBoost and LightGBM regressors within the 14 KiB budget), fold-4 model selection and export to TAP_EVENT.h.</p>
+ <div id="result" hidden>
+  <div class="metrics" id="resultMetrics"></div>
+  <table><thead><tr><th>Fold 4 category</th><th>Events</th><th>Found</th><th>False fires / min</th></tr></thead><tbody id="byKind"></tbody></table>
+  <p class="downloads" id="downloads"></p>
+  <p class="small" id="resultInfo"></p>
+ </div>
+ <details id="logBox" hidden><summary class="small">Job log</summary><pre id="log"></pre></details>
+</section>
+<script>
+const OPEN_ACCESS = false;
+const $=id=>document.getElementById(id);
+let token='',current=null,answers={},focus=0,saving=false,last=null,timer=null,loadedFor='';
+try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
+const num=x=>x==null?'—':Number(x).toLocaleString();
+const pct=(x,d=1)=>x==null?'—':(100*Number(x)).toFixed(d)+'%';
+function error(e){$('error').textContent=e?(e.message||String(e)):''}
+function requestId(){return (crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2))}
+async function api(path,body){
+ const opt={cache:'no-store',headers:{}};
+ if(token)opt.headers.Authorization='Bearer '+token;
+ if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
+ const r=await fetch('/api/v10-check/'+path,opt);
+ if(r.status===401)throw Error('This server was started with a login. Start the workstation on 127.0.0.1 (the default needs no token) or with --no-auth.');
+ if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||r.statusText))}
+ return r.json()
+}
+function metric(label,value){const d=document.createElement('div');d.className='metric';const s=document.createElement('span');s.textContent=label;const b=document.createElement('b');b.textContent=value;d.append(s,b);return d}
+function cells(tr,vals){for(const [v,c] of vals){const td=document.createElement('td');td.textContent=v;if(c)td.className=c;tr.append(td)}}
+function meter(fill,box,frac,ok){box.hidden=frac==null;if(frac!=null){fill.style.width=Math.max(0,Math.min(100,100*frac))+'%';fill.className=ok?'ok':''}}
+
+function renderPrepare(d){
+ const c=d.check||{},job=d.job||{},running=job.status==='running';
+ const preparing=running&&job.action==='v10_check';
+ $('prepare').disabled=running;
+ $('prepare').textContent=c.prepared?'Prepare again':'Prepare V10 labels';
+ $('s1').className='step'+(c.prepared?' ok':'');
+ if(preparing){const p=d.progress||{};$('prepInfo').textContent='Running V10… '+num(p.current)+' / '+num(p.total)+' recordings'+(p.file?' · '+p.file:'');
+  meter($('prepFill'),$('prepMeter'),p.total?p.current/p.total:0,false)}
+ else{$('prepMeter').hidden=true;
+  if(c.prepared)$('prepInfo').textContent='Prepared: '+num(c.recordings)+' recordings, '+num(c.events)+' events to sample from · labeler '+(c.v10_version||'V10');
+  else if(job.action==='v10_check'&&['failed','interrupted','stopped'].includes(job.status))$('prepInfo').textContent='Preparing failed: '+(job.error||'see the job log');
+  else $('prepInfo').textContent=c.error&&c.error!=='Prepare the V10 labels first'?c.error:'Not prepared yet.'}
+}
+function renderCheck(d){
+ const s=d.check||{};
+ $('checkBody').hidden=!s.prepared;
+ if(!s.prepared){$('verdict').textContent='Check the labels';$('verdict').className='verdict off';$('verdictInfo').textContent='Prepare the V10 labels first.';$('check').hidden=true;meter($('meterFill'),$('meterFill').parentNode,0,false);return}
+ const open=s.groups.filter(g=>g.status==='checking').length;
+ $('verdict').textContent=s.verified?'Labels verified ✓':'Not verified yet: '+open+' group'+(open===1?'':'s')+' undecided, at most '+num(s.pages_left)+' more page'+(s.pages_left===1?'':'s');
+ $('verdict').className='verdict '+(s.verified?'ok':'todo');$('s2').className='step'+(s.verified?' ok':'');
+ $('verdictInfo').textContent=(s.verified?'Every group is decided. You can train. ':'The next page comes from the undecided group where it settles the most. ')
+  +(s.estimate_ready?'Estimated wrong V10 labels left in training: '+num(Math.round(s.wrong_expected))+', at most '+num(Math.round(s.wrong_upper))+' with 95% confidence. Left out (weight 0): '+num(s.left_out_events)+' events.'
+   :'The estimate of wrong labels appears once every group has its first page.');
+ const total=s.checks_done+12*(s.pages_left||0);
+ meter($('meterFill'),$('meterFill').parentNode,total?s.checks_done/total:1,s.verified);
+ $('metrics').replaceChildren(metric('Checks done',num(s.checks_done)),metric('Pages left (at most)',num(s.pages_left)),
+  metric('Events kept in training',num(s.trusted_events)),metric('Left out (weight 0)',num(s.left_out_events)),
+  metric('Wrong (estimate)',s.estimate_ready?num(Math.round(s.wrong_expected)):'—'),metric('Wrong (95% upper)',s.estimate_ready?num(Math.round(s.wrong_upper)):'—'));
+ const body=$('groups');body.replaceChildren();
+ for(const g of s.groups){const tr=document.createElement('tr');
+  const range=g.checked?pct(g.wrong_rate)+' ('+pct(g.wrong_lower)+'–'+pct(g.wrong_upper)+')':'—';
+  const cls=(g.status==='kept'||g.status==='done')?'status-kept':g.status==='left out'?'status-left':'status-checking';
+  cells(tr,[[g.kind],[g.name],[g.v10_target==='TAP'?'TAP profile':'zero'],[num(g.events)],[num(g.checked)],[num(g.yes)],[num(g.no)],[num(g.unsure)],[range],[num(g.unchecked)],[g.status,cls]]);body.append(tr)}
+ const sb=$('subtypes');sb.replaceChildren();
+ for(const r of s.subtypes||[]){const tr=document.createElement('tr');cells(tr,[[r.kind],[r.subtype||'—'],[num(r.checked)],[num(r.wrong)],[r.checked?pct(r.wrong/r.checked):'—']]);sb.append(tr)}
+ $('subtypeBox').hidden=!(s.subtypes||[]).length;
+}
+function renderTrain(d){
+ const s=d.check||{},job=d.job||{},running=job.status==='running',training=running&&job.action==='regression';
+ $('train').disabled=running||!s.verified;$('trials').max=d.max_trials||200;
+ $('stop').hidden=!(training&&job.can_stop);
+ if(training){const p=d.progress||{};
+  const stage={preparing:'starting',snapshot:'saving the labels',prepare_tight:'building features (tight profile)',prepare_wide:'building features (wide profile)',rfe_features:'RFE feature selection',validation:'loading fold 4',optuna:'Optuna trials',export:'exporting the best models',packaging:'packaging'}[p.stage]||p.stage||'running';
+  $('trainInfo').textContent='Training: '+stage+(p.stage==='optuna'?' '+num(p.current)+' / '+num(p.total):'');
+  meter($('trainFill'),$('trainMeter'),p.stage==='optuna'&&p.total?p.current/p.total:(p.stage==='export'||p.stage==='packaging'?1:0.04),false)}
+ else{$('trainMeter').hidden=true;
+  if(job.action==='regression'&&job.status==='failed')$('trainInfo').textContent='Training failed: '+(job.error||'see the job log');
+  else if(job.action==='regression'&&(job.status==='interrupted'||job.status==='stopped'))$('trainInfo').textContent='Training stopped'+(job.error?': '+job.error:'.');
+  else $('trainInfo').textContent=s.verified?'Ready to train.':'Available when every group is decided.'}
+ const logShow=running||(job.status&&job.status!=='idle'&&job.log);
+ $('logBox').hidden=!logShow;if(logShow)$('log').textContent=(job.log||'').split('\n').filter(l=>!/PerformanceWarning|df\[/.test(l)).slice(-60).join('\n');
+ const m=d.model;$('result').hidden=!m;$('s3').className='step'+(m?' ok':'');
+ if(m){
+  $('resultMetrics').replaceChildren(metric('Fold 4 taps found',pct(m.fold4_recall)),metric('Found with placement shift',pct(m.placement_recall)),
+   metric('Peak reaches ~1',pct(m.peak_near_one)),metric('Latency (median)',m.latency_p50_ms==null?'—':Math.round(m.latency_p50_ms)+' ms'),
+   metric('Model',(m.family||'').toUpperCase()+' · '+num(m.features)+' features'),metric('Size',m.bytes==null?'—':(m.bytes/1024).toFixed(1)+' KiB'));
+  const bk=$('byKind');bk.replaceChildren();
+  for(const r of m.by_kind||[]){const tr=document.createElement('tr');cells(tr,[[r.kind],[r.events?num(r.events):'—'],[r.events?pct(r.recall):'—'],[r.fp_min==null?'—':Number(r.fp_min).toFixed(2)]]);bk.append(tr)}
+  const dl=$('downloads');dl.replaceChildren();
+  for(const n of m.downloads||[]){const a=document.createElement('a');a.textContent='⬇ '+n;a.href='#';a.onclick=e=>{e.preventDefault();download(m.run,n)};dl.append(a)}
+  $('resultInfo').textContent='Model '+m.run+(m.status?' · '+m.status:'')+(m.passes_caps===false?' · does not meet every protection cap':'')+' · folder '+m.folder;
+ }
+}
+async function download(run,name){
+ try{const r=await fetch('/api/v10-check/models/'+run+'/'+name,{headers:token?{Authorization:'Bearer '+token}:{}});
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.detail||r.statusText)}
+  const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
+ catch(e){error(e)}
+}
+async function refresh(){
+ const d=await api('status');last=d;
+ renderPrepare(d);renderCheck(d);renderTrain(d);
+ const c=d.check||{},key=c.prepared?(c.recordings+':'+c.events):'';
+ if(c.prepared&&!d.locked&&(key!==loadedFor||!current))await loadPage();
+ if(!c.prepared){current=null;$('check').hidden=true}
+ loadedFor=key;render();
+ clearTimeout(timer);timer=setTimeout(()=>refresh().catch(error),d.locked?2000:15000);
+}
+async function loadPage(kind,group){
+ current=await api('page'+(group?'?kind='+encodeURIComponent(kind)+'&group='+encodeURIComponent(group):''));answers={};focus=0;$('check').hidden=false;
+ $('pageTitle').textContent=current.items.length?current.kind+' · '+current.name:(current.verified?'Nothing left to check: labels verified':'No more events to check');
+ render()
+}
+function tileCanvas(cv,it){
+ const r=window.devicePixelRatio||1,w=cv.clientWidth||290,h=cv.clientHeight||130;
+ cv.width=w*r;cv.height=h*r;const g=cv.getContext('2d');g.scale(r,r);
+ g.fillStyle='#171b20';g.fillRect(0,0,w,h);
+ const x=v=>(v+600)/1200*w;
+ g.fillStyle='#e3c07622';g.fillRect(x(-25),0,x(25)-x(-25),h);
+ g.strokeStyle='#3a424b';g.lineWidth=1;for(let v=-600;v<=600;v+=100){g.beginPath();g.moveTo(x(v),h-16);g.lineTo(x(v),h-12);g.stroke()}
+ if(it.pointer){g.fillStyle='#8a94a1aa';for(let i=0;i<it.t.length-1;i++)if(it.pointer[i])g.fillRect(x(it.t[i]),h-12,Math.max(1,x(it.t[i+1])-x(it.t[i])+.5),12)}
+ const line=(arr,color,top,bottom)=>{
+  if(!arr||!arr.length)return;let lo=Infinity,hi=-Infinity;for(const v of arr){if(v<lo)lo=v;if(v>hi)hi=v}
+  const span=hi-lo||1;g.strokeStyle=color;g.lineWidth=1.3;g.beginPath();
+  arr.forEach((v,i)=>{const px=x(it.t[i]),py=bottom-(v-lo)/span*(bottom-top);i?g.lineTo(px,py):g.moveTo(px,py)});g.stroke()};
+ line(it.emg,'#78d5adcc',h*0.45,h-16);line(it.acc,'#82b8f9',6,h*0.62);
+ g.strokeStyle='#e3c076';g.setLineDash([4,3]);g.beginPath();g.moveTo(x(0),0);g.lineTo(x(0),h);g.stroke();g.setLineDash([]);
+}
+const ANS={1:'TAP','0':'NOT TAP','-1':'UNSURE'};
+function render(){
+ const grid=$('grid');grid.replaceChildren();
+ const items=current?current.items:[],locked=!!(last&&last.locked);
+ items.forEach((it,i)=>{
+  const d=document.createElement('div');d.className='tile'+(i===focus?' focus':'')+(answers[it.key]!==undefined?' a'+answers[it.key]:'');d.tabIndex=-1;
+  const cv=document.createElement('canvas');const cap=document.createElement('div');cap.className='cap';
+  const name=document.createElement('span');name.textContent=(it.subtype||it.kind)+' · '+it.recording;name.title=it.recording+' @ '+(it.t_anchor/1000).toFixed(2)+' s';
+  const a=document.createElement('span');a.className='ans';a.textContent=answers[it.key]!==undefined?ANS[answers[it.key]]:(i+1)+'';
+  cap.append(name,a);d.append(cv,cap);d.onclick=()=>{focus=i;render()};grid.append(d);
+  requestAnimationFrame(()=>tileCanvas(cv,it));
+ });
+ const done=items.filter(it=>answers[it.key]!==undefined).length;
+ $('pageInfo').textContent=locked?'Locked while a job runs':items.length?done+' / '+items.length+' answered':'';
+ $('submit').disabled=saving||locked||!items.length||done<items.length;
+ for(const b of ['b1','b2','b3'])$(b).disabled=saving||locked||!items.length;
+ $('undo').disabled=saving||locked||!(last&&last.check&&last.check.checks_done);
+}
+function setAnswer(v){
+ if(!current||!current.items.length||saving)return;
+ answers[current.items[focus].key]=v;
+ const n=current.items.length;
+ for(let k=1;k<=n;k++){const j=(focus+k)%n;if(answers[current.items[j].key]===undefined){focus=j;break}}
+ render()
+}
+async function submit(){
+ if(!current||saving)return;
+ const items=current.items.map(it=>({key:it.key,decision:answers[it.key],request:requestId()}));
+ if(items.some(x=>x.decision===undefined))return;
+ saving=true;render();
+ try{await api('answers',{items});error('');await loadPage();await refresh()}
+ catch(e){error(e);await refresh().catch(()=>{})}
+ finally{saving=false;render()}
+}
+async function undo(){
+ if(saving)return;saving=true;render();
+ try{const r=await api('undo',{});error('');await loadPage(r.kind,r.group);await refresh()}catch(e){error(e)}finally{saving=false;render()}
+}
+async function act(path,body,confirmText){
+ if(confirmText&&!confirm(confirmText))return;
+ try{error('');await api(path,body);await refresh()}catch(e){error(e)}
+}
+$('prepare').onclick=()=>act('prepare',{},last&&last.check&&last.check.prepared?'Run V10 again on every development TAP / SWIPE recording? Your answers are kept.':null);
+$('train').onclick=()=>{const n=Math.round(Number($('trials').value)||60);act('train',{trials:Math.max(1,Math.min(n,Number($('trials').max)||200))})};
+$('stop').onclick=()=>{const j=last&&last.job;if(j)act('stop',{pid:j.pid,started:j.started},'Stop training?')};
+$('refresh').onclick=()=>refresh().catch(error);
+$('b1').onclick=()=>setAnswer(1);$('b2').onclick=()=>setAnswer(0);$('b3').onclick=()=>setAnswer(-1);
+$('submit').onclick=submit;$('undo').onclick=undo;
+document.addEventListener('keydown',e=>{
+ if(e.target&&['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ if(!current||!current.items.length){if(e.key==='z'||e.key==='Z'){e.preventDefault();undo()}return}
+ const n=current.items.length;
+ if(e.key==='1')setAnswer(1);else if(e.key==='2')setAnswer(0);else if(e.key==='3')setAnswer(-1);
+ else if(e.key==='ArrowRight'){focus=(focus+1)%n;render()}else if(e.key==='ArrowLeft'){focus=(focus+n-1)%n;render()}
+ else if(e.key==='Enter'){submit()}else if(e.key==='z'||e.key==='Z')undo();else return;
+ e.preventDefault();
+});
+refresh().catch(error);
+</script>
+</main></body></html>

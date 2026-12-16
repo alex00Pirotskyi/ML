@@ -457,11 +457,6 @@ def generate(st, sid):
             fold_policy="Only folds 1–3 are opened for score generation. Fold 4 is metadata-only and fold 0 is never opened.",
         )
         E.atomic_json(folder / "manifest.json", report)
-        try:  # prepare the label-check groups now, so the first check page opens at once
-            from . import smart_check as SC
-            SC.candidates(st, run)
-        except Exception as exc:  # noqa: BLE001 - the check rebuilds them on demand
-            print("LABEL CHECK GROUPS NOT PREPARED", exc, flush=True)
         E.atomic_json(root(st) / "latest.json", dict(
             policy=POLICY, run=run, session_id=sid,
             review_revision=revision, recordings=len(records),

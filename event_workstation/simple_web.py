@@ -204,6 +204,9 @@ def create_app(st,token,*,no_auth=False):
     register_lp_activity(app, st, protected, no_auth)
     from .tap_score_v2_web import register as register_tap_score_v2
     register_tap_score_v2(app, st, protected, no_auth)
+    # V10 CHECK: V10 labels, random-sample checking, regression training.
+    from .v10_check_web import register as register_v10_check
+    register_v10_check(app, st, protected, no_auth, jobs)
 
     @app.middleware("http")
     async def headers(request,call_next):

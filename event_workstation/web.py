@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+from urllib.parse import urlsplit
 import threading
 import time
 from typing import Literal
@@ -526,30 +527,63 @@ def get_token(st):
     with os.fdopen(fd,"w") as f:f.write(tok+"\n")
     return tok
 
+LOOPBACK=("127.0.0.1","localhost","::1")
+
+class LocalHostOnly:
+    """Without a login token, answer only requests addressed to this computer.
+
+    Blocks other web sites from reaching the workstation through DNS rebinding
+    (a foreign host name that resolves to 127.0.0.1)."""
+    def __init__(self,app,port):
+        self.app=app;self.port=port
+    async def __call__(self,scope,receive,send):
+        if scope["type"] in ("http","websocket"):
+            host=dict(scope.get("headers") or []).get(b"host",b"").decode("latin-1")
+            try:name=urlsplit("//"+host).hostname if host else None
+            except ValueError:name=None
+            if name not in LOOPBACK:
+                if scope["type"]=="http":
+                    body=("Open the workstation at http://127.0.0.1:%d/ or http://localhost:%d/. "
+                          "Behind a proxy, start it with --no-auth."%(self.port,self.port)).encode()
+                    await send({"type":"http.response.start","status":421,
+                                "headers":[(b"content-type",b"text/plain; charset=utf-8"),(b"content-length",str(len(body)).encode())]})
+                    await send({"type":"http.response.body","body":body})
+                return
+        await self.app(scope,receive,send)
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--state",type=Path,default=ROOT/"event_workstation"/"state")
     p.add_argument("--port",type=int,default=8765)
     p.add_argument("--host",default="127.0.0.1",help="Use 0.0.0.0 for direct network access")
     p.add_argument("--no-auth",action="store_true",help="Skip login on a trusted, firewall-restricted network")
+    p.add_argument("--token",action="store_true",help="Ask for the access token even when listening on 127.0.0.1 only")
     p.add_argument("--no-init",action="store_true")
     p.add_argument("--legacy-ui",action="store_true",help=argparse.SUPPRESS)
     args=p.parse_args()
     st=State(args.state)
     os.chmod(st.path,0o700)
-    tok="" if args.no_auth else get_token(st)
-    print("\n"+("TAP EVENT WORKSTATION (legacy)" if args.legacy_ui else "V10 SELF-LEARNING")+"\nListening: http://"+args.host+":"+str(args.port),flush=True)
+    # Listening on this computer only: no token (other users of a shared
+    # server can still reach 127.0.0.1; pass --token there).
+    local_default=args.host in LOOPBACK and not args.no_auth and not args.token
+    no_auth=args.no_auth or local_default
+    tok="" if no_auth else get_token(st)
+    shown="["+args.host+"]" if ":" in args.host else args.host
+    print("\n"+("TAP EVENT WORKSTATION (legacy)" if args.legacy_ui else "V10 SELF-LEARNING")+"\nListening: http://"+shown+":"+str(args.port),flush=True)
     if args.host=="0.0.0.0":
         print("Chrome: http://<SERVER_IP>:"+str(args.port)+"/",flush=True)
         print("Restrict this HTTP port to your own trusted client; do not expose it publicly.",flush=True)
-    if args.no_auth:
+    if local_default:
+        print("No login: only this computer can connect (use --token on a shared server).",flush=True)
+    elif no_auth:
         print("WARNING: No login. Anyone who can reach this port can read data, edit labels and run training.",flush=True)
     else:
         print("Access token (keep private): "+tok,flush=True)
     if args.legacy_ui:
-        app=create_app(st,tok,not args.no_init,no_auth=args.no_auth)
+        app=create_app(st,tok,not args.no_init,no_auth=no_auth)
     else:
         from .simple_web import create_app as simple_app
-        app=simple_app(st,tok,no_auth=args.no_auth)
+        app=simple_app(st,tok,no_auth=no_auth)
+    if local_default:app=LocalHostOnly(app,args.port)
     uvicorn.run(app,host=args.host,port=args.port)
 if __name__=="__main__":main()

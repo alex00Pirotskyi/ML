@@ -35,6 +35,7 @@ MAX_GAP=1.5*RUN_MS
 OPTUNA_TRIALS=60
 TOP_MODELS=10
 REGRESSION_POLICY="tap-score-v2-temporal-regression-v1"
+V10_CHECK_POLICY="v10-check-temporal-regression-v1"
 SEARCH_SEED=20261203
 RAW_ACC=[f"p_core->{slot}[{axis}][{z}]" for slot in
          ("acc_psd[0]","acc_psd[ACC_PSD_HISTORY_SIZE - 1]","acc_psd_mean","acc_rate")
@@ -457,10 +458,13 @@ def _merge_v2_anchor_reviews(events,reviews,t,kind,sha):
     return out
 
 
-def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=None):
+def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=None,v10_check=None):
+    """v10_check: V10 CHECK annotations by recording (v10_check.training_annotations). V10's own
+    continuous profiles are the targets; no teacher score, no binary label."""
     with st.connect() as c:
         recs=list(c.execute("SELECT * FROM rec WHERE fold IN(1,2,3) AND quality='checked' ORDER BY sha"))
-    robust=v2_score_run is not None and matrix_meta is not None
+    src=v2_score_run is not None or v10_check is not None
+    robust=src and matrix_meta is not None
     continuous=False
     xx=[];yy=[];ww=[];priority_rows=[];fold_rows=[];hard_rows=[];file_rows=[];n=omitted=0
     totals=Counter();by_kind=defaultdict(Counter);by_subtype=defaultdict(Counter)
@@ -483,6 +487,22 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
                 raise RuntimeError("Score recording metadata changed: "+r["path"])
             effective.append(dict(r,kind=saved["kind"],subtype=saved["subtype"]))
         recs=effective
+    if v10_check is not None:
+        from . import continuous_tap as CT
+        from . import v10_check as VC
+        continuous=True
+        if not robust:
+            raise RuntimeError("V10 CHECK training requires the standard regression feature pipeline")
+        prepared=VC.kinds(st)
+        effective=[]
+        for r in recs:
+            if r["sha"] in prepared:
+                effective.append(dict(r,kind=prepared[r["sha"]]["kind"],subtype=prepared[r["sha"]]["subtype"]))
+            elif r["kind"] in POS:
+                raise RuntimeError("V10 labels are missing for "+r["path"]+"; press Prepare V10 labels again")
+            else:
+                effective.append(dict(r))
+        recs=effective
     for i,r in enumerate(recs):
         path=data_path(r["path"])
         df,_=read_df(path,r["sha"])
@@ -502,8 +522,17 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
                 baseline=z["baseline"].copy()
                 score=z["score"].copy()
                 if continuous:event_ids=z["tap_id"].copy()
-        if v2_score_run is not None and r["kind"] in POS:
-            reviews=(v2_reviews_by_sha or {}).get(r["sha"],[])
+        if v10_check is not None:
+            if r["kind"] in POS:
+                prepared_arrays=VC.arrays(st,r["sha"])
+                if not np.array_equal(prepared_arrays["timestamp"],df["Timestamp"].to_numpy(np.int64)):
+                    raise RuntimeError("V10 CHECK timestamp mismatch: "+r["path"])
+                baseline=prepared_arrays["seed"].astype(np.float32);event_ids=prepared_arrays["ids"]
+            elif robust:
+                # Locked negatives: rank hard rows by the ACC impact envelope (no teacher model).
+                score=VC.impact_score(df)
+        if src and r["kind"] in POS:
+            reviews=((v2_reviews_by_sha if v2_score_run is not None else v10_check) or {}).get(r["sha"],[])
             if continuous:
                 y,w,trace,stats=CT.build(t,baseline,event_ids,reviews,r["kind"],score,flat=wide)
             else:
@@ -525,8 +554,8 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
             if decision(e)==0:
                 center=float(e["human_at"] if e["human_at"] is not None else e["at"])
                 near|=abs(t-center)<=90
-        if v2_score_run is not None and r["kind"] in POS:
-            for review in (v2_reviews_by_sha or {}).get(r["sha"],[]):
+        if src and r["kind"] in POS:
+            for review in ((v2_reviews_by_sha if v2_score_run is not None else v10_check) or {}).get(r["sha"],[]):
                 if int(review["decision"])==0:
                     lo,hi=int(review["lo"]),int(review["hi"])
                     near[max(0,lo-4):min(len(t),hi+5)]=True
@@ -576,7 +605,7 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
             if v2_score_run is not None:
                 priority_rows.append(priority_rows[-1].copy())
         if i%100==0:print("STUDENT DATA",i,len(recs),"events",n,"omitted",omitted,flush=True)
-    if not xx or (n==0 and v2_score_run is None):raise RuntimeError("No trainable positive events")
+    if not xx or (n==0 and not src):raise RuntimeError("No trainable positive events")
     X=np.concatenate(xx);y=np.concatenate(yy);w=np.concatenate(ww)
     del xx,yy,ww
     if robust:
@@ -587,7 +616,7 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
     if len(y)>600000:
         rng=np.random.default_rng(20261203)
         pos=np.flatnonzero(y>0);neg=np.flatnonzero(y==0)
-        if v2_score_run is not None:
+        if src:
             priority=np.concatenate(priority_rows)
             fixed=np.flatnonzero(priority)
             rest=np.flatnonzero(~priority)
@@ -606,7 +635,7 @@ def assemble(st,wide=False,v2_reviews_by_sha=None,v2_score_run=None,matrix_meta=
         matrix_meta.update(folds=folds,hard=hard_flags)
     if not (y==0).any():raise RuntimeError("No supervised negatives")
     info={"trainable_events":n,"untrainable_events":omitted,"rows":len(y)}
-    if v2_score_run is not None:
+    if src:
         # Avoid a massive background-to-core weight imbalance without
         # dropping hard negatives. Optuna still chooses the core multiplier.
         core=(y==1)
@@ -798,7 +827,8 @@ def _bundle(out):
     tmp.replace(out/"models.zip")
 
 def train(st,settings):
-    if not st.get("scan_complete") or (not settings.get("tap_score_v2_session") and not st.get("round")):
+    if not st.get("scan_complete") or (not (settings.get("tap_score_v2_session") or settings.get("v10_check"))
+                                       and not st.get("round")):
         raise RuntimeError("Scan the recordings first (legacy training also needs its teacher)")
     if st.get("final_used"):raise RuntimeError("Final fold already opened; use a new independent evaluation set for tuning")
     validate_feature_schema_accessors(NAMES)
@@ -819,12 +849,14 @@ def train(st,settings):
                 v2_reviews_by_sha.setdefault(review["sha"],[]).append(review)
         if not any(int(r["decision"])==1 for rows in v2_reviews_by_sha.values() for r in rows):
             raise RuntimeError("No human-confirmed TAP anchors were found for temporal regression")
-        # Smart label check: groups whose random sample was clearly wrong are left out
-        # (their unanswered events become UNCERTAIN). Human reviews are never changed.
-        from . import smart_check as SC
-        smart=SC.policy_reviews(st,v2_session,v2_gate["run"])
-        for sha,extra in smart["reviews"].items():
-            if sha in eligible:v2_reviews_by_sha.setdefault(sha,[]).extend(extra)
+    v10c=bool(settings.get("v10_check"))
+    v10c_reviews=None;v10c_summary=None
+    if v10c:
+        if v2_session:raise ValueError("Train either TAP SCORE V2 or V10 CHECK, not both")
+        from . import continuous_tap as CT
+        from . import v10_check as VC
+        v10c_reviews,v10c_summary=VC.training_annotations(st)
+    cont=bool(v2_session or v10c)
     stamp=time.strftime("%Y%m%d-%H%M%S")+"-"+str(time.time_ns()%1000000)
     out=st.path/"students"/stamp;out.mkdir(parents=True)
     work=out/"_work";work.mkdir()
@@ -833,7 +865,7 @@ def train(st,settings):
     # Only development folds provide training labels. Fold 4 is reused
     # for model selection, not represented as an independent test set.
     with st.connect() as c:
-        rows=[] if v2_session else list(c.execute(LIGHT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
+        rows=[] if cont else list(c.execute(LIGHT+" AND r.fold IN(1,2,3) ORDER BY e.id"))
     snapshot=[{"id":r["id"],"sha":r["sha"],"at":r["at"],"human_at":r["human_at"],
                "label":decision(r),"seed":r["seed"],"auto":r["auto"],"human":r["human"],
                "fold":r["fold"],"source":r["source"],"anchor":r["anchor"]} for r in rows]
@@ -843,13 +875,14 @@ def train(st,settings):
     if v2_gate:
         v2_snapshot={k:v for k,v in v2_gate.items() if k not in ("session_id",)}
         v2_snapshot["session_id"]=v2_session
-        v2_snapshot["reviewed_recordings"]=sum(any(r.get("source")!=SC.POLICY for r in g) for g in v2_reviews_by_sha.values())
+        v2_snapshot["reviewed_recordings"]=len(v2_reviews_by_sha)
         atomic_json(out/"tap_score_v2_reviews.json",[
             {k:r[k] for k in ("seq","sha","lo","hi","decision","reason","created")}
-            for group in v2_reviews_by_sha.values() for r in group if r.get("source")!=SC.POLICY
+            for group in v2_reviews_by_sha.values() for r in group
         ])
-        atomic_json(out/"smart_check.json",smart["summary"])
-        v2_snapshot["smart_check"]={k:smart["summary"][k] for k in ("verified","wrong_upper_share","checks_done","left_out_events")}
+    if v10c:
+        atomic_json(out/"v10_check.json",v10c_summary)
+        atomic_json(out/"v10_check_annotations.json",[r for group in v10c_reviews.values() for r in group])
     review_at_fit=st.get("review_revision",0)
     fit_at_fit=st.get("fit_revision",0)
     caps={k:float(settings.get(k,1.0)) for k in ("finger","fist","hand","other")}
@@ -865,7 +898,26 @@ def train(st,settings):
         # sampled matrices on disk; no duplicate giant arrays across trials.
         for shape in ("tight","wide"):
             train_progress(out,"prepare_"+shape,total=trials)
-            if v2_session:
+            if v10c:
+                meta={}
+                X,y,w,info=assemble(st,shape=="wide",matrix_meta=meta,v10_check=v10c_reviews)
+                atomic_json(out/"label_summary.json",{**matrices,shape:info})
+                if not info.get("trainable_events"):
+                    raise RuntimeError("V10 CHECK: no trainable TAP events")
+                print("PREFLIGHT PASSED",shape,"V10 CHECK trainable events",info["trainable_events"],
+                      "human YES",info["target_counts"].get("human_yes",0),"NO",info["target_counts"].get("human_no",0),
+                      "weight-0 annotations",info["target_counts"].get("human_uncertain",0),flush=True)
+                if feature_report is None:
+                    train_progress(out,"rfe_features",total=trials)
+                    names,feature_report=RF.select_features(X,y,meta["folds"],meta["hard"],RAW,work/"rfe",threads(),weights=w)
+                    validate_feature_schema_accessors(names)
+                    atomic_json(out/"selected_features.json",feature_report)
+                    print("RFE COMPLETE",len(names),"features",flush=True)
+                X=RF.transform(X,RF.base_columns(RAW),names)
+                np.save(work/f"{shape}_hard.npy",meta["hard"],allow_pickle=False)
+                info.update(selected_features=len(names))
+                del meta
+            elif v2_session:
                 meta={}
                 X,y,w,info=assemble(st,shape=="wide",v2_reviews_by_sha,v2_gate["run"],meta)
                 # Persist diagnostics BEFORE fitting. A failed preflight must
@@ -907,7 +959,7 @@ def train(st,settings):
         atomic_json(schema,{"feature_names":names,"feature_count":len(names),"feature_map":{str(i):n for i,n in enumerate(names)}})
         atomic_json(out/"label_summary.json",matrices)
         train_progress(out,"validation",total=trials)
-        val=validation_records(st,VALID,names=names) if v2_session else validation_records(st,VALID)
+        val=validation_records(st,VALID,names=names) if cont else validation_records(st,VALID)
         study=optuna.create_study(
             study_name="tap_event_regression",
             directions=["minimize","maximize","minimize"],
@@ -921,23 +973,23 @@ def train(st,settings):
             ("lgbm","wide",4,100,4.,2.),
             ("xgb","wide",4,80,6.,2.),
             ("lgbm","tight",3,144,6.,1.),
-        ] if v2_session else [("xgb","tight",3,100,1.5,1.)]
+        ] if cont else [("xgb","tight",3,100,1.5,1.)]
         for family,shape,depth,trees,core,hard in seeds[:trials]:
             seed=dict(target_shape=shape,max_depth=depth,n_estimators=trees,
                 core_weight=core,learning_rate=.10,
                 subsample=.9,colsample_bytree=.9,reg_lambda=2.,reg_alpha=.001)
-            if v2_session:seed.update(family=family,hard_weight=hard)
+            if cont:seed.update(family=family,hard_weight=hard)
             if family=="xgb":seed["min_child_weight"]=8.
             else:seed.update(num_leaves=8,min_child_samples=24)
             study.enqueue_trial(seed)
 
         def objective(trial):
-            family=trial.suggest_categorical("family",["xgb","lgbm"]) if v2_session else "xgb"
+            family=trial.suggest_categorical("family",["xgb","lgbm"]) if cont else "xgb"
             shape=trial.suggest_categorical("target_shape",["tight","wide"])
-            depth=trial.suggest_int("max_depth",2,5 if v2_session else 4)
-            trees=trial.suggest_int("n_estimators",24,192 if v2_session else 144,step=4)
-            core=trial.suggest_float("core_weight",.75 if v2_session else 1.5,12.,log=True)
-            hard=trial.suggest_float("hard_weight",.75,5.,log=True) if v2_session else 1.
+            depth=trial.suggest_int("max_depth",2,5 if cont else 4)
+            trees=trial.suggest_int("n_estimators",24,192 if cont else 144,step=4)
+            core=trial.suggest_float("core_weight",.75 if cont else 1.5,12.,log=True)
+            hard=trial.suggest_float("hard_weight",.75,5.,log=True) if cont else 1.
             params=dict(n_estimators=trees,max_depth=depth,
                 learning_rate=trial.suggest_float("learning_rate",.035,.20,log=True),
                 subsample=trial.suggest_float("subsample",.75,1.),
@@ -959,8 +1011,8 @@ def train(st,settings):
             train_progress(out,"optuna",len(reports),total=trials,trial=trial.number+1)
             X,y,w=[np.load(work/f"{shape}_{name}.npy",mmap_mode="r",allow_pickle=False) for name in ("X","y","w")]
             # Continuous weight schedule; no thresholded classification target.
-            weights=w*(1.+(core-1.)*y*y) if v2_session else w*np.where(y==1,core,1.)
-            if v2_session:
+            weights=w*(1.+(core-1.)*y*y) if cont else w*np.where(y==1,core,1.)
+            if cont:
                 hard_mask=np.load(work/f"{shape}_hard.npy",mmap_mode="r",allow_pickle=False)
                 weights*=np.where(hard_mask,hard,1.)
             model.fit(X,y,sample_weight=weights)
@@ -974,8 +1026,8 @@ def train(st,settings):
                 trial.set_user_attr("size_bytes",size)
                 print("OVER BUDGET",trial.number,size,flush=True)
                 raise optuna.TrialPruned("14 KiB budget")
-            m=metrics(model,val,"nominal",cadence_proxy=bool(v2_session))
-            stress=metrics(model,val,"stress",cadence_proxy=bool(v2_session))
+            m=metrics(model,val,"nominal",cadence_proxy=cont)
+            stress=metrics(model,val,"stress",cadence_proxy=cont)
             key=rank(m,stress,caps,size)
             protection={"nominal":cap_details(m,caps),"placement":cap_details(stress,caps)}
             row.update(nominal=m,placement=stress,passes_caps=bool(key[0]),rank_key=list(key),
@@ -992,7 +1044,7 @@ def train(st,settings):
             candidates.append((key,row,model_path))
             reports.append(row);atomic_json(out/"progress.json",reports)
             print("OPTUNA",trial.number+1,"/",trials,row["model"],size,
-                  "recall",m["recall"],"proxy_four" if v2_session else "four",m["four_fraction"],
+                  "recall",m["recall"],"proxy_four" if cont else "four",m["four_fraction"],
                   "strict_four",m["strict_four_observed_fraction"],"caps",key[0],
                   "stress_recall",stress["recall"],"violation",float(-key[1]),flush=True)
             print("PROTECTION",json.dumps(protection,separators=(",",":")),flush=True)
@@ -1033,31 +1085,31 @@ def train(st,settings):
         winner=selected[0]
         for name in ("TAP_EVENT.h","model.joblib","model_info.json"):
             shutil.copyfile(out/winner["folder"]/name,out/name)
-        report={"id":stamp,"pipeline":REGRESSION_POLICY,"winner":winner,"trials":reports,"caps":caps,
+        report={"id":stamp,"pipeline":V10_CHECK_POLICY if v10c else REGRESSION_POLICY,"winner":winner,"trials":reports,"caps":caps,
                 "size_bytes":winner["size_bytes"],"export":winner["export"],
                 "round":st.get("round"),"snapshot_sha256":digest((out/"events.json").read_bytes()),
                 "status":winner["status"],"review_revision":review_at_fit,"fit_revision":fit_at_fit,
-                "tap_score_v2_session":v2_session,"tap_score_v2_review":v2_snapshot,
+                "tap_score_v2_session":v2_session,"tap_score_v2_review":v2_snapshot,"v10_check":v10c_summary,
                 "label_snapshot":v2_snapshot,
                 "readiness":winner["readiness"],"selected_models":selected,
-                "search":{"method":"Optuna TPE multi-objective temporal regression (XGBoost and LightGBM)" if v2_session else "Optuna TPE temporal regression","requested_trials":trials,
+                "search":{"method":"Optuna TPE multi-objective temporal regression (XGBoost and LightGBM)" if cont else "Optuna TPE temporal regression","requested_trials":trials,
                     "completed_trials":len(reports),"within_budget":len(candidates),
                     "requested_models":TOP_MODELS,"exported_models":len(selected),
                     "export_errors":export_errors,"threshold_optimized":False},
                 "validation_fold":VALID,"final_fold":FINAL,
                 "reference":"fixed negative recording protocol; repaired pointer / rhythm / sensor proxy for positive event timing; fold 4 used for selection",
-                "target_policy":CT.TARGET_POLICY if v2_session else "legacy measured ACC core",
-                "feature_policy":RF.CONTINUOUS_POLICY if v2_session else "legacy fixed features",
+                "target_policy":(VC.POLICY+" + "+CT.TARGET_POLICY) if v10c else CT.TARGET_POLICY if v2_session else "legacy measured ACC core",
+                "feature_policy":RF.CONTINUOUS_POLICY if cont else "legacy fixed features",
                 "feature_count":len(names),
                 "label_diagnostics":matrices,
-                "four_sample_metric":("Cadence-adjusted 2–4 observed-row Q20 moving-mean proxy; strict four-row availability and success reported separately" if v2_session else "Strict four observed rows at nominal cadence; not verified device inference runs"),
+                "four_sample_metric":("Cadence-adjusted 2–4 observed-row Q20 moving-mean proxy; strict four-row availability and success reported separately" if cont else "Strict four observed rows at nominal cadence; not verified device inference runs"),
                 "peak_metric":"fraction of reference TAP events with a model readiness peak >= 0.98 in the event window",
                 "firmware":"Device rule remains four inference runs. Historical host logs lack verified inference counters; cadence-adjusted replay is approximate, gaps reset it, and no missing feature vectors are synthesized. FP exposure uses observed proxy duration; >=80% coverage per represented negative subtype. Firmware parity unverified; not deployed"}
         atomic_json(out/"report.json",report)
         st.set("latest_student",stamp)
         train_progress(out,"mining",len(reports),total=trials,exported=len(selected),export_total=TOP_MODELS)
-        if v2_session:
-            report["mining"]={"skipped":"TAP SCORE V2 owns the next active-learning anchor queue"}
+        if cont:
+            report["mining"]={"skipped":"V10 CHECK owns label checking" if v10c else "TAP SCORE V2 owns the next active-learning anchor queue"}
         else:
             try:
                 report["mining"]=mine_student(st,load(out/"model.joblib")["model"],stamp)

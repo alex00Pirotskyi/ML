@@ -107,9 +107,9 @@ def worker(st,action,settings):
             atomic_json(st.path/"job.json",{"status":"running","action":action,"started":time.time(),"pid":os.getpid()})
             # Automatic self-learning is independent of all previous review
             # policies. Do not migrate or mutate the old event database.
-            if action not in ("selflearn","tap_score_v2") and not (
+            if action not in ("selflearn","tap_score_v2","v10_check") and not (
                 (action=="train" and (settings.get("selflearn") or settings.get("tap_score_v2"))) or
-                (action=="regression" and settings.get("tap_score_v2_session"))
+                (action=="regression" and (settings.get("tap_score_v2_session") or settings.get("v10_check")))
             ):
                 apply_truth_policy(st)
             if action=="initialize":
@@ -129,6 +129,9 @@ def worker(st,action,settings):
             elif action=="tap_score_v2":
                 from .tap_score_v2 import generate
                 generate(st,settings.get("session_id"))
+            elif action=="v10_check":
+                from .v10_check import prepare
+                prepare(st)
             elif action=="verify":
                 if st.get("final_used"):raise RuntimeError("Final fold already opened")
                 refresh_acceptance(st)
@@ -144,7 +147,7 @@ def worker(st,action,settings):
                 train(st,settings)
             elif action=="regression":
                 st.set("active_student",None)
-                if not settings.get("tap_score_v2_session"):
+                if not (settings.get("tap_score_v2_session") or settings.get("v10_check")):
                     expand_impacts(st)
                     if st.get("fit_revision",0)!=st.get("teacher_fit_revision",-1):
                         teacher(st)
@@ -170,7 +173,7 @@ def worker(st,action,settings):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--state",type=Path,required=True)
-    p.add_argument("action",choices=["initialize","teacher","verify","train","regression","final","reference64","selflearn","tap_score_v2"])
+    p.add_argument("action",choices=["initialize","teacher","verify","train","regression","final","reference64","selflearn","tap_score_v2","v10_check"])
     p.add_argument("--settings",default="{}")
     a=p.parse_args()
     worker(State(a.state),a.action,json.loads(a.settings))

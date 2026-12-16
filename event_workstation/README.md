@@ -11,11 +11,13 @@ From the repo root on Ubuntu, in your existing Python venv:
     python -m pip install -r event_workstation/requirements.txt
     python -m event_workstation
 
-Python serves the browser UI and an authenticated API on 127.0.0.1:8765.
-On first startup, the web server immediately launches a background inventory,
-contact screening, candidate generation and initial teacher job. Use the
-printed access token. It is persisted in event_workstation/state/access-token
-(mode 600), so no need to regenerate it at every restart. Do not share it.
+Python serves the browser UI and its API on 127.0.0.1:8765. On 127.0.0.1 there
+is no token or login: only this computer (or your SSH tunnel) can connect, and
+requests addressed to any other host name are refused. On a server shared with
+other users, start it with --token to require the printed access token (kept in
+event_workstation/state/access-token, mode 600). On first startup, the web
+server immediately launches a background inventory, contact screening,
+candidate generation and initial teacher job.
 
 On your own Mac or Windows, open a second local terminal and forward the port
 through the same SSH hostname and username you already use:
@@ -39,6 +41,39 @@ a managed proxy instead; never expose the bare HTTP service publicly.
 If port 8765 is occupied by the old V1 process, Ctrl+C that old process first,
 or use --port 8767 and forward 8767 instead. Use --state to create separate
 experiments; the default is distinct from the V1 state.
+
+## V10 CHECK (recommended TAP regression workflow)
+
+Open the V10 CHECK tab (http://127.0.0.1:8765/v10-check). One page, no review
+sessions, no teacher model, no binary labels:
+
+1. **Prepare V10 labels.** Runs the deterministic V10 labeler
+   (claude_labeling/unified_tap_labeler_deterministic.py, unchanged) on every
+   checked development TAP/SWIPE recording (folds 1-3). The training targets
+   are V10's continuous `regression` profiles (Gaussian, sigma 2 rows) and
+   `tap_id`. Every candidate event goes into one of four groups per category:
+   V10 TAP with a clear impact, V10 TAP with a borderline impact (some V10 gate
+   passed by less than 25%), pointer press where V10 accepted no tap, and a
+   V10-strength ACC impact outside every press cycle.
+2. **Check.** Pages of 12 random events from one group: 1 TAP, 2 NOT TAP,
+   3 UNSURE, Enter saves. Each group is shuffled once with a fixed random key,
+   so the answers are always a simple random sample. A group is *kept* when it
+   is 95% sure that at most 5% of its V10 labels are wrong (its unchecked
+   events keep their V10 label) and *left out* when it is 95% sure that more
+   than 5% are wrong (its unchecked events get weight 0: neither TAP nor zero).
+   After 8 pages the estimate decides, so the whole check needs at most
+   8 groups x 96 events and usually a few hundred. Your answers always win:
+   TAP puts a V10-shaped TAP profile at the event, NOT TAP makes it zero,
+   UNSURE gives it weight 0.
+3. **Train** (enabled once every group is decided): the workstation's own
+   regression trainer, i.e. firmware feature extraction, RFE, Optuna trials
+   (XGBoost and LightGBM regressors in the 14 KiB budget), fold-4 model
+   selection and export to TAP_EVENT.h, downloadable from the page. Locked
+   negative recordings are all zero; their hard rows are picked by the ACC
+   impact envelope instead of a teacher model.
+
+State lives in event_workstation/state/v10_check (events, V10 arrays and
+decisions.sqlite3). Preparing again keeps your answers.
 
 ## Workflow
 
@@ -74,11 +109,8 @@ experiments; the default is distinct from the V1 state.
    This is a conservative iterative supervised teacher, not a free-running
    pseudo-label self-training loop. Uncertain events can remain unresolved.
 6. For the final peak-anchor workflow, open /tap-score-v2. Generate cross-fitted
-   review scores, then verify the labels on /tap-score-v2/check (LABEL CHECK):
-   random pages of 12 events per label group, 1 TAP / 2 NOT TAP / 3 UNSURE, until
-   every group is kept or left out (at most 8 pages per group, usually 25–30 pages
-   in total; see TAP_SCORE_V2.md). Training is blocked until the check is done.
-   Regenerate the scores once after checking. Train temporal regression
+   review scores, confirm a small number of peak anchors with YES / NO /
+   UNCERTAIN, then regenerate after a review batch. Train temporal regression
    from the latest session. A YES anchor is shifted to the nearby measured ACC
    maximum; the measured core receives target 1.0 and its onset/offset receive
    tapered readiness targets. A narrow core is not artificially widened.
