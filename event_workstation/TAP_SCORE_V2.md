@@ -8,15 +8,17 @@ in `tap_score_v2/`. Original recordings and prior model artifacts are not change
 
 1. Deterministic V10 impact localization, original `regression` confidence
    and `tap_id` identities. The active workflow does not consume `state`.
-2. Cross-fitted LightGBM **regressors**, trained on the original float profiles
-   corrected by saved human annotations. Review one likely missed event and one
-   suspect V10 event per recording; audits are also available.
+2. Cross-fitted LightGBM **regressors**, trained on original and placement-
+   augmented views (weights 1.0 and 0.7) of continuous float profiles corrected
+   by saved human annotations. Review one likely missed event and one suspect
+   V10 event per recording; audits and manual exact-point anchors are available.
 3. Freeze the reviewed continuous targets and associated sample weights.
 4. Extract standard firmware-compatible ACC/EMG diff, ratio and relative
    `cload_lite` candidates, with measured placement augmentation.
 5. Scalar regression RFE: screen continuous targets, remove near-identical
-   candidates, evaluate weighted RMSE/MAE on development file folds 1–3.
-   Fractional targets never become binary classes.
+   candidates, evaluate weighted RMSE/MAE on development file folds 1–3, and
+   enforce a hard maximum of 250 selected features at selection, training and
+   export. Fractional targets never become binary classes.
 6. Optuna trains XGBoost and LightGBM regressors on the continuous targets.
    Candidates compete on event recall, peak support, false activation caps,
    stress replay and static model bytes (14 KiB).
@@ -37,10 +39,14 @@ support. A model-only high-score hypothesis away from a V10 event is masked
 locally until reviewed, never automatically promoted. Explicit unknown
 intervals are excluded from loss.
 
-Human YES/NO/UNCERTAIN are event annotations. YES replaces a nearby matched
-V10 event or adds a missing event profile; NO corrects the associated event
-or local motion-only hypothesis to zero; UNCERTAIN masks the conflicting
-region. Preserve other events in the same recording. TAP and SWIPE are real
+Human YES/NO/UNCERTAIN are event annotations. The automatic queue proposes
+up to two high-information anchors per recording, and the operator can click
+any post-warmup sample on either plot to add an exact manual anchor. YES
+replaces a nearby matched V10 event or adds a missing event profile; NO
+corrects the associated event or local motion-only hypothesis to zero;
+UNCERTAIN masks the conflicting region. Preserve other events in the same
+recording. Create a new uniquely named session to start with no prior V2
+decisions; existing sessions retain their saved labels and undo history. TAP and SWIPE are real
 tap sources; FINGER, WRIST, ARM, BAND and NOTHING remain zero-valued negative
 recordings. No artificial sensor samples or inferred missing firmware runs.
 
@@ -55,9 +61,12 @@ excluded from fitting for feature history warmup.
 ## Migration
 
 Old binary score runs can still be inspected and their reviews remain valid,
-but cannot start the active continuous trainer. Resume the same session and
-regenerate cross-fitted TAP scores once after upgrading. There is no need to
-redo manual review. Subsequent training requires a fresh score revision.
+but cannot start the active continuous trainer. The earlier continuous teacher
+score policy remains viewable but is stale for training after the matched
+augmentation update. Regenerate cross-fitted TAP scores once before training;
+saved human decisions remain valid and do not need to be repeated. A new
+uniquely named session starts from an empty V2 review set. Subsequent training
+requires a fresh score revision.
 The separate legacy workflows are retained for historical reproducibility;
 continuous score artifacts cannot enter their binary label writer.
 
@@ -81,4 +90,9 @@ continuous score artifacts cannot enter their binary label writer.
 Useful logs: `TAP SCORE V2 COMPLETE`, `TARGET COVERAGE`,
 `PREFLIGHT PASSED`, `[rfe] regression`, `RFE COMPLETE`, `OPTUNA`,
 `PROTECTION`. Review provenance and labels are retained in the original
-session. Reports record the continuous score, target and feature policies.
+session. Reports record the continuous score, target and feature policies, the teacher
+augmentation mix, and the selected feature count with its 250-feature hard
+ceiling. RFE is a continuous-regression screening stage; Optuna's final
+candidate ranking uses event recall, near-one peak support, the cadence-
+adjusted observed replay proxy, double-tap pair success, false-activation caps
+under nominal and placement stress, and model size.
