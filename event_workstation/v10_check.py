@@ -8,7 +8,10 @@ continuous regression trainer. One page, no sessions, no teacher model, no binar
 2. Check: every candidate event is in one group, per category (TAP / SWIPE):
      v10_clear        V10 TAP, every acceptance gate passed by >= 25%        V10 target: TAP profile
      v10_borderline   V10 TAP, some gate passed by less than 25%             V10 target: TAP profile
-     press_no_tap     pointer press where V10 accepted no impact            V10 target: 0
+     press_*          pointer press where V10 accepted no impact, split by V10's reason:
+                      press_spread (strong impact, only the one-axis gates failed),
+                      press_weak (a strength gate failed), press_short (press under
+                      8 rows, never analysed), press_other              V10 target: 0
      impact_no_press  V10-strength ACC impact outside every press cycle      V10 target: 0
    Each group is shuffled once with a fixed random key and checked page by page (12 events): the
    answered events are always a simple random sample of the group. A group is
@@ -16,6 +19,9 @@ continuous regression trainer. One page, no sessions, no teacher model, no binar
      left out  95% sure more than 5% are wrong: unanswered events get weight 0 in training
      decided by its estimate after 8 pages, so the work is bounded (8 groups x 8 pages at most).
    NOT TAP / UNSURE count as wrong for a V10 TAP; TAP / UNSURE count as wrong for a V10 zero.
+   A V10-zero group can also become TAP: 95% sure at most 5% of its events are NOT TAP / UNSURE;
+   its unanswered events then get a V10-shaped TAP profile at the event (weight 1). A zero group
+   that is clearly mixed (both shares above 5%) is left out.
 3. Train: V10 targets corrected by the answers (continuous_tap.build: YES = TAP profile at the
    event, NO = zero, UNSURE = weight 0) and with left-out groups at weight 0, through the standard
    continuous regression trainer (feature extraction, RFE, Optuna trials, export).
@@ -51,11 +57,30 @@ DRAWS = 4000
 GROUPS = (
     ("v10_clear", "V10 TAP, clear impact", 1),
     ("v10_borderline", "V10 TAP, borderline impact", 1),
-    ("press_no_tap", "Press, V10 found no tap", 0),
+    ("press_spread", "Press, V10 rejected: impact not on one axis", 0),
+    ("press_weak", "Press, V10 rejected: weak impact", 0),
+    ("press_short", "Press, V10 skipped: press under 8 rows", 0),
+    ("press_other", "Press, V10 rejected: other reason", 0),
     ("impact_no_press", "Impact without press", 0),
 )
+SPREAD_GATES = {"dominance", "dominant_score_share", "dominant_rows_fraction", "swipe_dominance"}
+STRENGTH_GATES = {"dominant_rest_ratio", "dominant_rest_score", "total_rest_ratio", "total_rest_score", "prominence",
+                  "support", "swipe_dominant_ratio", "swipe_dominant_score", "swipe_total_ratio", "swipe_prominence"}
 GROUP_NAME = {g: name for g, name, _ in GROUPS}
 V10_TARGET = {g: v for g, _, v in GROUPS}
+
+
+def press_group(reason):
+    """Sub-group of a press V10 did not accept, from its rejection reason (complete gate names only)."""
+    import re
+    gates = {m.group(1) for m in re.finditer(r"([a-z_]+)\s*[<>]", str(reason or ""))}
+    if "press_phase" in gates:
+        return "press_short"
+    if gates & STRENGTH_GATES:
+        return "press_weak"
+    if gates and gates <= SPREAD_GATES:
+        return "press_spread"
+    return "press_other"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS decision(
@@ -183,7 +208,7 @@ def recording(df, path, kind):
                     min(len(t) - 1, int(r["press_index"]) + int(V10.EXPECTED_PEAK_OFFSET_FROM_PRESS))
             if t[k] < WARMUP_MS:
                 continue
-            events.append(dict(group="press_no_tap", anchor=k, lo=min(lo, k), hi=max(hi, k), margin=None,
+            events.append(dict(group=press_group(r["reason"]), anchor=k, lo=min(lo, k), hi=max(hi, k), margin=None,
                                reason=str(r["reason"])[:120],
                                key=f"press:{int(round(t[int(r['press_index'])]))}"))
     for k in impacts_outside_presses(t, out, reports):
@@ -252,6 +277,9 @@ def events(st):
     data = read_json(path)
     if not data or data.get("policy") != POLICY:
         raise RuntimeError("Prepare the V10 labels first")
+    for e in data["events"]:
+        if e["group"] == "press_no_tap":               # prepared before the press sub-groups
+            e["group"] = press_group(e.get("reason"))
     _EVENTS[str(path)] = (stamp, data["events"])
     return data["events"]
 
@@ -320,17 +348,25 @@ def _beta(q, k, e):
     return float(beta.ppf(q, e + 0.5, k - e + 0.5))
 
 
-def _verdict(k, wrong, unchecked):
+def _verdict(k, wrong, unchecked, flip=None):
+    """kept / left out / checking / done; for a V10-zero group also TAP (`flip` = NOT TAP + UNSURE
+    answers, the errors if its events were labeled TAP)."""
     if unchecked == 0:
         return "done"
     if k < MIN_CHECKS:
         return "checking"
     if _beta(0.95, k, wrong) <= TOLERANCE:
         return "kept"
-    if _beta(0.05, k, wrong) > TOLERANCE:
+    if flip is not None and _beta(0.95, k, flip) <= TOLERANCE:
+        return "TAP"
+    if _beta(0.05, k, wrong) > TOLERANCE and (flip is None or _beta(0.05, k, flip) > TOLERANCE):
         return "left out"
     if k >= MAX_PAGES * PAGE:
-        return "kept" if wrong / k <= TOLERANCE else "left out"
+        if wrong / k <= TOLERANCE:
+            return "kept"
+        if flip is not None and flip / k <= TOLERANCE:
+            return "TAP"
+        return "left out"
     return "checking"
 
 
@@ -350,6 +386,7 @@ def summarize(evs, ans, kinds=("TAP", "SWIPE")):
             sample = decided[:k]
             yes = sum(d == 1 for d in sample); no = sum(d == 0 for d in sample); unsure = sum(d == -1 for d in sample)
             wrong = (no if v10 == 1 else yes) + unsure
+            flip = None if v10 == 1 else no + unsure       # errors if this zero group were labeled TAP
             for e, d in zip(ev[:k], sample):
                 c = by_subtype[(kind, e.get("subtype", ""))]
                 c["checked"] += 1; c["wrong"] += int((d != 1) if v10 == 1 else (d != 0))
@@ -360,15 +397,22 @@ def summarize(evs, ans, kinds=("TAP", "SWIPE")):
                         wrong_rate=wrong / k if k else None,
                         wrong_lower=_beta(0.05, k, wrong) if k else 0.0,
                         wrong_upper=_beta(0.95, k, wrong) if k else 1.0,
-                        status=_verdict(k, wrong, unchecked),
+                        tap_rate=yes / k if k and v10 == 0 else None,
+                        status=_verdict(k, wrong, unchecked, flip),
                         next_keys=[e["key"] for e, d in zip(ev, decided) if d is None][:PAGE])
-            item["_draw"] = rng.beta(wrong + 0.5, k - wrong + 0.5, DRAWS) if k else rng.uniform(0, 1, DRAWS)
+            width = item["wrong_upper"] - item["wrong_lower"]
+            if flip is not None:
+                width = max(width, (_beta(0.95, k, flip) - _beta(0.05, k, flip)) if k else 1.0)
+            item["_width"] = width
+            err = flip if item["status"] == "TAP" else wrong    # errors of the label that training uses
+            item["_draw"] = rng.beta(err + 0.5, k - err + 0.5, DRAWS) if k else rng.uniform(0, 1, DRAWS)
             groups.append(item)
     kept = [g for g in groups if g["status"] != "left out"]
     wrong_draws = sum((g["unchecked"] * g["_draw"] for g in kept), np.zeros(DRAWS))
+    widths = {(g["kind"], g["group"]): g.pop("_width") for g in groups}
     for g in groups:
         g.pop("_draw")
-    verified = all(g["status"] in ("kept", "left out", "done") for g in groups)
+    verified = all(g["status"] in ("kept", "left out", "done", "TAP") for g in groups)
     ready = all(g["checked"] >= MIN_CHECKS or g["status"] == "done" for g in groups)
     trusted = sum(g["unchecked"] for g in kept) + sum(g["answered"] for g in groups)
     open_groups = [g for g in groups if g["status"] == "checking" and g["next_keys"]]
@@ -376,13 +420,14 @@ def summarize(evs, ans, kinds=("TAP", "SWIPE")):
     if open_groups:
         fresh = [g for g in open_groups if g["checked"] < MIN_CHECKS]
         g = max(fresh, key=lambda g: g["unchecked"]) if fresh else \
-            max(open_groups, key=lambda g: g["unchecked"] * (g["wrong_upper"] - g["wrong_lower"]))
+            max(open_groups, key=lambda g: g["unchecked"] * widths[(g["kind"], g["group"])])
         nxt = dict(kind=g["kind"], group=g["group"])
     return dict(policy=POLICY, groups=groups, verified=bool(verified), estimate_ready=bool(ready),
                 checks_done=int(sum(g["answered"] for g in groups)),
                 pages_left=int(sum(max(1, MAX_PAGES - g["checked"] // PAGE) for g in groups if g["status"] == "checking")),
                 trusted_events=int(trusted), events=len(evs),
                 left_out_events=int(sum(g["unchecked"] for g in groups if g["status"] == "left out")),
+                tap_by_sample_events=int(sum(g["unchecked"] for g in groups if g["status"] == "TAP")),
                 wrong_expected=float(np.mean(wrong_draws)), wrong_upper=float(np.quantile(wrong_draws, 0.95)),
                 subtypes=[dict(kind=k, subtype=s, checked=int(c["checked"]), wrong=int(c["wrong"]))
                           for (k, s), c in sorted(by_subtype.items())],
@@ -438,12 +483,22 @@ def training_annotations(st):
     ans = answers(st)
     s = summarize(evs, ans)
     out_groups = {(g["kind"], g["group"]) for g in s["groups"] if g["status"] == "left out"}
+    tap_groups = {(g["kind"], g["group"]) for g in s["groups"] if g["status"] == "TAP"}
     by_sha = defaultdict(list)
     seq = 0
     ids_of = {}
     for e in evs:
         d = ans.get(e["key"])
         left = d is None and (e["kind"], e["group"]) in out_groups
+        sampled_tap = d is None and (e["kind"], e["group"]) in tap_groups
+        if sampled_tap:
+            # A press group that the checks showed to be TAP: a V10-shaped TAP profile at the
+            # event with the weight of an ordinary V10 label.
+            seq += 1
+            k = int(e["anchor"])
+            by_sha[e["sha"]].append(dict(seq=seq, sha=e["sha"], lo=k, hi=k, decision=1, reason="TAP", positive=[k, k],
+                                         weight=1.0, source="group_tap"))
+            continue
         if d is None and not left:
             continue
         seq += 1
@@ -467,8 +522,8 @@ def training_annotations(st):
         by_sha[e["sha"]].append(dict(seq=seq, sha=e["sha"], lo=lo, hi=hi, decision=-1 if left else int(d),
                                      reason="LEFT_OUT" if left else {1: "TAP", 0: "OTHER", -1: "UNCERTAIN"}[int(d)],
                                      positive=[k, k] if d == 1 else [], source="human" if not left else "left_out"))
-    summary = {k: s[k] for k in ("verified", "checks_done", "trusted_events", "left_out_events", "wrong_expected",
-                                 "wrong_upper", "tolerance", "max_pages")}
+    summary = {k: s[k] for k in ("verified", "checks_done", "trusted_events", "left_out_events", "tap_by_sample_events",
+                                 "wrong_expected", "wrong_upper", "tolerance", "max_pages")}
     summary.update(policy=POLICY, groups=[{k: g[k] for k in ("kind", "group", "events", "checked", "wrong", "status")}
                                           for g in s["groups"]],
                    human_yes=sum(d == 1 for d in ans.values()), human_no=sum(d == 0 for d in ans.values()),

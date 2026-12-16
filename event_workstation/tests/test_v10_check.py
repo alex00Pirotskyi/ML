@@ -90,7 +90,8 @@ def test_recording_groups_every_candidate(monkeypatch):
     assert by["tap:1800"]["group"] == "v10_clear" and by["tap:2400"]["group"] == "v10_borderline"
     assert (by["tap:1800"]["lo"], by["tap:1800"]["hi"]) == (294, 306)
     # A rejected press: V10's own candidate peak, otherwise the strongest ACC impact in its search window.
-    assert by["press:2880"]["group"] == "press_no_tap" and by["press:2880"]["anchor"] == 486
+    assert by["press:2880"]["group"] == "press_spread" and by["press:2880"]["anchor"] == 486
+    assert by["press:3240"]["group"] == "press_other"
     assert by["press:3240"]["anchor"] == 560 and (by["press:3240"]["lo"], by["press:3240"]["hi"]) == (540, 575)
     # Impacts outside presses: 305 belongs to the press at 300 and 702 is within 100 ms of 700.
     assert by["impact:1500"]["anchor"] == 250 and by["impact:4200"]["anchor"] == 700
@@ -125,15 +126,15 @@ def answer_pages(ev, oracle, limit=200):
 
 
 def test_clean_groups_are_kept_and_bad_groups_left_out_within_the_page_cap():
-    ev = fake_events({"v10_clear": 3000, "v10_borderline": 900, "press_no_tap": 700, "impact_no_press": 500})
+    ev = fake_events({"v10_clear": 3000, "v10_borderline": 900, "press_other": 700, "impact_no_press": 500})
     rng = np.random.default_rng(1)
     truth = {e["key"]: (1 if rng.random() < .99 else 0) if e["group"] == "v10_clear" else
              (1 if rng.random() < .9 else 0) if e["group"] == "v10_borderline" else
-             (1 if rng.random() < .6 else 0) if e["group"] == "press_no_tap" else 0 for e in ev}
+             (1 if rng.random() < .6 else 0) if e["group"] == "press_other" else 0 for e in ev}
     s, ans, pages = answer_pages(ev, lambda e: truth[e["key"]])
     status = {g["group"]: g["status"] for g in s["groups"]}
     assert status["v10_clear"] == "kept" and status["impact_no_press"] == "kept"
-    assert status["v10_borderline"] == "left out" and status["press_no_tap"] == "left out"
+    assert status["v10_borderline"] == "left out" and status["press_other"] == "left out"   # a mixed press group
     assert s["verified"] and pages <= 4 * VC.MAX_PAGES
     assert s["checks_done"] == pages * VC.PAGE
     # Every answered set is a prefix of the group's fixed random order.
@@ -238,7 +239,7 @@ def test_left_out_groups_get_weight_zero(tmp_path):
     ev = fake_events({"press_no_tap": 40})
     prepared(st, ev)
     first = sorted(ev, key=lambda e: e["order"])[:VC.PAGE]
-    VC.save(st, [dict(key=e["key"], decision=1, request=f"left-{i:05d}") for i, e in enumerate(first)])
+    VC.save(st, [dict(key=e["key"], decision=1 if i % 3 else 0, request=f"left-{i:05d}") for i, e in enumerate(first)])
     s = VC.status(st)
     assert s["groups"][0]["status"] == "left out" and s["verified"]
     reviews, summary = VC.training_annotations(st)
@@ -338,3 +339,48 @@ def test_trainer_rejects_an_invalid_budget(tmp_path):
     for bad in (2, 101, True, 14.5):
         with pytest.raises(ValueError, match="budget"):
             REG.train(st, {"v10_check": True, "trials": 1, "budget_kib": bad})
+
+
+def test_press_reasons_split_into_sub_groups():
+    assert VC.press_group("dominance<1.15") == "press_spread"
+    assert VC.press_group("dominance<1.15;swipe_dominance<1.25") == "press_spread"
+    assert VC.press_group("dominant_rest_ratio<1.5;dominant_rest_score<6;total_rest_ratio<1.2;total_r") == "press_weak"
+    assert VC.press_group("dominance<1.15;swipe_dominant_score<8") == "press_weak"
+    assert VC.press_group("press_phase<8") == "press_short"
+    assert VC.press_group("swipe_impact_width>12") == "press_other"
+    assert VC.press_group("") == "press_other" and VC.press_group(None) == "press_other"
+
+
+def test_a_press_group_of_taps_becomes_tap_by_sample(tmp_path):
+    st = E.State(tmp_path)
+    ev = fake_events({"press_no_tap": 200})
+    for e in ev:
+        e["reason"] = "dominance<1.15"               # prepared before the sub-groups existed
+    prepared(st, ev)
+    order = sorted(ev, key=lambda e: e["order"])
+    i = 0
+    while True:
+        g = VC.status(st)["groups"][0]
+        if g["status"] != "checking":
+            break
+        page = order[i:i + VC.PAGE]
+        VC.save(st, [dict(key=e["key"], decision=1, request=f"flip-{n:03d}-{i:04d}") for n, e in enumerate(page)])
+        i += VC.PAGE
+    assert g["group"] == "press_spread" and g["status"] == "TAP" and g["checked"] == 48
+    s = VC.status(st)
+    assert s["verified"] and s["tap_by_sample_events"] == 200 - 48
+    reviews, summary = VC.training_annotations(st)
+    group_taps = [r for r in reviews[SHA] if r["source"] == "group_tap"]
+    assert len(group_taps) == 152 and all(r["decision"] == 1 and r["weight"] == 1. for r in group_taps)
+    assert summary["tap_by_sample_events"] == 152 and summary["human_yes"] == 48
+    y, w, _, stats = CT.build(np.arange(ROWS) * DT, np.zeros(ROWS, np.float32), np.zeros(ROWS, np.int64),
+                              reviews[SHA], "TAP", None)
+    k = group_taps[0]["lo"]
+    human = next(r for r in reviews[SHA] if r["source"] == "human")["lo"]
+    assert y[k] == 1. and w[k] == 1. and y[human] == 1. and w[human] == 3.
+    assert stats["human_v2_usable"] == 200
+    # One NOT TAP among the first page keeps it checking; a mixed group is left out.
+    st2 = E.State(tmp_path / "mixed")
+    prepared(st2, ev)
+    VC.save(st2, [dict(key=e["key"], decision=1 if n % 2 else 0, request=f"mix-{n:05d}") for n, e in enumerate(order[:12])])
+    assert VC.status(st2)["groups"][0]["status"] == "left out"

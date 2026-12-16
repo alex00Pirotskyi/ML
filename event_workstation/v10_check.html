@@ -49,7 +49,7 @@ pre{background:#111418;border-radius:8px;padding:10px;max-height:260px;overflow:
  <table><thead><tr><th>Category</th><th>Group</th><th>V10 label</th><th>Events</th><th>Checked</th><th>TAP</th><th>Not TAP</th><th>Unsure</th><th>Wrong share (95% range)</th><th>Unchecked</th><th>Status</th><th></th></tr></thead><tbody id="groups"></tbody></table>
  <details id="subtypeBox" hidden><summary class="small">Your answers by subtype (random checks only)</summary>
   <table><thead><tr><th>Category</th><th>Subtype</th><th>Checked</th><th>Wrong</th><th>Wrong share</th></tr></thead><tbody id="subtypes"></tbody></table></details>
- <p class="small"><b>Check more</b> keeps checking a decided group in the same random order. In a left-out group every answer turns a weight-0 event into a real label, so TAP answers there add taps V10 missed. Each group is checked with random events, one page at a time, until it is decided. <b>kept</b>: 95% sure at most 5% of its V10 labels are wrong; its unchecked events keep their V10 label. <b>left out</b>: 95% sure more than 5% are wrong; its unchecked events get weight 0 in training (neither TAP nor zero). After 8 pages the estimate decides, so a group never needs more than 96 checks. Your answers always win over V10: TAP adds the V10-shaped TAP profile at the line, NOT TAP makes it zero, UNSURE gives it weight 0.</p>
+ <p class="small"><b>Check more</b> keeps checking a decided group in the same random order. In a left-out group every answer turns a weight-0 event into a real label, so TAP answers there add taps V10 missed. Each group is checked with random events, one page at a time, until it is decided. <b>kept</b>: 95% sure at most 5% of its V10 labels are wrong; its unchecked events keep their V10 label. <b>left out</b>: 95% sure more than 5% are wrong; its unchecked events get weight 0 in training (neither TAP nor zero). <b>TAP (by sample)</b>: a press group V10 rejected where 95% sure at most 5% of the events are NOT TAP or UNSURE; its unchecked events become taps (a V10-shaped TAP profile at the line). A press group is left out only when it is clearly mixed. After 8 pages the estimate decides, so a group never needs more than 96 checks. Your answers always win over V10: TAP adds the V10-shaped TAP profile at the line, NOT TAP makes it zero, UNSURE gives it weight 0.</p>
  </div>
 </section>
 
@@ -131,18 +131,20 @@ function renderCheck(d){
  $('verdict').textContent=s.verified?'Labels verified ✓':'Not verified yet: '+open+' group'+(open===1?'':'s')+' undecided, at most '+num(s.pages_left)+' more page'+(s.pages_left===1?'':'s');
  $('verdict').className='verdict '+(s.verified?'ok':'todo');$('s2').className='step'+(s.verified?' ok':'');
  $('verdictInfo').textContent=(s.verified?'Every group is decided. You can train. ':'The next page comes from the undecided group where it settles the most. ')
-  +(s.estimate_ready?'Estimated wrong V10 labels left in training: '+num(Math.round(s.wrong_expected))+', at most '+num(Math.round(s.wrong_upper))+' with 95% confidence. Left out (weight 0): '+num(s.left_out_events)+' events.'
+  +(s.estimate_ready?'Estimated wrong V10 labels left in training: '+num(Math.round(s.wrong_expected))+', at most '+num(Math.round(s.wrong_upper))+' with 95% confidence. Left out (weight 0): '+num(s.left_out_events)+' events.'+(s.tap_by_sample_events?' Press events labeled TAP by sample: '+num(s.tap_by_sample_events)+'.':'')
    :'The estimate of wrong labels appears once every group has its first page.');
  const total=s.checks_done+12*(s.pages_left||0);
  meter($('meterFill'),$('meterFill').parentNode,total?s.checks_done/total:1,s.verified);
  $('metrics').replaceChildren(metric('Checks done',num(s.checks_done)),metric('Pages left (at most)',num(s.pages_left)),
   metric('Events kept in training',num(s.trusted_events)),metric('Left out (weight 0)',num(s.left_out_events)),
+  metric('Taps added by sample',num(s.tap_by_sample_events||0)),
   metric('Wrong (estimate)',s.estimate_ready?num(Math.round(s.wrong_expected)):'—'),metric('Wrong (95% upper)',s.estimate_ready?num(Math.round(s.wrong_upper)):'—'));
  const body=$('groups');body.replaceChildren();
  for(const g of s.groups){const tr=document.createElement('tr');
   const range=g.checked?pct(g.wrong_rate)+' ('+pct(g.wrong_lower)+'–'+pct(g.wrong_upper)+')':'—';
-  const cls=(g.status==='kept'||g.status==='done')?'status-kept':g.status==='left out'?'status-left':'status-checking';
-  cells(tr,[[g.kind],[g.name],[g.v10_target==='TAP'?'TAP profile':'zero'],[num(g.events)],[num(g.checked)],[num(g.yes)],[num(g.no)],[num(g.unsure)],[range],[num(g.unchecked)],[g.status,cls]]);
+  const cls=(g.status==='kept'||g.status==='done'||g.status==='TAP')?'status-kept':g.status==='left out'?'status-left':'status-checking';
+  const label=g.v10_target==='TAP'?'TAP profile':g.status==='TAP'?'zero → TAP':'zero';
+  cells(tr,[[g.kind],[g.name],[label],[num(g.events)],[num(g.checked)],[num(g.yes)],[num(g.no)],[num(g.unsure)],[range],[num(g.unchecked)],[g.status==='TAP'?'TAP (by sample)':g.status,cls]]);
   const td=document.createElement('td');
   if(g.status!=='checking'&&g.unchecked>0){const b=document.createElement('button');b.textContent='Check more';b.className='small';b.style.padding='4px 8px';
    b.title=g.status==='left out'?'Every answer here turns a weight-0 event into a real label (TAP answers add taps V10 missed)':'More random checks of this group';

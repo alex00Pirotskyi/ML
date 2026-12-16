@@ -205,8 +205,12 @@ def build(t,seed,ids,reviews,kind,score=None,flat=False):
         ix,val=profile(t,k,cadence,left,right,flat)
         keep=~(explicit_no[ix]|explicit_unknown[ix])
         ix,val=ix[keep],val[keep]
-        y[ix]=val;w[ix]=3.
-        y[k]=1.;w[k]=3.
+        # A direct human answer weighs 3; a label inferred for a whole checked
+        # group (V10 CHECK) may carry the weight of an ordinary V10 label.
+        weight=float(review.get("weight",3.))
+        if not 0.<weight<=3.:raise ValueError("Invalid review weight")
+        y[ix]=val;w[ix]=weight
+        y[k]=1.;w[k]=weight
         stats["human_v2_usable"]+=1
         high=int(np.count_nonzero(val>=.85))
         full=high>=cadence.window
