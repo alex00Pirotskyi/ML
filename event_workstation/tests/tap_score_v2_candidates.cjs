@@ -11,8 +11,15 @@ assert.notEqual(end, -1, 'computeCandidates must have a closing brace');
 const source = html.slice(start, end + 2);
 const computeCandidates = vm.runInNewContext('(' + source + ')');
 
-function fixture(kind, score, baseline, reviews = []) {
-  return { record: { kind }, score, baseline, reviews };
+const manualStart = html.indexOf('function manualCandidate(data,index){');
+assert.notEqual(manualStart, -1, 'manualCandidate must exist in the review page');
+const manualEnd = html.indexOf('\n}', manualStart);
+assert.notEqual(manualEnd, -1, 'manualCandidate must have a closing brace');
+const manualSource = html.slice(manualStart, manualEnd + 2);
+const manualCandidate = vm.runInNewContext('(' + manualSource + ')');
+
+function fixture(kind, score, baseline, reviews = [], t = null) {
+  return { record: { kind }, score, baseline, reviews, ...(t ? { t } : {}) };
 }
 function zeros(n, value = 0) { return Array(n).fill(value); }
 function setRange(a, lo, hi, value) {
@@ -149,3 +156,35 @@ assert.match(html, /const missed=out\.filter/);
 assert.match(html, /if\(chosen\.length>=2\)break/,
   'review must be capped at two anchor decisions per recording');
 console.log('TAP SCORE V2 peak anchors, review budget and auto-agreement checks passed');
+
+
+
+{
+  const score = zeros(64, 0.1);
+  const baseline = zeros(64);
+  const t = Array.from({ length: 64 }, (_, i) => i < 20 ? i * 4.4 : 1100 + (i - 20) * 4.4);
+  const data = fixture('TAP', score, baseline, [], t);
+  const anchor = manualCandidate(data, 40);
+  assert.equal(anchor.lo, 40);
+  assert.equal(anchor.hi, 40);
+  assert.equal(anchor.peak, 40);
+  assert.equal(anchor.source, 'manual');
+  assert.equal(manualCandidate(data, 5), null, 'feature-history warmup cannot be labeled');
+  data.reviews = [{ lo: 40, hi: 40 }];
+  assert.equal(manualCandidate(data, 40), null, 'saved anchors cannot be silently overwritten');
+}
+
+{
+  const score = zeros(64, 0.1);
+  const baseline = zeros(64);
+  baseline[5] = 1;
+  baseline[40] = 1;
+  const t = Array.from({ length: 64 }, (_, i) => i < 20 ? i * 4.4 : 1100 + (i - 20) * 4.4);
+  const result = computeCandidates(fixture('TAP', score, baseline, [], t));
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0].peak, 40, 'pre-warmup seed events are not sent for review');
+}
+
+assert.match(html, /selectManualAnchor\(k\)/, 'plots must support manual exact anchors');
+assert.match(html, /selectManualAnchor\(viewCenter\)/, 'keyboard M must place an anchor at the current center');
+console.log('TAP SCORE V2 manual anchors and warmup protection checks passed');
