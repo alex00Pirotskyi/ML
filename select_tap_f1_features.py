@@ -38,7 +38,7 @@ import tap_f1_features as F  # noqa: E402
 N_SCREEN = 500             # pairs that go on to the RFE (with every base input)
 TWIN_RHO = 0.98
 MIN_KEEP = 40
-MAX_KEEP = 250             # the trainer selects at most 254
+MAX_KEEP = 250             # hard maximum for continuous-regression and binary selection
 TOL = 0.002                # at least this much average precision a smaller set may lose against the best round
 BLOCK = 128
 MI_BINS = 32
@@ -340,11 +340,13 @@ def select_regression(base, y, fold, base_cols, candidates, weights, *, threads=
         mae=float(np.average(np.mean(np.abs(d),axis=1),weights=weights[va]))
         return -rmse,mae,gain/max(gain.sum(),1e-12)
     chosen,rounds,vals=rfe(X,y,fold,names,threads,log,scorer=scorer,min_keep=min(20 if scalar else 4,len(names)),
-                           max_keep=254,tolerance=.005,regression=True)
+                           max_keep=MAX_KEEP,tolerance=.005,regression=True)
+    if len(chosen["inputs"]) > MAX_KEEP:
+        raise RuntimeError(f"Regression RFE selected {len(chosen['inputs'])} features; hard maximum is {MAX_KEEP}")
     pos={n:i for i,n in enumerate(candidates)}
     for row in rounds:
         row["inputs"]=sorted(row["inputs"],key=pos.__getitem__)
     report=dict(task="scalar_regression" if scalar else "multioutput_regression",n_candidates=len(candidates),n_screened=len(order),
-                n_after_twins=len(names),validation_folds=vals,chosen_n=chosen["n"],
+                n_after_twins=len(names),validation_folds=vals,max_features=MAX_KEEP,chosen_n=chosen["n"],
                 chosen_rmse=chosen["rmse"],rounds=rounds,selected=chosen["inputs"])
     return chosen["inputs"],report
