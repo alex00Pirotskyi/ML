@@ -51,7 +51,8 @@ sessions, no teacher model, no binary labels:
    (claude_labeling/unified_tap_labeler_deterministic.py, unchanged) on every
    checked development TAP/SWIPE recording (folds 1-3). The training targets
    are V10's continuous `regression` profiles (Gaussian, sigma 2 rows) and
-   `tap_id`. Every candidate event goes into one of four groups per category:
+   `tap_id`. TAP candidates are grouped as clear, borderline, rejected press,
+   or off-press impact; SWIPE adds a separate stricter motion-artifact audit:
    V10 TAP with a clear impact, V10 TAP with a borderline impact (some V10 gate
    passed by less than 25%), pointer press where V10 accepted no tap, and a
    V10-strength ACC impact outside every press cycle. Accepted SWIPE events
@@ -65,7 +66,7 @@ sessions, no teacher model, no binary labels:
    events keep their V10 label) and *left out* when it is 95% sure that more
    than 5% are wrong (its unchecked events get weight 0: neither TAP nor zero).
    After 8 pages the estimate decides, so the whole check needs at most
-   8 groups x 96 events and usually a few hundred. Your answers always win:
+   9 active groups x 96 events and usually a few hundred. Your answers always win:
    TAP puts a V10-shaped TAP profile at the event, NOT TAP makes it zero,
    UNSURE gives it weight 0.
 3. **Train** (enabled once every group is decided): the workstation's own

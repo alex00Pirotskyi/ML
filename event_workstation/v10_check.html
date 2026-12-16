@@ -229,6 +229,7 @@ function render(){
   if(it.positive_candidate&&['strong','mid','soft'].includes(it.magnitude)){
    const flag=document.createElement('label');flag.className='mismatch-flag';
    const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!magnitudeMismatch[it.key];
+   cb.onclick=ev=>ev.stopPropagation();
    cb.onchange=ev=>{magnitudeMismatch[it.key]=ev.target.checked;if(ev.target.checked)answers[it.key]=1;else delete magnitudeMismatch[it.key];render()};
    flag.append(cb,document.createTextNode('Strength mismatch'));cap.append(flag);
   }

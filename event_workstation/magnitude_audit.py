@@ -88,4 +88,4 @@ def balance_positive_weights(y, weights, kinds, magnitudes, mismatch=None,
             "status": "balanced" if len(masses) >= 2 else "not_enough_magnitude_groups",
             "factor_bounds": [float(min_factor), float(max_factor)],
         }
-    return out.astype(np.asarray(weights).dtype, copy=False), report
+    return out.astype(np.float32, copy=False), report

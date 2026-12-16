@@ -89,6 +89,7 @@ def connect(st):
     columns = {row[1] for row in c.execute("PRAGMA table_info(decision)")}
     if "magnitude_mismatch" not in columns:
         c.execute("ALTER TABLE decision ADD COLUMN magnitude_mismatch INTEGER NOT NULL DEFAULT 0")
+        c.commit()
     return c
 
 
@@ -585,7 +586,7 @@ def training_annotations(st):
                                           for g in s["groups"]],
                    human_yes=sum(d == 1 for d in ans.values()), human_no=sum(d == 0 for d in ans.values()),
                    human_unsure=sum(d == -1 for d in ans.values()),
-                   magnitude_mismatch_events=int(sum(mismatches.values())))
+                   magnitude_mismatch_events=int(sum(bool(mismatches.get(e["key"], False)) for e in evs)))
     return dict(by_sha), summary
 
 

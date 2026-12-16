@@ -36,7 +36,7 @@ MAX_GAP=1.5*RUN_MS
 OPTUNA_TRIALS=60
 TOP_MODELS=10
 REGRESSION_POLICY="tap-score-v2-temporal-regression-v1"
-V10_CHECK_POLICY="v10-check-temporal-regression-v1"
+V10_CHECK_POLICY="v10-check-magnitude-audit-temporal-regression-v2"
 SEARCH_SEED=20261203
 RAW_ACC=[f"p_core->{slot}[{axis}][{z}]" for slot in
          ("acc_psd[0]","acc_psd[ACC_PSD_HISTORY_SIZE - 1]","acc_psd_mean","acc_rate")
