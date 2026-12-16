@@ -30,6 +30,8 @@ import tap_gestures as TG
 
 FIRE=.85
 BUDGET=14*1024
+MAX_BUDGET=100*1024          # the largest static payload the exporter accepts (gesture_constants.py)
+NODE_BYTES=6.2               # measured static payload per exported tree node (split or leaf)
 RUN_MS=1000/225
 MAX_GAP=1.5*RUN_MS
 OPTUNA_TRIALS=60
@@ -787,7 +789,7 @@ def _save_candidate(model,out,number,names=NAMES):
     dump({"model":model,"indices":list(range(len(names))),"preprocessing":"none"},path)
     return path
 
-def _export_candidate(model,row,path,schema,caps,names=NAMES):
+def _export_candidate(model,row,path,schema,caps,names=NAMES,budget=BUDGET):
     path.mkdir(parents=True,exist_ok=True)
     container={"model":model,"indices":list(range(len(names))),"preprocessing":"none"}
     dump(container,path/"model.joblib")
@@ -799,8 +801,8 @@ def _export_candidate(model,row,path,schema,caps,names=NAMES):
     shutil.copyfile(schema,path/"feature_schema.json")
     export=export_to_c_header(container,trial,path/"TAP_EVENT.h",path/"feature_schema.json",validate=True)
     size=int(export["total_static_data_bytes"])
-    if size>BUDGET:raise ValueError("Export exceeds budget")
-    ready=readiness(row)
+    if size>budget:raise ValueError("Export exceeds budget")
+    ready=readiness(row,budget)
     result=dict(row,size_bytes=size,export=export,readiness=ready,
                 caps=caps,decision_threshold=FIRE,validation_fold=VALID,
                 status=("experimental_development_pass" if ready["passed"] else
@@ -835,6 +837,10 @@ def train(st,settings):
     trials=int(settings.get("trials",OPTUNA_TRIALS))
     if isinstance(settings.get("trials"),bool) or not 1<=trials<=200:
         raise ValueError("Regression trials must be an integer from 1 to 200")
+    budget_kib=settings.get("budget_kib",BUDGET//1024)
+    if isinstance(budget_kib,bool) or not isinstance(budget_kib,int) or not 4<=budget_kib<=MAX_BUDGET//1024:
+        raise ValueError("Model budget must be an integer from 4 to 100 KiB")
+    budget=budget_kib*1024
     v2_session=settings.get("tap_score_v2_session")
     v2_gate=None;v2_reviews_by_sha={}
     if v2_session:
@@ -971,7 +977,7 @@ def train(st,settings):
         seeds=[
             ("xgb","tight",3,100,4.,1.),
             ("lgbm","wide",4,100,4.,2.),
-            ("xgb","wide",4,80,6.,2.),
+            ("xgb","wide",4,72,6.,2.),
             ("lgbm","tight",3,144,6.,1.),
         ] if cont else [("xgb","tight",3,100,1.5,1.)]
         for family,shape,depth,trees,core,hard in seeds[:trials]:
@@ -986,8 +992,21 @@ def train(st,settings):
         def objective(trial):
             family=trial.suggest_categorical("family",["xgb","lgbm"]) if cont else "xgb"
             shape=trial.suggest_categorical("target_shape",["tight","wide"])
-            depth=trial.suggest_int("max_depth",2,5 if cont else 4)
-            trees=trial.suggest_int("n_estimators",24,192 if cont else 144,step=4)
+            larger=budget>BUDGET
+            depth=trial.suggest_int("max_depth",2,(7 if larger else 5) if cont else 4)
+            leaves=None
+            if family=="lgbm":
+                leaves=min(2**depth,trial.suggest_int("num_leaves",4,64 if larger else 24))
+            if cont:
+                # Only try tree counts that can fit the static payload budget:
+                # a full depth-d XGBoost tree has 2^(d+1)-1 nodes, a LightGBM
+                # tree 2*leaves-1. The exact exporter size is still checked.
+                nodes=2*leaves-1 if leaves else 2**(depth+1)-1
+                fit=int(budget/(NODE_BYTES*nodes))
+                ceiling=24+4*max(0,(min(fit,800 if larger else 192)-24)//4)
+                trees=trial.suggest_int("n_estimators",24,ceiling,step=4)
+            else:
+                trees=trial.suggest_int("n_estimators",24,144,step=4)
             core=trial.suggest_float("core_weight",.75 if cont else 1.5,12.,log=True)
             hard=trial.suggest_float("hard_weight",.75,5.,log=True) if cont else 1.
             params=dict(n_estimators=trees,max_depth=depth,
@@ -1004,7 +1023,7 @@ def train(st,settings):
             else:
                 # Bound the leaf count independently of depth for a
                 # flexible asymmetric tree within the flash budget.
-                params.update(num_leaves=min(2**depth,trial.suggest_int("num_leaves",4,24)),
+                params.update(num_leaves=leaves,
                               min_child_samples=trial.suggest_int("min_child_samples",8,128,log=True),
                               subsample_freq=1,verbosity=-1,deterministic=True,force_col_wise=True)
                 model=LGBMRegressor(objective="regression",**params)
@@ -1020,14 +1039,22 @@ def train(st,settings):
             row=dict(trial=trial.number,model=f"regression-{family}-{shape}-d{depth}-n{trees}",
                      family=family,bytes=size,target_shape=shape,core_weight=core,hard_weight=hard,
                      feature_count=len(names),params=params,data=matrices[shape])
-            if size>BUDGET:
+            if size>budget:
                 row["skipped"]="over budget"
                 reports.append(row);atomic_json(out/"progress.json",reports)
                 trial.set_user_attr("size_bytes",size)
                 print("OVER BUDGET",trial.number,size,flush=True)
-                raise optuna.TrialPruned("14 KiB budget")
+                raise optuna.TrialPruned(f"{budget//1024} KiB budget")
             m=metrics(model,val,"nominal",cadence_proxy=cont)
             stress=metrics(model,val,"stress",cadence_proxy=cont)
+            if not m["matched"] or not stress["matched"]:
+                # A model that never fires has no false activations and would
+                # pass every protection cap. It is not a candidate.
+                row.update(nominal=m,placement=stress,skipped="silent: no fold-4 taps found")
+                reports.append(row);atomic_json(out/"progress.json",reports)
+                trial.set_user_attr("size_bytes",size)
+                print("SILENT MODEL REJECTED",trial.number+1,flush=True)
+                raise optuna.TrialPruned("silent model")
             key=rank(m,stress,caps,size)
             protection={"nominal":cap_details(m,caps),"placement":cap_details(stress,caps)}
             row.update(nominal=m,placement=stress,passes_caps=bool(key[0]),rank_key=list(key),
@@ -1061,7 +1088,7 @@ def train(st,settings):
             train_progress(out,"optuna",len(reports),total=trials,trial=trial.number+1)
         study.optimize(objective,n_trials=trials,n_jobs=1,callbacks=[after_trial],
                        show_progress_bar=False)
-        if not candidates:raise RuntimeError("No regression model fit in 14 KiB")
+        if not candidates:raise RuntimeError(f"No regression model within {budget//1024} KiB found any fold-4 taps")
         candidates.sort(key=lambda x:(x[0],-x[1]["trial"]),reverse=True)
         selected=[];export_errors=[]
         # Continue down the ranking if any C export is rejected. Every
@@ -1073,7 +1100,7 @@ def train(st,settings):
             model=load(model_path)["model"]
             folder=out/f"rank_{number:02d}"
             try:
-                detail=_export_candidate(model,row,folder,schema,caps,names)
+                detail=_export_candidate(model,row,folder,schema,caps,names,budget)
             except Exception as exc:
                 export_errors.append(dict(trial=row["trial"],error=str(exc)))
                 shutil.rmtree(folder,ignore_errors=True)
@@ -1089,6 +1116,7 @@ def train(st,settings):
                 "size_bytes":winner["size_bytes"],"export":winner["export"],
                 "round":st.get("round"),"snapshot_sha256":digest((out/"events.json").read_bytes()),
                 "status":winner["status"],"review_revision":review_at_fit,"fit_revision":fit_at_fit,
+                "budget_bytes":budget,
                 "tap_score_v2_session":v2_session,"tap_score_v2_review":v2_snapshot,"v10_check":v10c_summary,
                 "label_snapshot":v2_snapshot,
                 "readiness":winner["readiness"],"selected_models":selected,

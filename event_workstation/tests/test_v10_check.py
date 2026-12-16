@@ -276,7 +276,10 @@ def test_api_needs_no_session_and_gates_training(tmp_path, monkeypatch):
         assert c.get("/api/v10-check/status").json()["check"]["verified"]
         assert c.post("/api/v10-check/answers", json={"items": [dict(key="x" * 20, decision=2, request="r-000000")]}).status_code == 422
         assert c.post("/api/v10-check/train", json={"trials": 2}).json() == {"started": "regression"}
-        assert started[-1] == ("regression", {"v10_check": True, "trials": 2})
+        assert started[-1] == ("regression", {"v10_check": True, "trials": 2, "budget_kib": 14})
+        assert c.post("/api/v10-check/train", json={"trials": 2, "budget_kib": 101}).status_code == 422
+        assert c.post("/api/v10-check/train", json={"trials": 2, "budget_kib": 100}).status_code == 200
+        assert started[-1][1]["budget_kib"] == 100
         assert c.post("/api/v10-check/undo", json={}).json()["undone"] is True
         assert c.get("/api/v10-check/models/20261216-120000-1/TAP_EVENT.h").status_code == 404
 
@@ -297,3 +300,41 @@ def test_local_mode_refuses_foreign_host_names(tmp_path):
         assert c.get("/api/v10-check/status", headers={"Host": "[::1]:8765"}).status_code == 200
         bad = c.get("/api/v10-check/status", headers={"Host": "attacker.example:8765"})
         assert bad.status_code == 421 and "127.0.0.1:8765" in bad.text
+
+
+def test_every_exported_candidate_is_listed_and_downloadable(tmp_path, monkeypatch):
+    from event_workstation import student as REG
+    st = E.State(tmp_path)
+    run = "20261216-090000-1"
+    folder = st.path / "students" / run
+    rows = []
+    for rank, (recall, fp, caps) in enumerate(((.47, .4, True), (.74, 2.5, False)), 1):
+        (folder / f"rank_{rank:02d}").mkdir(parents=True)
+        (folder / f"rank_{rank:02d}" / "TAP_EVENT.h").write_text(f"// rank {rank}\n")
+        rows.append(dict(rank=rank, folder=f"rank_{rank:02d}", trial=rank * 3, model=f"m{rank}", passes_caps=caps,
+                         size_bytes=50000, status="x",
+                         nominal=dict(recall=recall, double_both=.5, by_kind=dict(finger=dict(fp_min=fp), normal=dict(recall=recall))),
+                         placement=dict(recall=recall - .02, by_kind=dict(finger=dict(fp_min=fp / 2)))))
+    (folder / "TAP_EVENT.h").write_text("// winner\n")
+    E.atomic_json(folder / "report.json", dict(pipeline=REG.V10_CHECK_POLICY, winner=rows[0], selected_models=rows,
+                                               budget_bytes=100 * 1024, search=dict(requested_trials=30, completed_trials=30)))
+    st.set("latest_student", run)
+    monkeypatch.setattr(W.Jobs, "busy", lambda self: False)
+    with TestClient(W.create_app(st, "", no_auth=True)) as c:
+        model = c.get("/api/v10-check/status").json()["model"]
+        assert model["budget_bytes"] == 100 * 1024 and model["trials_completed"] == 30
+        cand = model["candidates"]
+        assert [x["rank"] for x in cand] == [1, 2] and cand[1]["recall"] == .74
+        assert cand[1]["worst_false_per_min"] == 2.5 and cand[1]["passes_caps"] is False
+        r = c.get(f"/api/v10-check/models/{run}/rank/2/TAP_EVENT.h")
+        assert r.status_code == 200 and r.text == "// rank 2\n"
+        assert c.get(f"/api/v10-check/models/{run}/rank/3/TAP_EVENT.h").status_code == 404
+        assert c.get(f"/api/v10-check/models/{run}/rank/2/model.joblib").status_code == 404
+
+
+def test_trainer_rejects_an_invalid_budget(tmp_path):
+    from event_workstation import student as REG
+    st = E.State(tmp_path); st.set("scan_complete", True)
+    for bad in (2, 101, True, 14.5):
+        with pytest.raises(ValueError, match="budget"):
+            REG.train(st, {"v10_check": True, "trials": 1, "budget_kib": bad})
