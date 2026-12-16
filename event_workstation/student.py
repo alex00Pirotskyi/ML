@@ -759,6 +759,8 @@ def _save_candidate(model,out,number,names=NAMES):
     return path
 
 def _export_candidate(model,row,path,schema,caps,names=NAMES):
+    if len(names)>RF.MAX_SELECTED_FEATURES:
+        raise ValueError(f"Cannot export {len(names)} features; hard maximum is {RF.MAX_SELECTED_FEATURES}")
     path.mkdir(parents=True,exist_ok=True)
     container={"model":model,"indices":list(range(len(names))),"preprocessing":"none"}
     dump(container,path/"model.joblib")
@@ -883,6 +885,8 @@ def train(st,settings):
                 if feature_report is None:
                     train_progress(out,"rfe_features",total=trials)
                     names,feature_report=RF.select_features(X,y,meta["folds"],meta["hard"],RAW,work/"rfe",threads(),weights=w)
+                    if len(names)>RF.MAX_SELECTED_FEATURES:
+                        raise RuntimeError(f"Selected {len(names)} features; V2 export is limited to {RF.MAX_SELECTED_FEATURES}")
                     validate_feature_schema_accessors(names)
                     atomic_json(out/"selected_features.json",feature_report)
                     print("RFE COMPLETE",len(names),"features",flush=True)
@@ -896,7 +900,11 @@ def train(st,settings):
                 np.save(work/f"{shape}_{name}.npy",arr,allow_pickle=False)
             matrices[shape]=info
             del X,y,w
-        atomic_json(schema,{"feature_names":names,"feature_count":len(names),"feature_map":{str(i):n for i,n in enumerate(names)}})
+        if len(names)>RF.MAX_SELECTED_FEATURES:
+            raise RuntimeError(f"Feature schema exceeds the hard {RF.MAX_SELECTED_FEATURES}-feature limit")
+        atomic_json(schema,{"feature_names":names,"feature_count":len(names),
+                            "max_feature_count":RF.MAX_SELECTED_FEATURES,
+                            "feature_map":{str(i):n for i,n in enumerate(names)}})
         atomic_json(out/"label_summary.json",matrices)
         train_progress(out,"validation",total=trials)
         val=validation_records(st,VALID,names=names) if v2_session else validation_records(st,VALID)
