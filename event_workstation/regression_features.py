@@ -17,7 +17,8 @@ import select_tap_f1_features as RFE
 
 
 POLICY = "standard-robust-relative-rfe-v1"
-CONTINUOUS_POLICY = "standard-continuous-regression-rfe-v2"
+CONTINUOUS_POLICY = "standard-continuous-regression-rfe-v3-max250"
+MAX_SELECTED_FEATURES = 250
 
 
 def base_columns(raw):
@@ -122,7 +123,11 @@ def select_features(base,y,fold,hard,raw,folder,threads,weights=None):
     np.save(folder/"fold.npy",fold[ix],allow_pickle=False)
     (folder/"meta.json").write_text(json.dumps({"base_cols":cols,"target":"continuous"}))
     names,report=RFE.select_regression(base[ix],target,fold[ix],cols,candidate_names(raw),w,threads=threads)
+    if len(names)>MAX_SELECTED_FEATURES:
+        raise RuntimeError(f"Regression feature selector exceeded the hard {MAX_SELECTED_FEATURES}-feature limit")
     F.assert_no_wl(names)
-    report.update(policy=CONTINUOUS_POLICY,supervision="continuous readiness; weighted RMSE and MAE",
+    report.update(policy=CONTINUOUS_POLICY,max_features=MAX_SELECTED_FEATURES,
+                  selected_feature_count=len(names),
+                  supervision="continuous readiness; weighted RMSE and MAE",
                   hard_rows=int(hard[ix].sum()),fractional_rows=int(((target>0)&(target<1)).sum()))
     return names,report
