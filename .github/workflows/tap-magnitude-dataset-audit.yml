@@ -1,0 +1,50 @@
+name: TAP magnitude and SWIPE dataset audit
+
+on:
+  push:
+    branches: [tap-magnitude-swipe-audit]
+    paths:
+      - 'DATA/**'
+      - 'claude_labeling/**'
+      - 'research/gesture/**'
+      - 'event_workstation/magnitude_dataset_audit.py'
+      - 'event_workstation/v10_check.py'
+      - 'event_workstation/magnitude_audit.py'
+      - '.github/workflows/tap-magnitude-dataset-audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dataset-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            DATA/
+            claude_labeling/
+            event_workstation/
+            research/gesture/
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: event_workstation/requirements.txt
+      - name: Install workstation dependencies
+        run: python -m pip install -r event_workstation/requirements.txt
+      - name: Prepare V10 labels and calculate magnitude/SWIPE diagnostics
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: |
+          python -m event_workstation.magnitude_dataset_audit --state /tmp/tap-magnitude-state --output /tmp/tap-magnitude-report
+          cat /tmp/tap-magnitude-report/magnitude_audit.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tap-magnitude-swipe-audit
+          path: /tmp/tap-magnitude-report/
+          if-no-files-found: error
+          retention-days: 30
