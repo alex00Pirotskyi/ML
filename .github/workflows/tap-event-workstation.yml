@@ -62,3 +62,36 @@ jobs:
           python -c "from pathlib import Path; s=Path('event_workstation/tap_score_v2.html').read_text(); Path('/tmp/tap-score-v2.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])"
           node --check /tmp/tap-score-v2.js
           node event_workstation/tests/tap_score_v2_candidates.cjs
+
+  dataset-audit:
+    if: github.ref == 'refs/heads/tap-magnitude-swipe-audit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: true
+          sparse-checkout: |
+            /DATA/
+            /event_workstation/
+            /claude_labeling/
+            /research/gesture/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: event_workstation/requirements.txt
+      - name: Install workstation dependencies
+        run: python -m pip install -r event_workstation/requirements.txt
+      - name: Prepare V10 labels and calculate magnitude/SWIPE diagnostics
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: |
+          python -m event_workstation.magnitude_dataset_audit --state /tmp/tap-magnitude-state --output /tmp/tap-magnitude-report
+          cat /tmp/tap-magnitude-report/magnitude_audit.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tap-magnitude-swipe-audit
+          path: /tmp/tap-magnitude-report/
+          if-no-files-found: error
+          retention-days: 30
