@@ -90,6 +90,39 @@ the placement stress checks before any hardware trial. Row F1 measures agreement
 with V10. Sparse logs can miss consecutive predictions required by device replay.
 An export that passes the numerical checks can still fail the gesture checks.
 
+### Audit a completed binary run
+
+Open the same TAP workstation and scroll to **Binary model**. The saved
+report supplies the replay metrics for every export, including the number
+of false triggers and the observed time for each negative group on rank 1.
+Use **Replay** to switch both tables between nominal and placement stress.
+Rank 1 is selected by development CV row F1. The readiness checks run
+separately and do not promote an alternative model.
+
+The four-sample check looks for a complete window between 45 ms before a
+reference tap and 80 ms after it. The conditional rate includes only taps
+with an available window. The readiness check includes every reference tap.
+Click matching uses a wider interval from 100 ms before to 250 ms after the
+reference. A click can match only once. Negative rates count replayed clicks
+per observed minute, with gaps excluded. Low recording coverage limits the
+conclusions you can draw about device performance.
+
+Choose **Compare on the same rows** to score the saved baseline, cleaned
+model and rank 1 against unchanged V10 labels on fold 4. All three use the
+same finite rows. The second F1 column uses the trainer's subset, including
+its TAP and SWIPE thinning. Check the message above the table for agreement
+with the original rank 1 confusion counts. The remaining columns count all
+scored rows and separate extra positives into tap edges, detached runs
+within 40 ms, more distant runs and locked negatives. The contact grouping
+uses a 60 ms gap. Replay uses a stricter maximum interval of 6.67 ms.
+
+The first comparison reads the fold 4 recordings and caches aggregate
+counts for the matching cycle and export. It never trains, edits reviews or
+reads fold 0. **Save audit JSON** includes all ranked replay results and
+the comparison if loaded. You can also save the replay results alone
+after starting a different learning cycle. The file omits recording names,
+reviewer details, raw signals and model weights.
+
 ### Check the latest completed learning cycle
 
     python -m event_workstation.tap_report

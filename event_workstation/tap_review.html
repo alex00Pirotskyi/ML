@@ -52,6 +52,20 @@ kbd{font:12px ui-monospace,monospace;padding:1px 5px;border:1px solid currentCol
 #intro p{margin-top:6px}#reviewError{overflow-wrap:anywhere}
 #checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:7px 22px;margin-top:10px}
 #checks div{display:flex;justify-content:space-between;gap:6px}
+#model .bar{margin-top:14px}#model .bar:first-child{margin-top:0}
+#model h3{margin:0;font-size:14px}#model summary{margin-top:12px}
+#model .tableScroll{overflow-x:auto;margin:8px 0}
+#model table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+#model th,#model td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line)}
+#model th{font-size:12px;color:var(--muted);font-weight:500}
+#model tr>:first-child{position:sticky;left:0;text-align:left;background:var(--panel);padding-left:0}
+#model tr:hover td{background:#20262e}
+#exposure td:last-child,#ranks td:last-child{font-weight:600}
+#model .high{color:var(--red)}#model .ok{color:var(--green)}
+#model .notice{border-left:3px solid var(--amber);padding:7px 12px;background:#28241d;color:#f4dfb1;line-height:1.6}
+#model .warn{color:var(--amber)}
+#model #compareInfo{margin-top:6px;overflow-wrap:anywhere}
+@media(max-width:760px){#model .bar .grow{flex-basis:100%}#model .bar button{flex:auto}#model .tableScroll{scrollbar-width:thin}}
 #reviewError:empty,#reviewStatus:empty{display:none}
 @media(min-width:900px) and (max-height:820px){
 main{padding-top:8px}header{margin-bottom:5px}.card{margin:6px 0;padding:10px 14px}
@@ -129,9 +143,21 @@ main{padding-top:8px}header{margin-bottom:5px}.card{margin:6px 0;padding:10px 14
  </details>
 </section>
 <section class="card" id="model" hidden>
- <div class="bar"><h2 class="grow">Binary model · validation fold 4</h2><button id="download" class="primary">Download models.zip</button></div>
+ <div class="bar"><h2 class="grow">Binary model · validation fold 4</h2><button id="auditDownload">Save audit JSON</button><button id="download">Download models.zip</button></div>
  <div id="modelMetrics" class="metrics"></div><p id="modelInfo" class="small"></p>
- <div id="checks" class="small"></div>
+ <p id="coverageInfo" class="small"></p>
+ <div class="bar"><h3 class="grow">False triggers · rank 1</h3>
+  <label class="small">Replay <select id="replayMode"><option value="nominal">Nominal</option><option value="placement">Placement stress</option></select></label>
+ </div>
+ <div class="tableScroll"><table id="exposure" aria-label="False triggers and recording coverage"></table></div>
+ <p class="small">Only uninterrupted runs of at least four samples count toward observed time. Each negative group needs at least 80% coverage and a rate within its limit.</p>
+ <div class="bar"><h3 class="grow">All exports</h3><span class="small">Ranked by CV row F1 · trigger rates per observed minute</span></div>
+ <div class="tableScroll"><table id="ranks" aria-label="Export comparison"></table></div>
+ <p class="small">¹ The pass rate here includes only taps with a four-sample window. Readiness still uses all reference taps and both replay conditions.</p>
+ <details><summary>Rank 1 readiness checks · both replay conditions</summary><div id="checks" class="small"></div></details>
+ <div class="bar"><h3 class="grow">Where do the extra positive samples occur?</h3><button id="compare" class="primary">Compare on the same rows</button></div>
+ <p class="small" id="compareInfo" role="status"></p>
+ <div class="tableScroll"><table id="rowComparison" aria-label="Matched fold 4 row scores"></table></div>
 </section>
 </main>
 <script>
@@ -151,6 +177,7 @@ try{clientId=sessionStorage.getItem(key('client'))||clientId;sessionStorage.setI
 let token='',connected=OPEN_ACCESS,session=null,statusData=null,gate={},run=null,reserved=null;
 let working=false,polling=false,active=false,files=[],wave=null,target=null,lo=0,hi=0;
 let awaiting=false,skipped=new Set(),drag=null,generation=0;
+let comparison=null,comparing=false,reportKey=null;
 try{token=sessionStorage.getItem(key('token'))||''}catch{}
 connected=connected||!!token;
 $('auth').hidden=connected;
@@ -179,6 +206,8 @@ function controls(){
  $('generate').disabled=!canStart;
  $('createSession').disabled=block;
  $('download').disabled=working||!statusData?.final;
+ $('compare').disabled=working||active||comparing||!run||statusData?.final?.report.selflearn_run!==run;
+ $('auditDownload').disabled=comparing||!statusData?.final;
  $('resumeSession').disabled=block||!$('sessionSelect').value;
  $('train').disabled=!canStart||!gate.resolved_tap_rows||!gate.resolved_not_tap_rows||
                        !$('trials').checkValidity()||!$('budget').checkValidity()||!$('trials').value||!$('budget').value;
@@ -211,14 +240,77 @@ function renderGate(g){
    mode()==='browse'?num(files.length)+' eligible recordings':num(g.review_regions)+' contacts in '+num(g.review_files)+' recordings';
  if(g.error)error(g.error);
 }
+const negatives=['finger','fist','hand'];
+const fixed=x=>Number.isFinite(x)?x.toFixed(2):'—';
+const exportsFor=r=>r.selected_models?.length?r.selected_models:[r.winner];
+function table(id,head,rows){
+ const el=$(id);
+ el.replaceChildren();
+ for(const [index,values] of [head,...rows].entries()){
+  const tr=document.createElement('tr');
+  for(const value of values){
+   const cell=document.createElement(index?'td':'th');
+   cell.textContent=value??'—';
+   if(!index)cell.scope='col';
+   else if(value==='Yes'||value==='Pass')cell.className='ok';
+   else if(value==='No'||String(value).startsWith('High'))cell.className='high';
+   else if(value==='Sparse'||value==='No exposure')cell.className='warn';
+   tr.append(cell);
+  }
+  el.append(tr);
+ }
+}
+function exposureRows(m,caps){
+ const groups=m.by_kind||{};
+ const other=Object.keys(groups).filter(k=>!negatives.includes(k)&&groups[k].total_minutes>0);
+ return [...negatives,...other].map(k=>{
+  const g=groups[k]||{},limit=caps[k]??caps.other;
+  const high=g.fp_min!=null&&g.fp_min>limit, sparse=!(g.observed_fraction>=.80);
+  const status=g.fp_min==null?'No exposure':high&&sparse?'High · sparse':high?'High':sparse?'Sparse':limit==null?'No limit':'Pass';
+  return [k,g.fp,fixed(g.minutes),fixed(g.total_minutes),pct(g.observed_fraction),fixed(g.fp_min),fixed(limit),status];
+ });
+}
+function replayTables(r){
+ const key=$('replayMode').value||'nominal',m=r.winner[key]||{};
+ table('exposure',['Movement','Triggers','Observed min','Total min','Coverage','Rate / min','Limit / min','Check'],exposureRows(m,r.caps||{}));
+ table('ranks',['Rank','Model','KiB','CV F1','Fold 4 F1','Recall','Both taps','Soft','4-sample pass¹','Finger','Fist','Hand','Ready (both)'],
+  exportsFor(r).map(row=>{
+   const v=row[key]||{},g=v.by_kind||{};
+   return [row.rank,row.model,fixed(row.bytes/1024),pct(row.cv_f1),pct(row.f1),pct(v.recall),v.pair?pct(v.double_both):'—',
+     pct(g.soft?.recall),pct(v.strict_four_given_available),...negatives.map(k=>fixed(g[k]?.fp_min)),row.readiness?.passed?'Yes':'No'];
+  }));
+}
+function coverage(m,target){
+ if(!m.ref||m.strict_four_available==null)return '';
+ const n=m.strict_four_available;
+ const cap=n/m.ref;
+ const pass=n&&m.strict_four_pass!=null?pct(m.strict_four_pass/n)+' of those taps met the four-sample threshold. ':'';
+ return num(n)+' of '+num(m.ref)+' reference taps had a four-sample window nearby ('+pct(cap)+'). '+pass+
+  (cap<target?'The '+pct(target)+' four-sample target is unreachable on these logs. ':'')+
+  'Event recall uses a wider timing window. Missing samples limit what replay can tell us.';
+}
 function model(result){
  $('model').hidden=!result;
- if(!result)return;
+ if(!result){reportKey=null;comparison=null;return}
  const r=result.report,w=r.winner,m=w.nominal||{},groups=m.by_kind||{};
- $('modelMetrics').replaceChildren(metric('CV F1',pct(w.cv_f1)),metric('Fold 4 F1',pct(w.f1)),
+ const stale=r.selflearn_run!==run||r.label_snapshot?.revision!==gate.revision;
+ const key=[result.id,run,stale].join('/');
+ if(reportKey===key)return;
+ reportKey=key;
+ if(comparison?.final_run!==result.id||comparison?.run!==run){
+  comparison=null;
+  $('rowComparison').replaceChildren();
+  $('compareInfo').textContent=r.selflearn_run!==run?'The latest learning cycle differs from this export. The saved replay remains available.':
+   'Compare the baseline, cleaned model and rank 1 against V10. Uses saved models without retraining.';
+ }
+ $('modelMetrics').replaceChildren(metric('CV F1 · resolved rows',pct(w.cv_f1)),metric('Fold 4 F1 · V10 rows',pct(w.f1)),
    metric('Static bytes',num(w.bytes)),metric('Excluded samples',num(r.label_snapshot?.excluded_uncertain_rows)),
    metric('Observed recall',pct(m.recall)),metric('Both taps detected',m.pair?pct(m.double_both):'—'),
    metric('Soft tap recall',pct(groups.soft?.recall)),metric('Motion tap recall',pct(groups.swipe?.recall)));
+ const target=w.readiness?.checks?.nominal_four_fraction?.target;
+ $('coverageInfo').textContent=coverage(m,target);
+ $('coverageInfo').className=m.ref&&m.strict_four_available!=null&&m.strict_four_available/m.ref<target?'notice':'small';
+ replayTables(r);
  const checks=[];
  function check(label,value,passed){
   const div=document.createElement('div'),b=document.createElement('b');
@@ -226,19 +318,13 @@ function model(result){
   b.style.color=passed?'var(--green)':'var(--amber)';
   div.append(b);checks.push(div);
  }
- for(const name of ['finger','fist','hand']){
-  const v=groups[name]?.fp_min;
-  check(name+' false triggers / observed min',v==null?'—':v.toFixed(2),v!=null&&v<=r.caps?.[name]);
- }
  for(const [name,test] of Object.entries(w.readiness?.checks||{})){
   const display=v=>typeof v==='boolean'?(v?'Pass':'Fail'):name==='model_budget'?num(v):pct(v);
   check(name.replaceAll('_',' '),display(test.value)+' / '+display(test.target),test.passed);
  }
  $('checks').replaceChildren(...checks);
- const stale=r.selflearn_run!==run||r.label_snapshot?.revision!==gate.revision;
- $('modelInfo').textContent=(stale?'Earlier label snapshot · ':'')+w.model+' · '+
-   (w.readiness?.passed?'Passed experimental checks':'Experimental · readiness checks incomplete or failed')+
-   ' · Fold 4 uses V10 labels. Sparse recordings can miss consecutive samples. Verify on hardware.\n'+result.folder;
+ $('modelInfo').textContent=(stale?'Earlier label snapshot · ':'')+'Rank 1 · '+w.model+' · Nominal replay · '+
+   (w.readiness?.passed?'Experimental checks passed. Verify on hardware.':'Not ready for hardware. Checks failed or lack evidence.')+'\n'+result.folder;
 }
 async function poll(){
  if(!connected||working||polling)return;
@@ -606,10 +692,61 @@ $('train').onclick=()=>action(async()=>{
  await api('train',{...context(),allow_unresolved:!gate.ready,trials_per_family:Number($('trials').value),budget_kib:Number($('budget').value)});
  active=true;$('jobStage').textContent='Taking label snapshot';setTimeout(poll,0);
 });
+$('replayMode').onchange=()=>replayTables(statusData.final.report);
+function showComparison(data){
+ const labels={original:'V10 baseline',cleaned:'Cleaned',optimized:'Rank 1'};
+ table('rowComparison',['Model','All rows F1','Trainer rows F1','Missed','Extra','Tap edges','Nearby','Farther','Locked negatives'],
+   Object.keys(labels).map(key=>{
+    const v=data.models[key];
+    const x=v.extra_samples;
+    return [labels[key],pct(v.full.f1),pct(v.trainer.f1),num(v.full.fn),num(v.full.fp),num(x.overhang),
+      num(x.detached_near),num(x.detached_far),num(x.locked_negative)];
+   }));
+ const exact=data.native_holdout_matches;
+ $('compareInfo').className=exact?'small':'small warn';
+ $('compareInfo').textContent=(exact?'Rank 1 counts match the training report. ':
+  exact===false?'Rank 1 counts differ from the training report. Treat these scores as a replay estimate. ':
+  'Rank 1 counts could not be verified. ')+
+  'All models share '+num(data.models.original.full.n)+' scored rows and '+num(data.models.original.trainer.n)+' trainer rows at '+data.threshold+
+  '. Counts use all scored rows. Edges extend a run touching a V10 tap. Nearby runs are separate but within '+data.near_ms+
+  ' ms of a V10 tap. Gaps of '+data.contact_gap_ms+' ms break contact runs. Several extra samples can belong to one click.';
+}
+$('compare').onclick=async()=>{
+ const expected=run,id=statusData.final.id;
+ comparing=true;controls();
+ comparison=null;$('rowComparison').replaceChildren();
+ $('compareInfo').className='small';
+ $('compareInfo').textContent='Scoring the saved rank 1 model on fold 4…';
+ try{
+  const data=await api('comparison/'+encodeURIComponent(expected));
+  if(run!==expected||statusData?.final?.id!==id)return;
+  if(data.run!==expected||data.final_run!==id||!data.models?.optimized)throw Error('No matching completed export for this cycle.');
+  showComparison(data);
+  comparison=data;
+ }catch(e){
+  if(run===expected&&statusData?.final?.id===id)$('compareInfo').textContent='Comparison unavailable. '+e.message;
+ }finally{comparing=false;controls()}
+};
+function saveFile(blob,name){
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+function auditData(result,latest,matched){
+ const {id,report:r}=result;
+ const models=exportsFor(r).map(({rank,model,trial,bytes,cv_f1,f1,decision_threshold,nominal,placement,readiness})=>
+  ({rank,model,trial,bytes,cv_f1,f1,decision_threshold,nominal,placement,readiness}));
+ const teachers=latest?.run===r.selflearn_run?Object.fromEntries(['v10','selflearn'].map(k=>
+  [k,Object.fromEntries(Object.entries(latest.validation?.[k]?.negative||{}).map(([name,g])=>[name,g.clicks]))])):null;
+ return {id,cycle_run:r.selflearn_run,revision:r.label_snapshot?.revision,fold:r.validation_fold,caps:r.caps,models,
+  teacher_negative_clicks:teachers,comparison:matched?.final_run===id&&matched.run===r.selflearn_run?matched:null};
+}
+$('auditDownload').onclick=()=>{
+ const data=auditData(statusData.final,statusData.latest,comparison);
+ saveFile(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),'tap-audit-'+data.id+'.json');
+};
 $('download').onclick=()=>action(async()=>{
  const r=await api('models/'+statusData.final.id,undefined,true);
- const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');
- a.href=url;a.download='models.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+ saveFile(await r.blob(),'models.zip');
 });
 for(const [id,value] of [['tap',1],['notTap',0],['unsure',-1]])$(id).onclick=()=>action(()=>answer(value));
 $('skip').onclick=()=>action(skip);

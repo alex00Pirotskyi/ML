@@ -40,4 +40,24 @@ const hit=(key,tagName="BODY",repeat=false)=>hooks.keydown({key,target:{tagName}
 for (const key of ["1","2","3","4","Z","S","Enter","F"]) hit(key);
 hit("1","INPUT");hit("2","BODY",true);
 assert.deepEqual(clicks, ["tap","notTap","unsure","sameTap","undo","split","skip","fullscreen"]);
-console.log("Binary contact selection, priority, edit boundaries and keyboard checks passed");
+const warning=run('coverage({ref:100,strict_four_available:75,strict_four_pass:60},.95)');
+assert.match(warning,/75 of 100/);
+assert.match(warning,/80.0% of those taps/);
+assert.match(warning,/unreachable/);
+assert.doesNotMatch(run('coverage({ref:100,strict_four_available:95,strict_four_pass:60},.95)'),/unreachable/);
+assert.doesNotMatch(run('coverage({ref:10,strict_four_available:0,strict_four_pass:0},.95)'),/NaN|Infinity/);
+const checks=run(`exposureRows({by_kind:{
+  finger:{fp:0,fp_min:0,observed_fraction:.21},
+  fist:{fp:2,fp_min:4,observed_fraction:.55},
+  hand:{fp:1,fp_min:1,observed_fraction:.80},
+  arm:{total_minutes:1,fp_min:null,observed_fraction:0}
+}},{finger:1,fist:1,hand:1,other:1})`);
+assert.deepEqual(Array.from(checks,row=>row.at(-1)),['Sparse','High · sparse','Pass','No exposure']);
+const saved=run(`auditData({id:'a',folder:'/private',report:{selflearn_run:'b',selected_models:[
+  {rank:1,training_info:{path:'private'}},{rank:2}
+]}},{run:'c'},{run:'b',final_run:'other'})`);
+assert.equal(saved.models.length,2);
+assert.equal(saved.comparison,null);
+assert.equal(saved.teacher_negative_clicks,null);
+assert.doesNotMatch(JSON.stringify(saved),/private/);
+console.log("Binary contact selection, edit boundaries, keyboard and saved report checks passed");

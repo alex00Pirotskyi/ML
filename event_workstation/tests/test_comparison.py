@@ -72,7 +72,9 @@ def test_saved_reference_comparison_and_final_native_metrics(tmp_path,monkeypatc
     assert r["models"]["cleaned"]["groups"]["finger"]["length_histogram"]=={"5":1}
     assert r["models"]["cleaned"]["groups"]["normal"]["curves"]==3
     assert r["models"]["original"]["groups"]["normal"]["reference_curves"]==2
-    assert (folder/"comparison-v1.json").is_file()
+    assert (folder/f"comparison-v{C.VERSION}.json").is_file()
+    assert r["models"]["cleaned"]["extra_samples"]==dict(
+        overhang=0,detached_near=5,detached_far=0,locked_negative=5)
     assert C.build(st,run)==r
 
     stamp="20261213-110000-1"
@@ -100,3 +102,24 @@ def test_saved_reference_comparison_and_final_native_metrics(tmp_path,monkeypatc
         assert response.status_code==200,response.text
         assert response.json()==result
         assert client.get("/api/comparison/invalid",headers={"Authorization":"Bearer secret"}).status_code==409
+
+
+def test_common_scored_rows_and_contact_buckets(tmp_path,monkeypatch):
+    st,run,folder,name,truth,pred=fixture(tmp_path,monkeypatch)
+    for path in (folder/"labels").glob("*.npz"):
+        with np.load(path,allow_pickle=False) as z:
+            data=dict(z)
+        if not data["original"].any():continue
+        # Only the baseline lacks this score. Neither model may count it.
+        data["ml_prob_initial"][40]=np.nan
+        data["ml_prob"][17:19]=.9
+        data["ml_prob"][55]=.99
+        np.savez(path,**data)
+    # Older cache entries have no sample breakdown.
+    E.atomic_json(folder/"comparison-v1.json",dict(version=1,run=run))
+    r=C.build(st,run)
+    for scores in r["models"].values():
+        assert scores["full"]["n"]==119 and scores["trainer"]["n"]==89
+        assert sum(scores["extra_samples"].values())==scores["full"]["fp"]
+    assert r["models"]["cleaned"]["extra_samples"]==dict(
+        overhang=2,detached_near=4,detached_far=1,locked_negative=5)

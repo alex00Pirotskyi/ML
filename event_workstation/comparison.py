@@ -13,9 +13,12 @@ import numpy as np
 
 from . import engine as E, selflearn as M, student as S, student_artifacts as A
 from . import binary_f1 as BF, reference64 as R
+from .tap_contacts import GAP_MS
+from .tap_report import extra_rows
 
-VERSION=1
+VERSION=2
 THRESHOLD=S.FIRE
+NEAR_MS=40
 
 
 def run_lengths(t,p,threshold=THRESHOLD,max_gap=S.MAX_GAP):
@@ -56,6 +59,7 @@ class Accumulator:
     def __init__(self):
         self.full=dict(tp=0,tn=0,fp=0,fn=0)
         self.trainer=dict(tp=0,tn=0,fp=0,fn=0)
+        self.extras=Counter()
         self.by_kind={}
         self.skipped_files=0
 
@@ -69,6 +73,7 @@ class Accumulator:
         if np.any((p[known]<0)|(p[known]>1)):raise ValueError("Invalid model probability")
         R.add_counts(self.full,R.confusion(np.where(known,y,-1),p>=THRESHOLD))
         R.add_counts(self.trainer,R.confusion(y[keep&known],p[keep&known]>=THRESHOLD))
+        self.extras.update(extra_rows(t,y,p>=THRESHOLD,row["kind"] in E.NEG,NEAR_MS))
         if not keep.any():self.skipped_files+=1
         k=self.by_kind.setdefault(subtype(row),dict(recordings=0,samples=0,
             scored_samples=0,above_samples=0,reference_curves=0,negative=row["kind"] in E.NEG,
@@ -80,6 +85,8 @@ class Accumulator:
         k["lengths"].update(map(int,lengths))
 
     def report(self):
+        if sum(self.extras.values()) != self.full["fp"]:
+            raise ValueError("Extra samples do not reconcile with fold 4 false positives")
         groups={}
         for name,k in sorted(self.by_kind.items()):
             h=k["lengths"]
@@ -87,6 +94,8 @@ class Accumulator:
                 "length_histogram":{str(n):int(c) for n,c in sorted(h.items())},
                 "curves":int(sum(h.values())),"max_consecutive":max(h,default=0)}
         return dict(full=R.summarize(self.full),trainer=R.summarize(self.trainer),
+                    extra_samples={k:self.extras[k] for k in
+                                   ("overhang","detached_near","detached_far","locked_negative")},
                     skipped_trainer_files=self.skipped_files,groups=groups)
 
 
@@ -164,22 +173,25 @@ def build(st,run,final_run=None):
     cache=folder/("comparison-v%d.json"%VERSION if final_folder is None else
                   "comparison-v%d-%s.json"%(VERSION,final_run))
     saved=A.read_json(cache,None)
-    if saved and saved.get("version")==VERSION and saved.get("run")==run:
+    if (saved and saved.get("version")==VERSION and saved.get("run")==run
+            and saved.get("final_run")==(final_run if final_folder else None)):
         return saved
     final=final_predictor(st,final_run,run) if final_folder else None
     accum={"original":Accumulator(),"cleaned":Accumulator()}
     if final:accum["optimized"]=Accumulator()
     for row in validation:
         t,y,p0,p1,ts=read_scores(folder,row)
-        finite=None
+        scores={"original":p0,"cleaned":p1}
         if final:
             _,report,names,predictor=final
-            p,finite=final_predictions(row,ts,y,names,predictor,bool(report.get("wl_free")))
+            scores["optimized"],_=final_predictions(row,ts,y,names,predictor,bool(report.get("wl_free")))
+        # Compare on identical rows even if only one model lacks a score.
+        finite=np.logical_and.reduce([np.isfinite(p) for p in scores.values()])
         keep=trainer_rows(y,row["kind"],finite)
-        accum["original"].add(row,t,y,p0,keep)
-        accum["cleaned"].add(row,t,y,p1,keep)
-        if final:accum["optimized"].add(row,t,y,p,keep)
+        for name,p in scores.items():
+            accum[name].add(row,t,y,np.where(finite,p,np.nan),keep)
     result=dict(version=VERSION,run=run,fold=S.VALID,threshold=THRESHOLD,
+        near_ms=NEAR_MS,contact_gap_ms=GAP_MS,
         max_gap_ms=S.MAX_GAP,tap_row_share=BF.B.DEFAULT_TAP_ROW_SHARE,recordings=len(validation),
         models={k:v.report() for k,v in accum.items()},
         final_run=final_run if final else None,
