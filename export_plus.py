@@ -182,6 +182,11 @@ class ExportContext:
     decision_threshold: float
     is_regression: bool
     model_type: str
+    scalar_array_input: bool = False
+
+    @property
+    def input_type(self) -> str:
+        return "float" if self.scalar_array_input else "t_core"
 
 
 @dataclass(frozen=True)
@@ -466,7 +471,13 @@ def _fold_xgb_strict_less(
 
     def goes_left(raw_key: int) -> bool:
         raw = _ordered_key_to_float32(raw_key)
-        value = scalar_transform(feature_index, raw)
+        # The search deliberately probes +/-FLT_MAX. A positive affine
+        # transform can send those probes to signed infinity. Their ordering
+        # remains defined. Keep real sample validation outside this scope.
+        with np.errstate(over="ignore"):
+            value = scalar_transform(feature_index, raw)
+        if np.isnan(value):
+            raise ValueError("Invalid XGBoost transform during threshold folding")
         return bool(np.float32(value) < t)
 
     low = _float32_to_ordered_key(np.float32(-np.finfo(np.float32).max))
@@ -2049,6 +2060,18 @@ def _helper_feature_slots(context: ExportContext) -> Dict[int, int]:
 
 
 def _feature_accessor_code(context: ExportContext) -> str:
+    if context.scalar_array_input:
+        # A caller-supplied adapter materializes the selected feature vector.
+        # Reuse the exact same tree storage and walker as the t_core predictor.
+        return f"""
+typedef uint8_t {context.group_var}_feature_cache_t;
+{context.group_macro}_FORCE_INLINE float {context.group_var}_get_raw_model_feature(
+    const float* features, uint16_t model_feature_index, {context.group_var}_feature_cache_t* cache)
+{{
+    (void)cache;
+    return features[model_feature_index];
+}}
+"""
     helper_slots = _helper_feature_slots(context)
     cache_count = len(helper_slots)
     cache_words = (cache_count + 31) // 32
@@ -2112,7 +2135,7 @@ def _normalization_code(context: ExportContext) -> str:
     if context.runtime_normalization is None:
         return (
             f"{context.group_macro}_FORCE_INLINE float {context.group_var}_runtime_normalization_factor(\n"
-            f"    const t_core* p_core, {context.group_var}_feature_cache_t* cache)\n"
+            f"    const {context.input_type}* p_core, {context.group_var}_feature_cache_t* cache)\n"
             "{\n"
             "    (void)p_core;\n"
             "    (void)cache;\n"
@@ -2290,7 +2313,7 @@ def _walker_code(context: ExportContext, storage: StorageLayout) -> str:
     return f"""
 {inline} float {context.group_var}_{boosted_walker}(
     {root_type} root_index,
-    const t_core* p_core,
+    const {context.input_type}* p_core,
     float normalization_factor,
     {context.group_var}_feature_cache_t* cache)
 {{
@@ -2547,7 +2570,7 @@ def _predictor_code(
     lines.extend(
         [
             "/** Return boosted-tree raw score before the logistic link. */",
-            f"{inline} float {context.group_var}_predict_raw_score(const t_core* p_core)",
+            f"{inline} float {context.group_var}_predict_raw_score(const {context.input_type}* p_core)",
             "{",
             f"    {context.group_var}_feature_cache_t cache = {{0}};",
             f"    const float normalization_factor = {context.group_var}_runtime_normalization_factor(p_core, &cache);",
@@ -2569,6 +2592,9 @@ def _predictor_code(
             ]
         )
     lines.extend(["    return raw_score;", "}", ""])
+
+    if context.scalar_array_input:
+        return "\n".join(lines)
 
     if context.is_regression:
         # The boosted-regression C API keeps its original float and binary entry
@@ -3070,6 +3096,7 @@ def _export_to_c_header_legacy(
     feature_schema_path: str | Path,
     *,
     validate: bool = True,
+    scalar_array_input: bool = False,
 ) -> Dict[str, Any]:
     """Generate and validate a compact C header.
 
@@ -3092,6 +3119,10 @@ def _export_to_c_header_legacy(
     model_obj, model_type, is_regression = get_model_and_type(model)
     selected_indices = _extract_selected_indices(model, trial_info, model_obj, schema_size)
     preprocessing, preprocessor = _resolve_preprocessing(model, trial_info)
+    if scalar_array_input and (
+        not is_regression or model_type not in {"lgbm", "xgb"} or preprocessing != "none"
+    ):
+        raise ValueError("Scalar array input requires a boosted regressor without preprocessing")
     decision_threshold = _resolve_threshold(
         trial_info, model, is_regression=is_regression
     )
@@ -3121,6 +3152,7 @@ def _export_to_c_header_legacy(
         decision_threshold=decision_threshold,
         is_regression=is_regression,
         model_type=model_type,
+        scalar_array_input=scalar_array_input,
     )
 
     if preprocessing in AFFINE_PREPROCESSING:
@@ -3288,7 +3320,7 @@ def _export_to_c_header_legacy(
         for feature_name in context.feature_names
         for helper in feature_expression_helpers(feature_name)
     })
-    helper_feature_count = len(_helper_feature_slots(context))
+    helper_feature_count = 0 if scalar_array_input else len(_helper_feature_slots(context))
     helper_cache_words = (helper_feature_count + 31) // 32
     helper_cache_bytes = (
         helper_feature_count * 4 + helper_cache_words * 4
@@ -3343,13 +3375,12 @@ def _export_to_c_header_legacy(
         "",
         "#include <math.h>",
         "#include <stdint.h>",
-        '#include "core_type_def.h"',
-        *helper_include,
+        *([] if scalar_array_input else ['#include "core_type_def.h"', *helper_include]),
         "",
-        f"#define {group_macro}_NUM_FEATURES {len(selected_indices)}u",
+        f"#define {group_macro}_{'SCALAR_INPUTS' if scalar_array_input else 'NUM_FEATURES'} {len(selected_indices)}u",
         f"#define {group_macro}_NUM_TREES {tree_count}u",
         *([f"#define {group_macro}_NUM_OUTPUTS {n_outputs}u"] if is_multioutput_rf else []),
-        f"#define {group_macro}_THRESHOLD {_c_float(decision_threshold)}",
+        *([] if scalar_array_input else [f"#define {group_macro}_THRESHOLD {_c_float(decision_threshold)}"]),
         *target_define,
         f'#define {group_macro}_PREPROCESSING "{preprocessing}"',
         "",
@@ -3812,7 +3843,7 @@ def _multioutput_runtime_affine_code(
 
 def _multioutput_regressor_array_code(
     context: ExportContext, payload: Mapping[str, Any], preprocessor: Any = None,
-    *, runtime_affine: bool = False,
+    *, runtime_affine: bool = False, core_return_void: bool = False,
 ) -> str:
     g, m = context.group_var, context.group_macro
     outputs, trees = int(payload["output_count"]), int(payload["tree_count"])
@@ -3857,6 +3888,10 @@ def _multioutput_regressor_array_code(
     const float normalization_factor = denominator >= {minimum_norm} ? 1.0f / denominator : 1.0f;"""
     else:
         raise AssertionError(mode)
+    core_type = "void" if core_return_void else "int"
+    core_null = (f"{{ (void){g}_predict_probabilities_array(0, probabilities); return; }}"
+                 if core_return_void else f"return {g}_predict_probabilities_array(0, probabilities);")
+    core_return = "(void)" if core_return_void else "return "
     return f"""
 /**
  * Input: selected RAW features, in the exact model-local order documented above.
@@ -3903,16 +3938,16 @@ def _multioutput_regressor_array_code(
 
 #ifndef {m}_ARRAY_ONLY
 /** Optional firmware t_core adapter.  Array-only users define {m}_ARRAY_ONLY. */
-{m}_FORCE_INLINE int {g}_predict_probabilities(
+{m}_FORCE_INLINE {core_type} {g}_predict_probabilities(
     const t_core* p_core, float probabilities[{m}_NUM_OUTPUTS])
 {{
-    if (p_core == 0) return {g}_predict_probabilities_array(0, probabilities);
+    if (p_core == 0) {core_null}
     {g}_feature_cache_t cache = {{0}};
     float features[{m}_NUM_FEATURES];
     for (uint16_t j = 0u; j < {m}_NUM_FEATURES; ++j) {{
         features[j] = {g}_get_raw_model_feature(p_core, j, &cache);
     }}
-    return {g}_predict_probabilities_array(features, probabilities);
+    {core_return}{g}_predict_probabilities_array(features, probabilities);
 }}
 #endif
 """
@@ -4106,7 +4141,8 @@ def _export_multioutput_regressor(
         "", _compiler_optimization_code(context).strip(), "",
         f"#ifndef {group_macro}_ARRAY_ONLY", _feature_accessor_code(context).rstrip(), "#endif", "",
         storage.rstrip(), "", _multioutput_regressor_array_code(
-            context, payload, preprocessor, runtime_affine=runtime_affine
+            context, payload, preprocessor, runtime_affine=runtime_affine,
+            core_return_void=bool(trial_info.get("core_return_void", False))
         ).strip(), "",
         f"#endif /* {guard} */", "",
     ]
@@ -4155,12 +4191,18 @@ def _export_multioutput_regressor(
 
 def export_to_c_header(
     model: Mapping[str, Any], trial_info: Mapping[str, Any], output_path: str | Path,
-    feature_schema_path: str | Path, *, validate: bool = True,
+    feature_schema_path: str | Path, *, validate: bool = True, scalar_array_input: bool = False,
 ) -> Dict[str, Any]:
-    """Backward-compatible public API with a separate continuous multi-output RF path."""
+    """By default emit the firmware API. For raw boosted regression only,
+    scalar_array_input emits predict_raw_score(const float*) for a custom
+    adapter that prepares a finite vector in selected-feature order.
+    """
     if _is_multioutput_rf_regressor(model):
+        if scalar_array_input:
+            raise ValueError("Scalar array input requires a single-output boosted regressor")
         return _export_multioutput_regressor(model, trial_info, output_path, feature_schema_path, validate=validate)
-    return _export_to_c_header_legacy(model, trial_info, output_path, feature_schema_path, validate=validate)
+    return _export_to_c_header_legacy(model, trial_info, output_path, feature_schema_path,
+                                      validate=validate, scalar_array_input=scalar_array_input)
 
 
 def main() -> int:

@@ -1,0 +1,1303 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Tap / Event Workstation</title>
+<style>
+:root{color-scheme:dark;--bg:#101215;--panel:#181b20;--line:#2b3037;--muted:#9a9fa7;--text:#eceeef;--green:#69cdb8;--red:#f08d89;--gold:#e2c081}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-system,sans-serif}main{max-width:1600px;margin:auto;padding:22px}h1{font-size:18px;letter-spacing:3px;margin:0}h2{font-size:18px;font-weight:600}p{line-height:1.6;color:var(--muted)}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:#24282e;border:1px solid var(--line);padding:10px 16px;border-radius:6px}button:hover:not(:disabled){border-color:#8f9aa5;background:#30353c}button:disabled{opacity:.38;cursor:default}input,select{background:#121418;border:1px solid var(--line);border-radius:6px;padding:10px}button.primary{background:var(--green);color:#10231e;border:0;font-weight:700}.top,.bar,.actions,.tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.top{justify-content:space-between;margin-bottom:20px}.muted,.small{color:var(--muted)}.small{font-size:12px}.card{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:16px;margin-bottom:12px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px}.metric span{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}.metric strong{display:block;font-size:25px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:3px}.progress{height:4px;border-radius:3px;background:#30343b;margin-top:15px;overflow:hidden}.progress div{height:100%;background:var(--green);width:0}.login{max-width:450px;margin:12vh auto}.login input{width:100%;margin-bottom:14px}.hidden{display:none!important}.status{color:var(--gold);font-size:13px}.error{color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}.review-head{justify-content:space-between}.canvas-wrap{height:clamp(360px,53vh,650px);border:1px solid var(--line);border-radius:8px;margin:12px 0;position:relative}canvas{width:100%;height:100%;display:block;cursor:crosshair}.context-wrap{height:112px;border:1px solid var(--line);border-radius:8px;margin-bottom:12px}#context{cursor:default}.actions{justify-content:center;margin-top:12px}.actions button{min-width:150px;font-weight:650;font-size:15px;padding:14px}.tap{color:var(--green);background:#18302c}.no{color:var(--red);background:#322322}.unsure{color:var(--gold);background:#332d20}.key{font-size:11px;opacity:.65;margin-right:12px}.tabs button.active{border-color:var(--green);color:var(--green)}pre{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;color:#b8c1cb;font:12px ui-monospace,monospace;max-height:360px}label{display:block;margin:10px 0}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;border-bottom:1px solid var(--line);padding:9px 6px}th{font-weight:500;color:var(--muted)}.right{margin-left:auto}.good{color:var(--green)}.warn{color:var(--gold)}.danger{color:var(--red)}@media(max-width:750px){main{padding:12px}.actions button{min-width:90px}.metric strong{font-size:19px}.canvas-wrap{height:450px}}
+.recording-wrap{height:160px;border:1px solid var(--line);border-radius:8px;margin:10px 0}.recording-wrap canvas{cursor:pointer}.filename{font:13px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;color:#eceeef;margin:9px 0 4px}.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.file-status{font-size:12px;line-height:1.5;color:var(--muted);margin:7px 0}.selected-label{font-size:12px;color:var(--muted);margin:8px 0;overflow-wrap:anywhere}.outline{border-color:#7b8793!important}.overview-tip{color:var(--muted);font-size:12px}.session-picker{max-width:760px;margin:8vh auto}.session-picker h2{margin-top:0}.session-name-input{width:100%;margin:6px 0 12px}.session-row{display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding:14px 0}.session-row strong{display:block;overflow-wrap:anywhere}.session-row button{flex-shrink:0}.session-row .small{margin-top:4px}.session-picker h3{font-size:14px;margin:22px 0 10px}.session-row:last-child{padding-bottom:0}.gold-progress{height:7px;background:#30343b;border-radius:4px;overflow:hidden;flex:1;min-width:80px}.gold-progress>div{height:100%;background:var(--green);width:0;transition:width .15s}.gold-table{max-height:380px;overflow:auto}.gold-table select,.gold-table button{padding:5px}.gold-header{margin:0 0 14px}.gold-header h2{margin:0;font-size:17px}.gold-reason{color:var(--gold);font-size:13px;line-height:1.5;margin:8px 0}.gold-stats summary{cursor:pointer;color:var(--muted);padding:8px 0}.gold-table th{position:sticky;top:0;background:var(--panel);z-index:1}.quality-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 28px}.teacher-quality{max-width:850px;margin:0 auto 12px}.quality-grid .metric strong{font-size:32px}.quality-grid .metric .small{line-height:1.5;margin-top:5px}@media(max-width:600px){.quality-grid{gap:18px 12px}.quality-grid .metric strong{font-size:24px}}</style></head>
+<body><main>
+<div class="top"><h1>TAP / GOLD <span class="muted">V2</span></h1><span id="connection" class="small">Local ML workstation</span></div>
+<section id="login" class="card login"><h2>Connect to the ML workstation</h2><p>All recordings, decisions and models stay on your server. Use its private access token.</p><input id="token" type="password" placeholder="Access token" autocomplete="off"><button class="primary" id="connect">Connect</button><p class="error" id="loginError"></p></section>
+<section id="sessionPicker" class="card session-picker hidden">
+<h2>Choose a review session</h2>
+<p>Start a named session or continue your previous work. All sessions share confirmed labels and the teacher; review progress and view settings are saved separately.</p>
+<form id="newSessionForm"><label for="newSessionName">Start a new session</label><input id="newSessionName" class="session-name-input" maxlength="80" required placeholder="Session name, e.g. Tap review — 5 Dec" autocomplete="off"><button class="primary" id="createSession" type="submit">Start new session</button></form>
+<h3>Resume session</h3><div id="savedSessions"></div><p class="error" id="sessionError"></p>
+</section>
+<section id="app" class="hidden">
+<div class="card bar"><div><div class="small">Active session</div><strong id="activeSessionName"></strong><div class="small" id="activeSessionCounts"></div></div><button class="right" id="switchSession">Save &amp; switch session</button></div>
+
+<div class="top"><div class="tabs"><button id="zoneTab" class="active">Review activation zones</button><button id="reviewTab">Legacy point review</button><button id="trainTab">Training & results</button></div><span id="job" class="status"></span></div>
+<div class="error" id="error"></div>
+
+<details class="card" id="reference64Panel" open>
+ <summary><strong>64 KiB reference model · live validation</strong> <span id="ref64Status" class="small">Waiting for first fit</span></summary>
+ <div class="bar" style="margin:10px 0"><span class="small" id="ref64Revision">Fixed model recipe · 3 development file folds · threshold 0.85</span><button id="ref64Refresh" class="right">Refresh now</button></div>
+ <div class="metrics quality-grid" id="ref64Metrics"></div>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:12px 0">
+ <div><strong>Human-reviewed events · firmware replay</strong><div id="ref64Human"></div></div>
+ <div><strong>Binary row labels · score ≥ 0.85</strong><div id="ref64Rows"></div></div>
+ </div>
+ <p id="ref64Noise" class="small"></p><p id="ref64Note" class="small">Out-of-fold monitoring; no final holdout access. Human events are not an unbiased sample; row labels are provisional.</p>
+</details>
+<section id="zonePage" class="card">
+ <div class="bar"><h2 style="margin:0">Activation-zone review</h2><span id="zoneProgress" class="small right"></span></div>
+ <p class="small">Review up to 10 high-value zones per recording by default: likely false activations, missed impacts and representative spot checks. All other zones remain visible and editable; skipping them never changes their labels. The blue curve is frozen 64 KiB out-of-fold predictions.</p>
+ <div id="zoneFile" class="filename"></div><div id="zoneState" class="small"></div>
+ <div class="recording-wrap" style="height:125px"><canvas id="zoneOverview" style="width:100%;height:100%;touch-action:none"></canvas></div>
+ <div class="bar"><button id="zonePrev">Previous zone</button><button id="zoneNext">Next priority zone</button><button id="zoneAll">Show all zones</button><button id="zoneManual">Add missed area</button><button id="zoneUndo">Undo last</button><span class="small" id="zoneWindowText"></span></div>
+ <div style="height:365px;border:1px solid var(--line);border-radius:8px;margin:8px 0"><canvas id="zoneCanvas" style="width:100%;height:100%;touch-action:none"></canvas></div>
+ <div class="bar"><button id="zoneSuggested">Suggested window</button><button id="zoneClear">Clear windows</button><button id="zoneAddWindow">Add another TAP window</button><span id="zoneSelection" class="small"></span></div>
+ <div class="actions"><button id="zoneTap" class="primary">1 · TAP(s)</button><button id="zoneNot">2 · NOT TAP entire zone</button><button id="zoneUnsure">3 · UNSURE</button><button id="zoneFinish">Next recording ↵</button></div>
+ <p class="small" id="zoneHint">Drag across the detail plot to select a TAP window (1–9 samples). Add another window for a double tap. Click the overview to inspect any location; Add missed area lets you drag a new zone. Saved labels automatically train the 64 KiB model after 10 zone answers.</p>
+ <div id="zoneList" style="display:flex;flex-wrap:wrap;gap:6px;max-height:125px;overflow:auto;margin-top:8px"></div><div id="zoneOptional" class="small" style="margin-top:8px"></div>
+</section>
+<section id="reviewPage" class="card hidden">
+<div id="goldHeader" class="gold-header">
+ <div class="bar"><h2 id="goldTitle">Preparing your review block</h2><span id="goldBlockText" class="right small"></span></div>
+ <div class="bar" style="margin:8px 0"><div class="gold-progress"><div id="goldBlockProgress"></div></div><span class="small" id="goldBlockHint"></span></div>
+ <div class="bar"><strong id="goldTaskText"></strong><div class="gold-progress"><div id="goldTaskProgress"></div></div><span class="small" id="goldTaskHint"></span></div>
+ <div id="goldReason" class="gold-reason"></div>
+ <div class="bar" style="margin:12px 0"><button id="newBlock" class="hidden">Start next 10-recording block</button><button id="resumeTask" disabled>Next unreviewed point</button><span class="small" id="prefetchState"></span></div>
+ <p id="goldNotice" class="small"></p>
+</div>
+<div id="frozenAuditHeader" class="hidden"><div class="bar"><strong id="frozenAuditProgress">Frozen verification</strong><button id="abortAudit" class="right">Abort verification</button></div><p class="small" id="frozenAuditNote">Teacher score and labels hidden. Verify the contact from the original recording.</p></div>
+<div class="bar review-head"><div><strong id="eventName">No event loaded</strong> <span id="anchor" class="small"></span></div><div class="bar"><select id="mode"><option value="smart">Gold · file-first review</option><option value="unknown">Unresolved events</option><option value="hard">Ambiguous off-beat / release</option><option value="audit">Blind random audit</option><option value="frozen_audit">Frozen verification</option></select><select id="zoom"><option value="250">±250 ms</option><option value="500" selected>±500 ms</option><option value="1000">±1 s</option><option value="3000">±3 s</option></select><button id="evidence">Hide evidence [E]</button></div></div>
+<div class="filename" id="filename"></div>
+<div class="bar"><span class="small" id="recordTime"></span><button id="labels" class="right">Hide labels [L]</button><button id="backQueue" class="hidden">Back to smart queue</button></div>
+<div id="fileStatus" class="file-status"></div>
+<div class="bar" style="margin:8px 0"><button id="saveProgress">Save progress</button><span id="saveStatus" class="small">Answers are saved automatically</span></div>
+<div class="bar" style="margin:7px 0 12px"><label class="small" style="margin:0;display:flex;align-items:center;gap:8px">Teacher refresh <select id="teacherInterval" style="padding:5px 9px"><option value="10" selected>Every 10 reviews</option><option value="25">Every 25 reviews</option><option value="50">Every 50 reviews</option><option value="100">Every 100 reviews</option><option value="0">Manual only</option></select></label><span id="teacherCountdown" class="small"></span></div>
+<div id="labelLegend" class="legend">
+<span><i style="background:#69cdb8"></i>TAP</span><span><i style="background:#f08d89"></i>NOT TAP</span><span><i style="background:#7c838d"></i>Unresolved</span><span>● Human &nbsp; ◇ Seed &nbsp; △ Teacher &nbsp; · Unresolved</span>
+</div>
+<div class="recording-wrap"><canvas id="recording"></canvas></div>
+<div class="overview-tip">Whole recording · click a marker or any empty location to inspect the full-resolution waveform.</div>
+<div class="context-wrap"><canvas id="context"></canvas></div>
+<div class="canvas-wrap"><canvas id="plot"></canvas></div>
+<div id="selectedLabel" class="selected-label"></div><div id="details" class="small hidden"></div><div class="bar"><span class="small">Amber = proposed contact region (maximum 9 samples in Gold review). Colored markers = effective event decisions; binary labels are corrected during dataset construction. Click within ±100 ms of the current peak to adjust it.</span><button id="resetPeak">Reset peak</button><span id="shift" class="small"></span></div>
+<div class="card" style="margin:10px 0;padding:12px" id="teacherConfidence"><div class="bar"><strong>Teacher TAP score</strong><strong id="tapProbability" class="right" style="font-size:23px;font-variant-numeric:tabular-nums">—</strong></div><div class="progress" style="height:8px;margin:8px 0"><div id="tapProbabilityBar"></div></div><div class="small" id="teacherConfidenceDetail"></div></div>
+<div class="actions"><button id="tap" class="tap"><span class="key">1</span>TAP</button><button id="notTap" class="no"><span class="key">2</span>NOT TAP</button><button id="unsure" class="unsure"><span class="key">3</span>UNSURE</button><button id="undo"><span class="key">Z</span>Undo</button><button id="finishFile" class="primary" disabled><span class="key">Enter</span><span id="finishFileLabel">Next recording</span></button></div>
+<div id="goldSequence" class="hidden">
+ <div class="bar" style="margin:12px 0"><button id="addMissing">Add missing TAP</button><span id="addHelp" class="small">Click an empty timeline location to inspect a possible missed contact.</span></div>
+ <details id="sequenceDetails"><summary>Review complete sequence / batch answers</summary>
+ <p class="small">Inspect the waveform and proposed contacts. Select explicit corrections for any marker, including automatic teacher decisions. Unsubmitted selections never create human labels. Reserved blind-audit markers are omitted.</p>
+ <div class="bar"><label style="margin:0"><input type="checkbox" id="showAllSequence"> Show all ordinary candidates</label><button id="selectProposed">Select proposed TAPs</button><button id="clearDraft">Clear selections</button><button id="applyBatch" class="primary">Confirm selected answers</button></div>
+ <div class="gold-table"><table><thead><tr><th>Time</th><th>Current label</th><th>TAP score</th><th>Inspect</th><th>Explicit answer</th></tr></thead><tbody id="sequenceRows"></tbody></table></div>
+ </details>
+</div>
+<p class="small">Gold review asks about new impacts, ambiguous scores and evidence conflicts. Automatic suggestions are limited to supported contacts and obvious releases. Click any automatic marker to correct it. Each answer is saved. Next recording unlocks when all mandatory questions are answered. TAP / SWIPE only; trusted negatives remain locked to zero. UNSURE stays unknown. Blind audits remain separate.</p>
+</section>
+<section id="trainPage" class="hidden">
+<div class="card">
+ <div class="bar"><h2 style="margin:0">V10 · automatic self-learning</h2><span id="selfLearnStage" class="small right">Ready</span></div>
+ <p class="small">Exact V10 baseline → mask model disagreements → refit on reliable original labels → resolve only stable, high-confidence regions. No manual review required. Negative folders remain locked; validation fold 4 keeps V10 labels.</p>
+ <div class="bar"><label>Rounds <select id="selfLearnRounds"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label><button id="selfLearnStart" class="primary">Run self-learning</button><button id="selfLearnTrain" disabled>Train 14 KiB F1 from cleaned labels</button></div>
+ <div class="metrics quality-grid" id="selfLearnMetrics" style="margin:12px 0"></div>
+ <div id="selfLearnValidation" class="small"></div><div id="selfLearnFolder" class="small" style="overflow-wrap:anywhere;margin-top:8px"></div>
+ <p class="small">Certainty is model score support, not verified ground truth. Original files and saved human corrections are untouched; this experiment does not use old human or teacher corrections.</p>
+</div>
+<div class="card teacher-quality">
+ <div class="bar"><h2 style="margin:0">Teacher quality</h2><span id="qualityRound" class="small right">Waiting for teacher</span></div>
+ <div class="metrics quality-grid" id="qualityMetrics" style="margin:18px 0"></div>
+ <div id="qualityLabels" class="small"></div>
+ <p id="qualityNote" class="small" style="margin:12px 0 0">Agreement is measured against reviewed events, not final device accuracy.</p>
+</div>
+<div class="card teacher-quality">
+ <div class="bar"><h2 style="margin:0">Train embedded model</h2><span id="simpleTrainStatus" class="small right"></span></div>
+ <p class="small">Binary F1 · 20 LightGBM + 20 XGBoost trials · up to 10 Pareto models · 14 KiB · fixed 0.85</p>
+ <button id="train" class="primary" style="width:100%;padding:15px;font-size:16px">Start training</button>
+ <div id="simpleStudentResult" class="small" style="margin-top:12px"></div>
+ <div id="liveTraining" class="hidden" style="margin-top:16px">
+  <div class="bar"><strong id="trainingStage"></strong><span id="trialCount" class="small right"></span></div>
+  <progress id="trialProgress" max="40" value="0" style="width:100%;margin:10px 0;accent-color:#69cdb8"></progress>
+  <div id="liveBest" class="small"></div>
+  <div id="trainingError" class="error"></div>
+  <details><summary class="small" style="cursor:pointer;margin-top:10px">Live training log</summary><pre id="trainingLog" style="max-height:260px"></pre></details>
+ </div>
+</div>
+<div class="card teacher-quality">
+ <div class="bar"><h2 style="margin:0">Trained models</h2><select id="studentRun" class="right" aria-label="Training run"></select></div>
+ <div id="runFolder" class="small" style="margin:10px 0;overflow-wrap:anywhere"></div>
+ <div class="bar" id="runDownloads"><button id="copyRunPath">Copy folder path</button><button id="downloadBundle" class="primary">Download all models (.zip)</button></div>
+ <p id="runNote" class="small"></p>
+ <div style="overflow:auto"><table id="modelsTable"><thead><tr><th>Rank / trial</th><th>Size</th><th>CV F1</th><th>Recall</th><th>Placement</th><th>4 samples</th><th>FP caps</th><th>Files</th></tr></thead><tbody id="modelRows"></tbody></table></div>
+ <details id="runFileDetails"><summary class="small" style="cursor:pointer;margin:12px 0">Browse all run files</summary><div id="runFiles"></div></details>
+ <div id="artifactNotice" class="small" aria-live="polite"></div>
+ <div id="artifactPreview" class="hidden" style="margin-top:12px">
+  <div class="bar"><strong id="previewName" style="overflow-wrap:anywhere"></strong><button id="copyPreview" class="right">Copy</button><button id="closePreview">Close</button></div>
+  <textarea id="previewText" readonly spellcheck="false" style="width:100%;box-sizing:border-box;height:260px;margin-top:8px;font:12px monospace"></textarea>
+ </div>
+</div>
+</section>
+<details id="advancedTools" class="card gold-stats"><summary>Advanced tools</summary>
+<details class="card gold-stats"><summary>Advanced dataset statistics (not a completion target)</summary><div class="metrics" id="metrics"></div><div class="progress"><div id="progress"></div></div></details>
+<details class="card gold-stats" id="learningPanel"><summary>Teacher learning history · last 10 rounds</summary><div class="bar"><strong>Teacher learning · last 10 rounds</strong><span id="learningSummary" class="small right">Waiting for teacher metrics</span></div><div id="learningKpis" class="metrics" style="margin:12px 0"></div><div id="learningGraph" style="height:135px"><canvas id="learningChart"></canvas></div><p class="small" id="learningNote"></p><details><summary class="small" style="cursor:pointer">Round-by-round statistics</summary><div style="overflow:auto"><table><thead><tr><th>Round</th><th>Reviewed</th><th>Legacy discovery confirmations</th><th>Blind balanced</th><th>Score error ↓</th><th>Unresolved</th><th>Promoted</th><th>Likely non-event*</th><th>Ambiguous*</th><th>Negative high score*</th><th>Review agreement*</th></tr></thead><tbody id="learningRows"></tbody></table></div><p class="small">*Diagnostic only. Confidence is not a label. Review agreement on selected questions is not model accuracy; high scores on negative candidates are not firmware false activations per minute.</p></details></details>
+<div class="card"><h2>Recursive teacher</h2><p>Review difficult events while the teacher fits a versioned snapshot. Independent audits update verification without fitting. Human decisions always take priority.</p><div class="bar"><button id="teacher" class="primary">Retrain teacher</button><button id="verifyGate">Refresh verification only</button><span class="small" id="teacherSchedule">Automatic refresh every 10 review changes</span></div><pre id="gate"></pre></div>
+<div class="card"><h2>Frozen verification</h2><p>Freeze one teacher snapshot and sample eligible withheld events from distinct, previously unreviewed recordings. Default target: 299 per class with zero mistakes for a nominal 99% lower agreement bound at 95% confidence. These answers never train the teacher or student.</p><div class="bar"><button id="previewAudit">Check available samples</button><button id="startAudit" class="primary">Start frozen verification</button></div><div id="auditAvailability" class="small"></div><pre id="auditResult"></pre></div>
+<div class="card"><h2>Latest results</h2><div id="summary" class="muted">No trained model yet.</div><div class="bar" style="margin-top:12px"><button id="download">Download experimental C header</button><button id="final">Freeze and evaluate final fold once</button></div><div id="readiness" class="small" style="margin:12px 0"></div><details><summary>Student checkpoint comparison</summary><div style="overflow:auto"><table><thead><tr><th>Checkpoint</th><th>Review revision</th><th>Recall</th><th>Placement recall</th><th>Four samples</th><th>Caps</th><th>Targets</th></tr></thead><tbody id="checkpointRows"></tbody></table></div></details><pre id="result"></pre></div>
+<section class="card"><div class="bar"><strong>Server activity</strong><button id="retry" class="right">Retry initialization</button><button id="toggleLog">Show log</button></div><pre class="hidden" id="log"></pre></section>
+</details>
+</section></main>
+<script>
+'use strict';
+const OPEN_ACCESS = false;
+const $=id=>document.getElementById(id);
+let token='',event=null,revealed=false,evidenceVisible=true,seen=false,shift=null,busy=false,jobBusy=false,frozen=false,stats={},latest=null,request='',polling=false,autoStarting=false,showLabels=true,inspection=false,loading=false,resumePending=null;
+let checkpointWrites=Promise.resolve(),checkpointSeq=0,teacherRunning=false;
+let learningKey='',learningData=null,sessionId='',sessionInfo=null,sessionOpening=false;
+let qualityKey='',qualityData=null,qualityPending=false,lastJob=null,selfLearnData=null;
+let zonePlan=null,zoneWave=null,zoneIndex=0,zoneWindows=[],zoneAdding=false,zoneManualMode=false,zoneCenter=null,zoneLoading=false,zoneDrag=null,zonePage=true,zoneAllMode=false;
+const zoneVisible=()=>!$('zonePage').classList.contains('hidden');
+let studentRunChoice='',studentRunData=null,studentRunPending=false,studentRunGeneration=0,studentRunRenderKey='';
+let artifactGeneration=0;
+let goldPlan=null,goldBlock=null,goldReason='',goldPrefetch='',goldPrefetchToken=0,addMode=false,auditRun=null;
+const frozenMode=()=>$('mode').value==='frozen_audit';
+const auditActive=()=>auditRun?.status==='active';
+const auditOwner=()=>auditActive()&&auditRun.session_id===sessionId;
+let waveCache=new Map(),batchDraft=new Map();
+const goldMode=()=>$('mode').value==='smart';
+const goldPath=()=> 'gold/'+encodeURIComponent(sessionId);
+const planPath=()=>goldPath()+'/plan/'+encodeURIComponent(goldPlan.id);
+const nonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+async function api(path,body){const opt={headers:{Authorization:'Bearer '+token}};if((path==='session'||path.endsWith('/checkpoint'))&&body!==undefined)opt.keepalive=true;if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const res=await fetch('/api/'+path,opt);if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());return res.json()}
+function error(e){$('error').textContent=e?String(e.message||e):''}
+function sessionSnapshot(){
+ const pending=!event&&resumePending?.event_id?resumePending:null;
+ return {event_id:event?.id||pending?.event_id||null,inspection:event?inspection:!!pending?.inspection,
+  queue_reason:event?.queue_reason||pending?.queue_reason||'other',
+  mode:$('mode').value,zoom:Number($('zoom').value),interval:Number($('teacherInterval').value),
+  show_labels:event?showLabels:!!pending?.show_labels,revealed:event?revealed:!!pending?.revealed,evidence_visible:evidenceVisible,
+  seen:event?seen:!!pending?.seen,shift:event?shift:(pending?.shift??null)}
+}
+function savedMessage(s){
+ $('saveStatus').textContent=s?.saved_at?'Saved on server · '+new Date(s.saved_at*1000).toLocaleTimeString():'Answers are saved automatically';
+}
+function saveCheckpoint(){
+ if(!token||!sessionId)return Promise.resolve(false);
+ const snapshot=sessionSnapshot(),seq=++checkpointSeq,id=sessionId;
+ $('saveStatus').textContent='Saving session…';
+ // Serialize writes so a slower earlier request cannot overwrite a later view.
+ const write=checkpointWrites.then(async()=>{
+  try{
+   const r=await api('sessions/'+encodeURIComponent(id)+'/checkpoint',snapshot);
+   if(seq===checkpointSeq&&id===sessionId)savedMessage(r.session);
+   return true
+  }catch(e){
+   if(seq===checkpointSeq)$('saveStatus').textContent='Session save failed · retry Save progress';
+   return false
+  }
+ });
+ checkpointWrites=write;return write
+}
+function restoreSession(s){
+ s=s||{};
+ evidenceVisible=s.evidence_visible!==false;
+ $('mode').value=s.mode||'smart';$('zoom').value=String(s.zoom??500);$('teacherInterval').value=String(s.interval??10);
+ resumePending=s.event_id?s:null;
+ savedMessage(s);updateTeacherSchedule()
+}
+function updateSessionInfo(info){
+ if(info)sessionInfo=info;
+ $('activeSessionName').textContent=sessionInfo?.name||'';
+ $('activeSessionCounts').textContent=sessionInfo?
+   Number(sessionInfo.reviewed).toLocaleString()+' reviewed in this session · '+sessionInfo.tap+' TAP · '+sessionInfo.not_tap+' NOT TAP · '+sessionInfo.unsure+' unsure':'';
+}
+function pickerBusy(value){
+ sessionOpening=value;$('createSession').disabled=value;$('newSessionName').disabled=value;
+ for(const b of $('savedSessions').querySelectorAll('button'))b.disabled=value;
+}
+async function showSessions(){
+ $('app').classList.add('hidden');$('login').classList.add('hidden');$('sessionPicker').classList.remove('hidden');
+ $('connection').textContent='Choose a session';$('sessionError').textContent='';
+ pickerBusy(true);
+ try{
+  const r=await api('sessions');const list=$('savedSessions');list.replaceChildren();
+  if(!r.sessions.length){const p=document.createElement('p');p.className='small';p.textContent='No saved sessions yet.';list.append(p)}
+  for(const s of r.sessions){
+   const row=document.createElement('div');row.className='session-row';
+   const info=document.createElement('div'),name=document.createElement('strong'),detail=document.createElement('div'),date=document.createElement('div');
+   name.textContent=s.name;detail.className=date.className='small';
+   detail.textContent=s.reviewed.toLocaleString()+' reviewed · '+s.tap+' TAP · '+s.not_tap+' NOT TAP · '+s.unsure+' unsure';
+   date.textContent='Last saved '+new Date(s.updated*1000).toLocaleString();
+   info.append(name,detail,date);const b=document.createElement('button');b.textContent='Resume';b.onclick=()=>openSession(s.id);
+   row.append(info,b);list.append(row)
+  }
+ }catch(e){$('sessionError').textContent=e.message}
+ finally{pickerBusy(false)}
+}
+async function openSession(id,name){
+ if(sessionOpening||sessionId)return;pickerBusy(true);$('sessionError').textContent='';
+ try{
+  const r=id?await api('sessions/'+encodeURIComponent(id)):await api('sessions',{name});
+  sessionId=r.session.id;sessionInfo=r.session;
+  event=null;resumePending=null;revealed=false;showLabels=false;seen=false;shift=null;inspection=false;request='';
+  resetGold();
+  stats={};jobBusy=false;teacherRunning=false;frozen=false;latest=null;learningKey='';learningData=null;
+  qualityKey='';qualityData=null;lastJob=null;renderQuality();$('simpleStudentResult').textContent='';
+  studentRunChoice='';studentRunData=null;studentRunGeneration++;studentRunPending=false;studentRunRenderKey='';
+  artifactGeneration++;$('artifactPreview').classList.add('hidden');$('artifactNotice').textContent='';
+  restoreSession(r.checkpoint);updateSessionInfo(r.session);
+  $('newSessionName').value='';$('sessionPicker').classList.add('hidden');$('app').classList.remove('hidden');
+  zonePlan=null;zoneWave=null;zoneWindows=[];zoneCenter=null;zoneAllMode=false;
+  $('connection').textContent='Connected · '+r.session.name;tab(true);control();await status();await results()
+ }catch(e){sessionId='';sessionInfo=null;$('app').classList.add('hidden');$('sessionPicker').classList.remove('hidden');$('sessionError').textContent=e.message}
+ finally{pickerBusy(false)}
+}
+async function switchSession(){
+ if(!sessionId||busy||loading||polling)return;
+ if(batchDraft.size&&!confirm('Discard unsubmitted batch selections? Saved answers are kept.'))return;
+ busy=true;control();
+ try{
+  if(!await saveCheckpoint()){error(new Error('Session checkpoint was not saved. Please retry.'));return}
+  sessionId='';sessionInfo=null;event=null;resumePending=null;zonePlan=null;zoneWave=null;zoneWindows=[];checkpointSeq++;resetGold();error(null);
+  await showSessions()
+ }finally{busy=false;control()}
+}
+async function restoreOrNext(){
+ if(loading||busy||jobBusy)return;
+ if(frozenMode()){await nextFrozen();return}
+ if(goldMode()){const saved=resumePending;resumePending=null;await nextGold(saved);return}
+ if(resumePending?.event_id){
+  const saved=resumePending;loading=true;control();
+  try{
+   const r=await api('event/'+encodeURIComponent(saved.event_id));
+   resumePending=null;
+   if(!r.event.annotation.reviewed||saved.inspection){
+    loadEvent(r.event,!!saved.inspection,saved);return
+   }
+  }catch(e){
+   if(!String(e.message).startsWith('HTTP 404')){error(e);return}
+   resumePending=null
+  }finally{loading=false;control()}
+ }
+ if(!frozen)await next()
+}
+function control(){
+ const lock=!sessionId||busy||jobBusy||frozen||loading||(auditActive()&&(!auditOwner()||!frozenMode()));
+ $('switchSession').disabled=!sessionId||busy||loading||polling;
+ for(const id of ['tap','notTap','unsure','resetPeak'])$(id).disabled=lock||!event||!!event.virtual||!!event.annotation?.reviewed;
+ for(const id of ['evidence','labels'])$(id).disabled=!event;
+ $('backQueue').disabled=busy||jobBusy||frozen||loading;
+ $('saveProgress').disabled=!sessionId||loading||busy;
+ $('backQueue').classList.toggle('hidden',!inspection);
+ $('undo').disabled=lock||!(sessionInfo?.reviewed>0);$('teacher').disabled=lock||teacherRunning||!stats.scan_complete;
+ $('train').disabled=lock||teacherRunning||!stats.round;
+ $('selfLearnStart').disabled=lock||teacherRunning||!stats.scan_complete;
+ $('selfLearnTrain').disabled=lock||teacherRunning||!stats.round||!selfLearnData?.latest;
+ $('ref64Refresh').disabled=lock||teacherRunning||!stats.round||auditActive();
+ $('train').textContent=jobBusy&&lastJob?.action==='train'?'Training…':'Start training';
+ $('simpleTrainStatus').textContent=jobBusy&&lastJob?.action==='train'?'Training in progress':teacherRunning?'Teacher updating':jobBusy?'Server job in progress':frozen?'Final evaluation frozen':lastJob?.action==='train'&&['failed','interrupted'].includes(lastJob.status)?'Training '+lastJob.status:stats.round?'Ready':'Waiting for teacher';
+ $('final').disabled=lock||teacherRunning||!latest;$('download').disabled=!latest;
+ $('retry').disabled=lock||teacherRunning||(stats.scan_complete&&stats.round);
+ $('verifyGate').disabled=lock||teacherRunning||auditActive()||!stats.round;
+ $('teacher').disabled=$('teacher').disabled||auditActive();
+ $('train').disabled=$('train').disabled||auditActive();
+ $('final').disabled=$('final').disabled||auditActive();
+ $('startAudit').disabled=lock||teacherRunning||auditActive()||!stats.round;
+ $('previewAudit').disabled=lock||auditActive();
+ $('abortAudit').disabled=busy||loading||!auditOwner();
+ $('mode').disabled=auditActive();
+ $('undo').disabled=$('undo').disabled||frozenMode();
+ $('resetPeak').disabled=$('resetPeak').disabled||frozenMode();
+ if(frozenMode())$('labels').disabled=true;
+ $('finishFile').classList.toggle('hidden',!goldMode());
+ $('finishFile').disabled=lock||!goldMode()||!goldPlan||goldPlan.remaining.length>0;
+ $('resumeTask').disabled=lock||!goldPlan||!goldPlan.remaining.length;
+ $('newBlock').disabled=lock;
+ $('addMissing').disabled=lock||!goldPlan||!event||event.audit;
+ $('applyBatch').disabled=lock||!goldPlan||!batchDraft.size;
+ $('selectProposed').disabled=lock||!goldPlan;
+ $('clearDraft').disabled=lock||!goldPlan;
+}
+function updateTeacherSchedule(){
+ const interval=Number($('teacherInterval').value);
+ const pending=Math.max(0,(stats.fit_revision||0)-(stats.teacher_fit_revision??-1));
+ $('teacherSchedule').textContent=interval?'Automatic refresh every '+interval+' training changes':'Automatic refresh disabled';
+ $('teacherCountdown').textContent=teacherRunning?(lastJob?.action==='reference64'?'64 KiB reference updating · keep reviewing':'Teacher updating · keep reviewing'):jobBusy?'Server job running':interval?Math.min(pending,interval)+' / '+interval+' training changes · '+Math.max(0,interval-pending)+' until refresh':pending+' training changes since last fit';
+}
+const fmtPct=v=>v==null?'—':(100*v).toFixed(1)+'%';
+const fmtNum=v=>v==null?'—':Number(v).toLocaleString();
+function metricLine(name,value,sub){
+ const box=document.createElement('div');box.className='metric';
+ const a=document.createElement('span');a.textContent=name;
+ const b=document.createElement('strong');b.textContent=value;
+ const d=document.createElement('div');d.className='small';d.textContent=sub||'';
+ box.append(a,b,d);return box
+}
+function drawLearning(){
+ const canvas=$('learningChart'),r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;
+ const dpr=window.devicePixelRatio||1;canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);
+ const c=canvas.getContext('2d');c.scale(dpr,dpr);const w=r.width,h=r.height,L=38,R=w-15,T=9,B=h-23;
+ const rows=learningData?.rounds||[];
+ c.fillStyle='#16191d';c.fillRect(0,0,w,h);c.font='11px system-ui';
+ const x=i=>L+(R-L)*(rows.length===1?.5:i/Math.max(1,rows.length-1));
+ const y=v=>B-(B-T)*v;
+ for(const v of [0,.25,.5,.75,1]){
+  c.strokeStyle='#30343b';c.beginPath();c.moveTo(L,y(v));c.lineTo(R,y(v));c.stroke();
+  c.fillStyle='#9a9fa7';c.fillText(Math.round(v*100)+'%',3,y(v)+3)
+ }
+ if(!rows.length)return;
+ const line=(key,col)=>{
+  c.strokeStyle=col;c.fillStyle=col;c.lineWidth=2;let last=null;
+  rows.forEach((r,i)=>{const val=key(r);if(val==null){last=null;return}
+   const X=x(i),Y=y(val);
+   if(last){c.beginPath();c.moveTo(last[0],last[1]);c.lineTo(X,Y);c.stroke()}
+   c.beginPath();c.arc(X,Y,3,0,Math.PI*2);c.fill();last=[X,Y]
+  })
+ };
+ const discovery=new Map((learningData?.discovery||[]).map(x=>[x.round,x]));
+ line(r=>r.total?r.promoted/r.total:null,'#e2c081');
+ line(r=>r.audit.balanced,'#69cdb8');
+ line(r=>r.total?1-r.unresolved/r.total:null,'#6badd8');
+ c.fillStyle='#9a9fa7';rows.forEach((r,i)=>c.fillText('R'+r.round,x(i)-10,h-6));
+}
+function renderLearning(){
+ const d=learningData,rows=d?.rounds||[],m=$('learningKpis'),table=$('learningRows');
+ m.replaceChildren();table.replaceChildren();
+ if(!rows.length){$('learningSummary').textContent='No recorded teacher rounds yet';$('learningNote').textContent='Metrics will appear after a successful teacher refresh.';drawLearning();return}
+ const a=rows[0],b=rows.at(-1),co=d.cohort,disc=d.recent_discovery||{n:0,tap:0,not_tap:0,unsure:0};
+ const discovery=new Map((d.discovery||[]).map(x=>[x.round,x]));
+ const delta=(v,old,scale=1,suffix='')=>v==null||old==null?'Collecting data':((v-old)>=0?'+':'')+((v-old)*scale).toFixed(scale===100?1:0)+suffix+' vs R'+a.round;
+ $('learningSummary').textContent='Round '+b.round+' · '+rows.length+' measured round'+(rows.length===1?'':'s');
+ m.append(
+  metricLine('Auto TAP / NOT TAP',b.promoted_tap==null?'—':fmtNum(b.promoted_tap)+' / '+fmtNum(b.promoted_not_tap),'Accepted by the empirical verification gates'),
+  metricLine('Blind balanced agreement',fmtPct(b.audit.balanced),delta(b.audit.balanced,a.audit.balanced,100,' pp')),
+  metricLine('Unresolved',fmtNum(b.unresolved),delta(b.unresolved,a.unresolved)),
+  metricLine('Teacher promotions',fmtNum(b.promoted),delta(b.promoted,a.promoted)),
+  metricLine('Likely non-events, not labels',fmtNum(b.likely_non_event),'Score ≤ 0.02; not accepted'),
+  metricLine('Blind audit cohort',fmtNum(co.n),co.tap+' tap / '+co.not_tap+' not tap')
+ );
+ const interaction=new Map(d.reviewed_predictions.map(x=>[x.round,x]));
+ for(const r of rows){
+  const p=interaction.get(r.round),q=discovery.get(r.round),tr=document.createElement('tr');
+  const v=[r.round+(r.baseline?' (baseline)':''),fmtNum(r.reviewed),q?fmtPct(q.tap/q.n)+' · '+q.tap+'/'+q.n:'—',fmtPct(r.audit.balanced),r.audit.brier==null?'—':r.audit.brier.toFixed(4),fmtNum(r.unresolved),fmtNum(r.promoted),fmtNum(r.likely_non_event),fmtNum(r.ambiguous),r.negative_scored?fmtPct(r.negative_high/r.negative_scored):'—',p?fmtPct(p.correct/p.n)+' / '+p.n:'—'];
+  for(const value of v){const td=document.createElement('td');td.textContent=value;tr.append(td)}table.append(tr)
+ }
+ const msg=co.n<30||Math.min(co.tap,co.not_tap)<10?'Small audit sample: trend is preliminary; do not interpret as proven improvement. ':'Same blind binary audit cohort for every displayed round. ';
+ $('learningNote').textContent='Amber: automatically accepted label coverage. Green: blind balanced agreement (needs both classes). Blue: accepted-label coverage. '+msg+'Score error (Brier, lower is better) and confidence diagnostics appear in the table. Audits are development-only; final holdout untouched. Earlier unavailable rounds are not reconstructed.';
+ drawLearning()
+}
+async function refreshLearning(){
+ const key=String(stats.round)+':'+String(stats.review_revision);
+ if(key===learningKey)return;
+ try{learningData=await api('learning');learningKey=key;renderLearning()}
+ catch(e){$('learningSummary').textContent='Learning metrics unavailable; retrying'}
+}
+function renderSelfLearn(r){
+ selfLearnData=r;
+ const p=r?.progress,q=r?.latest,m=$('selfLearnMetrics');
+ $('selfLearnStage').textContent=p?.stage==='failed'?'Failed: '+p.error:p?.stage==='complete'?'Complete':
+  p?.stage?(p.stage.replaceAll('_',' ')+(p.fold?' · fold '+p.fold+'/3':'')+(p.round?' · round '+p.round+'/'+p.rounds:'')+(p.files?' · '+p.files+'/'+p.total_files+' files':'')):'Ready';
+ m.replaceChildren();
+ if(!q){$('selfLearnValidation').textContent='';$('selfLearnFolder').textContent='';return}
+ const t=q.totals;
+ m.append(metricLine('Recovered TAP rows',fmtNum(t.recovered_tap_rows),'Stable high scores'),
+  metricLine('Removed TAP rows',fmtNum(t.removed_tap_rows),'Entire low-scoring V10 contacts'),
+  metricLine('Uncertain rows',fmtNum(t.uncertain),'Excluded from training'),
+  metricLine('Final TAP rows',fmtNum(t.tap),fmtNum(t.original_tap)+' original'));
+ const v=q.validation,b=v.v10,c=v.selflearn;
+ const first=q.human_audit?.['1'],last=q.human_audit?.[String(q.rounds)];
+ if(first?.all&&last?.all){
+  m.append(metricLine('Human event F1',fmtPct(last.all.f1),fmtPct(first.all.f1)+' before cleaning · '+fmtNum(last.all.n)+' decisions'),
+   metricLine('Human soft recall',fmtPct(last.soft?.recall),fmtPct(first.soft?.recall)+' before cleaning'));
+ }
+ const noise=Object.keys({...b.negative,...c.negative}).map(k=>k+': '+(b.negative[k]?.fp_min==null?'—':b.negative[k].fp_min.toFixed(2))+' → '+(c.negative[k]?.fp_min==null?'—':c.negative[k].fp_min.toFixed(2))+' false/min');
+ const soft=b.v10_event_proxy?.soft?.recall,soft2=c.v10_event_proxy?.soft?.recall;
+ $('selfLearnValidation').textContent='Unchanged fold 4 V10 proxy · row F1 '+fmtPct(b.rows.f1)+' → '+fmtPct(c.rows.f1)+' · soft recall '+fmtPct(soft)+' → '+fmtPct(soft2)+' · '+noise.join(' · ');
+ $('selfLearnFolder').textContent='Labels + certainty CSV.GZ / NPZ + models: '+q.folder;
+}
+function renderReference64(r){
+ const p=r?.progress,q=r?.latest,m=$('ref64Metrics');
+ $('ref64Refresh').disabled=!!jobBusy||!!teacherRunning||!!frozen||!stats.round||auditActive();
+ const stage=p?.stage;
+ $('ref64Status').textContent=stage==='preparing'?' · preparing '+(p.files||0)+' / '+(p.total_files||'…')+' files':
+  stage==='fitting'||stage==='evaluating'?' · '+stage+' fold '+p.fold+' of 3':
+  stage==='failed'?' · failed: '+p.error:stage==='complete'?' · updated':' · waiting';
+ if(!q){m.replaceChildren();$('ref64Human').textContent='No results yet';$('ref64Rows').textContent='No results yet';$('ref64Noise').textContent='';return}
+ $('ref64Revision').textContent='Teacher round '+q.round+' · review revision '+q.review_revision+' · '+(q.max_bytes/1024).toFixed(1)+' / 64 KiB · '+q.files+' files'+(q.round!==stats.round||q.review_revision!==stats.review_revision?' · newer reviews pending':'');
+ m.replaceChildren(metricLine('Reviewed event F1',fmtPct(q.reviewed.f1),fmtNum(q.reviewed.n)+' human decisions'),
+  metricLine('TAP recall',fmtPct(q.reviewed.recall),'Firmware replay'),
+  metricLine('Soft TAP recall',fmtPct(q.reviewed_by_kind?.soft?.recall),'Reviewed soft events'),
+  metricLine('Double TAP recall',fmtPct(q.reviewed_by_kind?.double?.recall),'Reviewed double-tap events'),
+  metricLine('Reviewed precision',fmtPct(q.reviewed.precision),'Matched human TAPs / classified TAPs'),
+  metricLine('Reviewed balanced accuracy',fmtPct(q.reviewed.balanced),'Mean TAP and NOT TAP recall'),
+  metricLine('Row F1',fmtPct(q.rows.f1),fmtNum(q.rows.n)+' labelled rows'),
+  metricLine('Human zone row F1',fmtPct(q.zone_rows?.f1),fmtNum(q.zone_rows?.n)+' explicitly reviewed samples'));
+ function matrix(id,c){
+  const table=document.createElement('table');table.style.cssText='width:100%;text-align:center;margin-top:8px';
+  const rows=[['Actual / predicted','TAP','NOT TAP'],['TAP',c.tp,c.fn],['NOT TAP',c.fp,c.tn]];
+  rows.forEach((row,i)=>{const tr=document.createElement('tr');row.forEach((v,j)=>{const cell=document.createElement(!i||!j?'th':'td');
+   cell.textContent=typeof v==='number'?fmtNum(v):v;cell.style.padding='8px';
+   if(i&&j){cell.style.color=i===j?'#69cdb8':'#f08d89';cell.style.background=i===j?'#20352f':'#392829'}
+   tr.append(cell)});table.append(tr)});$(id).replaceChildren(table)
+ }
+ matrix('ref64Human',q.reviewed);matrix('ref64Rows',q.rows);
+ const noise=Object.entries(q.negative||{}).map(([k,v])=>k+': '+(v.fp_min==null?'—':v.fp_min.toFixed(2))+' false clicks/min ('+v.clicks+')');
+ $('ref64Noise').textContent=noise.join(' · ');
+ $('ref64Note').textContent='3-fold out-of-fold · human corrections + deterministic baseline, no teacher pseudo-label leakage · row targets are heuristic; only human-reviewed candidate events contribute to event matrix. Final fold untouched. Fit '+q.duration_s.toFixed(1)+' s.';
+}
+function renderQuality(){
+ const q=qualityData,m=$('qualityMetrics');
+ m.replaceChildren();
+ $('qualityRound').textContent=q?.round?'Round '+q.round+(teacherRunning?' · updating':''):'Waiting for teacher';
+ if(!q||!q.round){
+  m.append(metricLine('Teacher agreement','—','No published teacher scores yet.'));
+  $('qualityLabels').textContent='';return
+ }
+ const a=q.human,b=q.blind,c=q.committee;
+ const ratio=(v,n)=>n?v/n:null;
+ m.append(
+  metricLine('Teacher vs reviewer',fmtPct(a.agreement),fmtNum(a.correct)+' of '+fmtNum(a.n)+' scored human decisions agree.'),
+  metricLine('Blind balanced agreement',fmtPct(b.balanced),b.n?fmtNum(b.n)+' blind decisions · '+fmtNum(b.tp+b.fn)+' TAP / '+fmtNum(b.tn+b.fp)+' NOT TAP':'No blind reviews yet.'),
+  metricLine('Teacher disagreement',fmtPct(ratio(c.disagree,c.n)),fmtNum(c.disagree)+' of '+fmtNum(c.n)+' unreviewed candidates: teachers predict different classes.'),
+  metricLine('Uncertain candidates',fmtPct(ratio(c.uncertain,c.n)),fmtNum(c.uncertain)+' candidates have TAP scores between 25% and 75%.')
+ );
+ $('qualityLabels').textContent='Teacher vs reviewer: '+fmtNum(a.fn)+' missed TAP · '+fmtNum(a.fp)+' extra TAP · '+fmtNum(q.accepted.tap)+' accepted TAP · '+fmtNum(q.accepted.not_tap)+' accepted NOT TAP.';
+ const small=b.n<30||Math.min(b.tp+b.fn,b.tn+b.fp)<10;
+ const rows=learningData?.rounds||[],first=rows[0],last=rows.at(-1);
+ const trend=first&&last&&first.round!==last.round&&first.audit.balanced!=null&&last.audit.balanced!=null?
+  ' Same-cohort blind agreement: '+fmtPct(first.audit.balanced)+' → '+fmtPct(last.audit.balanced)+' (R'+first.round+'–R'+last.round+').':'';
+ $('qualityNote').textContent='Current out-of-fold scores, using a 50% event decision boundary. Assisted reviews are diagnostic, not independent accuracy. '+(small?'Blind sample is small or missing a class. ':'Blind checks exclude teacher evidence. ')+trend;
+}
+async function refreshQuality(){
+ if(!sessionId||qualityPending)return;
+ const key=String(stats.round)+':'+String(stats.review_revision)+':'+String(stats.acceptance_revision);
+ if(key===qualityKey){renderQuality();return}
+ const sid=sessionId;qualityPending=true;
+ try{
+  const q=await api('teacher-quality');
+  if(sid!==sessionId)return;
+  qualityData=q;qualityKey=String(q.round)+':'+String(q.review_revision)+':'+String(q.acceptance_revision);renderQuality()
+ }catch(e){if(sid===sessionId)$('qualityRound').textContent='Quality metrics unavailable; retrying'}
+ finally{qualityPending=false}
+}
+
+function updateMetrics(){
+ updateTeacherSchedule();
+ const arr=[['TAP / SWIPE candidates',stats.total],['Reviewed',stats.reviewed],['Tap',stats.tap],['Non-event',stats.not_tap],['Unresolved',stats.unknown],['Locked negative events',stats.locked_negative_events],['Teacher round',stats.round]];
+ const m=$('metrics');m.replaceChildren();for(const [name,value] of arr){const box=document.createElement('div');box.className='metric';const s=document.createElement('span');s.textContent=name;const b=document.createElement('strong');b.textContent=Number(value||0).toLocaleString();box.append(s,b);m.append(box)}
+ $('progress').style.width=(stats.total?100*(stats.total-stats.unknown)/stats.total:0)+'%';
+ $('gate').textContent=JSON.stringify({automatic:stats.auto,remaining_audits:stats.audit_remaining,seed_tap:stats.seed_tap,seed_negative:stats.seed_negative,locked_negative_files:stats.locked_negative_files,locked_negative_events:stats.locked_negative_events,inventory:stats.files,gate:stats.gate},null,2);
+}
+async function status(){
+ if(!token||!sessionId||polling||busy)return;polling=true;control();
+ try{
+  const old=jobBusy,wasTeacher=teacherRunning,r=await api('status?session_id='+encodeURIComponent(sessionId));stats=r.stats;latest=r.latest;lastJob=r.job;
+  teacherRunning=r.job.status==='running'&&r.concurrent_review;jobBusy=r.job.status==='running'&&!teacherRunning;frozen=r.frozen;updateSessionInfo(r.session);renderReference64(r.reference64);renderSelfLearn(r.selflearn);
+  auditRun=r.verification||null;
+  if(auditOwner()&&!frozenMode()){tab(false);$('mode').value='frozen_audit';event=null;resumePending=null;render()}
+  if(zoneVisible()){zoneControls();if(!zonePlan&&!zoneLoading&&!jobBusy&&!frozen&&!auditActive()&&r.reference64?.latest?.zone_run)await loadZone()}
+  renderFrozen();
+  $('job').textContent=frozen?'Final holdout frozen':(r.job.action||'Server')+' · '+r.job.status;
+  $('log').textContent=(r.job.error?r.job.error+'\n':'')+(r.job.log||'No log yet.');
+  updateMetrics();control();await refreshLearning();
+  if(!$('trainPage').classList.contains('hidden')){await refreshQuality();await refreshStudentRuns()}
+  const interval=Number($('teacherInterval').value);
+  // Do not retry a failed teacher job continuously. The user can retry manually.
+  const failedTeacher=r.job.action==='teacher'&&['failed','interrupted'].includes(r.job.status);
+  if(!$('reviewPage').classList.contains('hidden')&&interval>0&&!failedTeacher&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&!auditActive()&&$('mode').value!=='audit'&&!frozenMode()&&stats.fit_revision-stats.teacher_fit_revision>=interval){
+   autoStarting=true;try{await startJob('teacher')}finally{autoStarting=false}
+  }else if(!$('reviewPage').classList.contains('hidden')&&!zoneVisible()&&!auditActive()&&!jobBusy&&!teacherRunning&&!busy&&!frozen&&!autoStarting&&stats.round&&stats.fit_revision===stats.teacher_fit_revision&&stats.review_revision>stats.acceptance_revision&&!(r.job.action==='verify'&&['failed','interrupted'].includes(r.job.status))){
+   autoStarting=true;try{await startJob('verify')}finally{autoStarting=false}
+  }
+  if(wasTeacher&&!teacherRunning&&!jobBusy&&!event&&goldReason==='no_high_value_tasks')goldReason='';
+  if(!$('reviewPage').classList.contains('hidden')){
+   if(old&&!jobBusy){await restoreOrNext();await results()}
+   else if(!event&&!jobBusy&&stats.round&&!busy&&(!frozenMode()||auditOwner())&&(!auditActive()||auditOwner())&&(!goldMode()||!['block_complete','no_high_value_tasks'].includes(goldReason)))await restoreOrNext();
+  }
+ }catch(e){error(e)}finally{polling=false;control()}
+}
+function loadEvent(e,inspect=false,saved=null){
+ event=e;inspection=inspect;
+ // Ordinary review defaults to visible raw pointer/rhythm evidence.
+ // A hidden preference persists throughout the named session. Legacy
+ // blind audits retain their opt-in exposure rules. Frozen verification
+ // only receives raw evidence, never teacher labels or predictions.
+ revealed=!!e&&(e.audit&&!e.frozen_audit?!!saved?.revealed:evidenceVisible);
+ showLabels=e?.frozen_audit?false:saved?!!saved.show_labels:!!e&&!e.audit;
+ if(event)event.queue_reason=saved?.queue_reason||(inspect?'inspection':event.queue_reason||'other');
+ // Restoring an exposed candidate must not turn it back into a blind audit.
+ seen=inspect||showLabels||revealed||!!saved?.seen||!!(event&&!event.audit&&event.teacher!=null);shift=saved?.shift??null;request=nonce();render();control();saveCheckpoint()
+}
+async function next(){
+ if(!sessionId||busy||jobBusy||frozen||loading)return;
+ if(frozenMode()){await nextFrozen();return}
+ if(goldMode()){await nextGold();return}
+ resumePending=null;loading=true;control();
+ try{const r=await api('next?mode='+$('mode').value);loadEvent(r.event)}catch(e){error(e)}
+ finally{loading=false;control()}
+}
+async function inspect(id){
+ if(frozenMode()||busy||jobBusy||frozen||loading||!id||id===event?.id)return;
+ if(goldMode()&&goldPlan){chooseGold(id,true);return}
+ busy=true;control();error(null);
+ try{const r=await api('event/'+encodeURIComponent(id));loadEvent(r.event,true)}
+ catch(e){error(e)}finally{busy=false;control()}
+}
+function resetGold(){
+ goldPlan=null;goldBlock=null;goldReason='';goldPrefetch='';goldPrefetchToken++;
+ waveCache.clear();batchDraft.clear();addMode=false;renderGold()
+}
+function cacheWave(w){
+ waveCache.delete(w.sha);waveCache.set(w.sha,w);
+ while(waveCache.size>3){const k=[...waveCache.keys()].find(k=>k!==goldPlan?.sha);if(!k)break;waveCache.delete(k)}
+}
+async function loadWave(sha){
+ if(waveCache.has(sha))return waveCache.get(sha);
+ const w=await api(goldPath()+'/waveform/'+encodeURIComponent(sha));cacheWave(w);return w
+}
+function lowerBound(arr,x){
+ let a=0,b=arr.length;while(a<b){const m=(a+b)>>1;if(arr[m]<x)a=m+1;else b=m}return a
+}
+function localEvent(m,at){
+ const p=goldPlan.metadata,w=waveCache.get(goldPlan.sha);
+ if(!w)return null;
+ const center=at??m.at,lo=lowerBound(w.t,center-3000),hi=lowerBound(w.t,center+3000.001);
+ // Proposed standard pressed contact block, capped at nine samples.
+ // Exact training bounds are rebuilt from the original signals.
+ const proposedBounds=a=>{
+  if(!a.bounds&&a.label!==1)return null;
+  const t=w.t;if(!t.length)return null;
+  let k=Math.min(t.length-1,lowerBound(t,a.t));
+  if(k>0&&Math.abs(t[k-1]-a.t)<Math.abs(t[k]-a.t))k--;
+  const axis=w.acc.reduce((best,v)=>v[k]>best[k]?v:best,w.acc[0]);
+  const h=axis[k];let l=k,r=k;
+  while(l>0&&t[l-1]>=t[k]-10&&axis[l-1]>=h-.4)l--;
+  while(r+1<t.length&&t[r+1]<=t[k]+50&&axis[r+1]>=h-.4)r++;
+  while(r-l+1<3&&r+1<t.length)r++;
+  l=Math.max(l,k-8);r=Math.min(r,l+8);
+  return [t[l]-center,t[r]-center];
+ };
+ const rel=a=>({...a,t:a.t-center,original_t:a.original_t-center,bounds:proposedBounds(a)});
+ const a=m?rel(m):{id:null,t:0,original_t:0,label:-1,source:'unresolved',role:'cursor',proposal:'manual inspection',reviewed:false,teacher:null,bounds:null,audit:false};
+ return {id:m?.id||null,virtual:!m,filename:p.filename,folder:p.folder,file_sha:p.sha,event_at_ms:center,duration_ms:p.duration_ms,
+   annotation:a,annotations:p.events.map(rel),recording_counts:p.counts,overview:{t:w.overview.t.map(x=>x-center),acc:w.overview.acc,emg:w.overview.emg},
+   t:w.t.slice(lo,hi).map(x=>x-center),acc:w.acc.map(x=>x.slice(lo,hi)),emg:w.emg.map(x=>x.slice(lo,hi)),
+   pointer:w.pointer.slice(lo,hi),beat:w.beat.slice(lo,hi),source:m?.proposal||'cursor',role:m?.role||'cursor',rhythm:m?.rhythm||'',
+   kind:m?.kind||p.folder,teacher:m?.teacher??null,seed:m?.seed??-1,auto:m?.auto??-1,audit:false,anchor:!!m?.anchor,
+   bounds:a.bounds,committee:m?.committee||null,pattern:null,queue_reason:goldPlan.tasks.some(t=>t.id===m?.id)?'challenge':'inspection'}
+}
+function chooseGold(id,inspect=false,saved=null){
+ if(!goldPlan)return;
+ const m=goldPlan.metadata.events.find(x=>x.id===id);
+ if(!m)return;
+ addMode=false;loadEvent(localEvent(m),inspect,saved);renderGold()
+}
+function chooseGoldTime(at){
+ if(!goldPlan||!Number.isFinite(at))return;
+ addMode=false;loadEvent(localEvent(null,at),true);renderGold()
+}
+function chooseGoldTask(saved=null){
+ if(!goldPlan)return;
+ const candidates=goldPlan.metadata.events;
+ const old=saved?.event_id&&candidates.find(x=>x.id===saved.event_id);
+ const selected=old&&(saved.inspection||goldPlan.remaining.some(t=>t.id===old.id))?old.id:goldPlan.remaining[0]?.id||goldPlan.tasks.at(-1)?.id||candidates[0]?.id;
+ if(selected)chooseGold(selected,!!(old&&selected===old.id&&saved?.inspection),old&&selected===old.id?saved:null);
+ else chooseGoldTime(Math.min(goldPlan.metadata.duration_ms,1000))
+}
+function renderGold(){
+ const on=goldMode();
+ $('goldHeader').classList.toggle('hidden',!on);$('goldSequence').classList.toggle('hidden',!on||!goldPlan);
+ if(!on)return;
+ const b=goldBlock,p=goldPlan,done=b?.done||0,target=b?.target||10;
+ $('goldTitle').textContent=p?'Recording '+(done+1)+' of '+target:goldReason==='block_complete'?'Review block complete':goldReason==='no_high_value_tasks'?'No eligible unreviewed recordings':'Preparing your review block';
+ $('goldBlockText').textContent=b?'Block '+b.number:'';
+ $('goldBlockProgress').style.width=(100*done/target)+'%';$('goldBlockHint').textContent=done+' / '+target+' recordings closed';
+ const n=p?.tasks.length||0,k=p?.completed||0;
+ $('goldTaskText').textContent=p?k+' / '+n+' points resolved · '+(p.automatic||0)+' automatic':'';
+ $('goldTaskProgress').style.width=(n?100*k/n:0)+'%';
+ const unsure=p?.unsure||0;
+ $('goldTaskHint').textContent=p?(p.remaining.length?p.remaining.length+' require your review':'All mandatory questions answered')+(unsure?' · '+unsure+' marked UNSURE':''):'';
+ const task=p?.tasks.find(t=>t.id===event?.id);
+ $('goldReason').textContent=p?(event?.annotation?.confidence_auto?'Automatic teacher label · click 1/2/3 to override':task?(task.phase==='sweep'?'Final sweep · '+task.reason:'Priority review · '+task.reason):event?.virtual?'Inspecting a location without an existing marker':'Inspecting sequence evidence'):goldReason==='block_complete'?'Your review block is finished. Start the next block when ready.':goldReason==='no_high_value_tasks'?'No more eligible ordinary points. Reserved blind-audit recordings are not included.':'';
+ $('goldNotice').textContent=p?'Teacher round '+p.metadata.round+' · Review new impacts, uncertain points and evidence conflicts regardless of score. Safe automatic suggestions are editable. Enter opens the next recording after all required answers.':goldReason==='teacher_not_ready'?'Initial teacher must complete first.':'';
+ $('finishFileLabel').textContent=p?.remaining.length?'Next recording ('+p.remaining.length+' left)':'Next recording';
+ $('finishFile').title=p?.remaining.length?'Review '+p.remaining.length+' remaining points first':'Finish this recording and load the next one';
+ $('newBlock').classList.toggle('hidden',goldReason!=='block_complete');
+ $('prefetchState').textContent=goldPrefetch?'Next waveform cached':'';
+ $('addMissing').textContent=addMode?'Cancel contact selection':'Add missing TAP';
+ $('addHelp').textContent=addMode?'Click the detailed plot exactly at the contact; confirm before saving.':'Click empty timeline space to inspect a possible missed contact.';
+ if(p&&$('sequenceDetails').open)renderSequence()
+}
+function renderSequence(){
+ const rows=$('sequenceRows');rows.replaceChildren();if(!goldPlan)return;
+ const tasks=new Set(goldPlan.tasks.map(t=>t.id)),all=$('showAllSequence').checked;
+ for(const m of goldPlan.metadata.events.filter(m=>all||tasks.has(m.id)||m.label===1||batchDraft.has(m.id))){
+  const tr=document.createElement('tr');
+  const cell=v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);return td};
+  cell(sec(m.t));cell(labelText(m.label)+' · '+m.source);cell(m.teacher==null?'—':(100*m.teacher).toFixed(1)+'%');
+  const td=cell(''),b=document.createElement('button');b.textContent='View';b.onclick=()=>{if(!busy&&!loading&&!jobBusy)chooseGold(m.id,true)};td.append(b);
+  const last=cell('');
+  if(m.reviewed)last.textContent='Saved';
+  else{
+   const select=document.createElement('select');
+   for(const [value,label] of [['','No answer'],['1','TAP'],['0','NOT TAP'],['-1','UNSURE']]){
+    const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o)
+   }
+   select.value=batchDraft.has(m.id)?String(batchDraft.get(m.id)):'';
+   select.onchange=()=>{if(select.value==='')batchDraft.delete(m.id);else batchDraft.set(m.id,Number(select.value));$('applyBatch').textContent='Confirm '+batchDraft.size+' selected answers';control()};
+   last.append(select)
+  }
+  rows.append(tr)
+ }
+ $('applyBatch').textContent='Confirm '+batchDraft.size+' selected answers'
+}
+async function prefetchGold(){
+ const token=++goldPrefetchToken,id=sessionId,plan=goldPlan?.id;
+ goldPrefetch='';if(!plan||goldBlock?.done+1>=goldBlock?.target)return;
+ try{
+  const r=await api(goldPath()+'/prefetch');
+  if(token!==goldPrefetchToken||id!==sessionId||plan!==goldPlan?.id||!r.sha)return;
+  const w=await api(goldPath()+'/waveform/'+encodeURIComponent(r.sha));
+  if(token!==goldPrefetchToken||id!==sessionId||plan!==goldPlan?.id)return;
+  cacheWave(w);goldPrefetch=r.sha;renderGold()
+ }catch(e){/* Prefetch is optional and may become stale. */}
+}
+async function adoptPlan(p,saved=null){
+ const changed=p.id!==goldPlan?.id;
+ if(changed){batchDraft.clear();addMode=false}
+ goldPlan=p;goldBlock=p.block;goldReason='';await loadWave(p.sha);
+ for(const m of p.metadata.events)if(m.reviewed)batchDraft.delete(m.id);
+ chooseGoldTask(saved);renderGold();control();if(changed)prefetchGold()
+}
+async function nextGold(saved=null){
+ if(!sessionId||busy||loading||jobBusy||frozen||!goldMode())return;
+ loading=true;control();
+ try{
+  let preferred=goldPrefetch||undefined;
+  if(saved?.event_id&&!goldPlan&&!preferred){
+   try{const r=await api('event/'+encodeURIComponent(saved.event_id));if(!r.event.audit)preferred=r.event.file_sha}catch(e){}
+  }
+  const result=await api(goldPath()+'/current',preferred?{preferred}:{});
+  goldBlock=result.block;goldReason=result.reason||'';
+  if(result.plan)await adoptPlan(result.plan,saved);
+  else{goldPlan=null;event=null;render();renderGold()}
+ }catch(e){error(e)}
+ finally{loading=false;control()}
+}
+async function saveGoldAnswers(answers){
+ if(!goldPlan||!answers.length||busy||loading||jobBusy||frozen)return;
+ busy=true;control();error(null);
+ try{const p=await api(planPath()+'/review',{answers});for(const a of answers)batchDraft.delete(a.event_id);await adoptPlan(p);await saveCheckpoint()}
+ catch(e){error(e)}
+ finally{busy=false;control();status()}
+}
+async function finishGold(){
+ if(!goldMode()||!goldPlan||busy||loading||jobBusy||frozen||auditActive())return;
+ if(batchDraft.size){error(new Error('Submit or clear your batch selections first.'));return}
+ if(goldPlan.remaining.length){chooseGoldTask();return}
+ busy=true;control();error(null);let completed=false;
+ try{const r=await api(planPath()+'/finish',{});goldBlock=r.block;goldPlan=null;batchDraft.clear();event=null;resumePending=null;addMode=false;render();await saveCheckpoint();completed=true}
+ catch(e){
+  error(e);
+  // Another session may have undone an answer after our last snapshot.
+  // Refresh the same file; never close it based on stale client progress.
+  try{await adoptPlan(await api(planPath()))}catch(refreshError){error(refreshError)}
+ }
+ finally{busy=false;control()}
+ if(completed){await nextGold();status()}
+}
+async function addGoldTap(at){
+ if(!goldPlan||busy||loading||jobBusy||frozen||!Number.isFinite(at))return;
+ if(!confirm('Add a human-confirmed TAP at '+sec(at)+'?')){addMode=false;renderGold();return}
+ busy=true;control();error(null);
+ try{const p=await api(planPath()+'/add',{at,request:nonce()});addMode=false;await adoptPlan(p);await saveCheckpoint()}
+ catch(e){error(e)}
+ finally{busy=false;control();status()}
+}
+
+function renderFrozen(){
+ const on=frozenMode(),owned=auditOwner();
+ $('frozenAuditHeader').classList.toggle('hidden',!on);
+ $('frozenAuditProgress').textContent=owned?'Blind check '+Math.min(auditRun.done+1,auditRun.planned)+' / '+auditRun.planned:'Frozen verification';
+ $('frozenAuditNote').textContent=owned?'Teacher and neighboring labels are hidden. Optional evidence shows raw pointer / rhythm only. UNSURE is not a successful check.':
+ auditActive()?'Resume the named session that owns the active verification.':auditRun?.status==='complete'?'Verification finished. See Training & results for the report.':'Start a verification from Training & results.';
+ $('abortAudit').classList.toggle('hidden',!owned);
+ $('auditResult').textContent=auditRun?JSON.stringify(auditRun,null,2):'No frozen verification yet.';
+}
+async function nextFrozen(){
+ if(!sessionId||busy||loading||jobBusy||frozen||!auditOwner())return;
+ loading=true;control();
+ try{
+  const r=await api('frozen/next?session_id='+encodeURIComponent(sessionId));
+  loadEvent(r.event);renderFrozen()
+ }catch(e){error(e)}finally{loading=false;control()}
+}
+async function saveFrozen(decision){
+ if(!auditOwner()||!event?.frozen_audit||busy||loading)return;
+ busy=true;control();error(null);
+ try{
+  auditRun=await api('frozen/answer',{session_id:sessionId,event_id:event.id,decision,request});
+  event=null;resumePending=null;render();await saveCheckpoint()
+ }catch(e){error(e)}
+ finally{busy=false;control()}
+ if(auditOwner())await nextFrozen();else{renderFrozen();tab(true)}
+}
+async function startFrozen(){
+ if(!sessionId||busy||loading||jobBusy||teacherRunning||auditActive()||frozen)return;
+ if(batchDraft.size){error(new Error('Submit or clear batch selections first.'));return}
+ busy=true;control();error(null);
+ try{
+  const p=await api('frozen/preview');
+  const short=Object.values(p.available_blind_files).some(n=>n<p.target_per_class);
+  const msg=short?'There may be insufficient untouched recordings for the 99% target. Start a fixed diagnostic audit anyway? Insufficient samples cannot certify a class.':'Freeze the teacher and review state for the preselected blind verification? Normal review and training are paused until completion or abort.';
+  if(!confirm(msg))return;
+  auditRun=await api('frozen/start',{session_id:sessionId,allow_short:short});
+  $('mode').value='frozen_audit';event=null;resumePending=null;render();tab(false);await saveCheckpoint()
+ }catch(e){error(e)}
+ finally{busy=false;control()}
+ if(auditOwner())await nextFrozen()
+}
+$('previewAudit').onclick=async()=>{try{const p=await api('frozen/preview');$('auditAvailability').textContent='Untouched eligible recordings: TAP '+p.available_blind_files['1']+' · NOT TAP '+p.available_blind_files['0']+' · required '+p.target_per_class+' per class. Shared files count only once.'}catch(e){error(e)}};
+$('startAudit').onclick=startFrozen;
+$('abortAudit').onclick=async()=>{
+ if(!auditOwner()||!confirm('Abort this fixed audit? Its samples cannot be reused as fresh independent checks.'))return;
+ busy=true;control();
+ try{auditRun=await api('frozen/abort',{session_id:sessionId});$('mode').value='smart';event=null;resumePending=null;render();await saveCheckpoint()}
+ catch(e){error(e)}finally{busy=false;control();status()}
+};
+
+const labelText=v=>v===1?'TAP':v===0?'NOT TAP':'UNRESOLVED';
+const labelColor=v=>v===1?'#69cdb8':v===0?'#f08d89':'#7c838d';
+const sec=ms=>(ms/1000).toFixed(2)+' s';
+function description(a){
+ return labelText(a.label)+' · '+a.source+(a.reviewed?' (reviewed)':'')+
+   (a.teacher==null?'':' · OOF teacher score '+a.teacher.toFixed(3))+
+   ' · '+a.role+' / '+a.proposal
+}
+function drawMarker(c,x,y,a,size=4){
+ c.strokeStyle=labelColor(a.label);c.fillStyle=labelColor(a.label);c.lineWidth=1.5;c.beginPath();
+ if(a.source==='human'){c.arc(x,y,size,0,Math.PI*2);c.fill()}
+ else if(a.source==='seed'){c.moveTo(x,y-size);c.lineTo(x+size,y);c.lineTo(x,y+size);c.lineTo(x-size,y);c.closePath();c.stroke()}
+ else if(a.source==='teacher'){c.moveTo(x,y-size);c.lineTo(x+size,y+size);c.lineTo(x-size,y+size);c.closePath();c.stroke()}
+ else{c.arc(x,y,2,0,Math.PI*2);c.fill()}
+}
+function drawRecording(){
+ const canvas=$('recording'),r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;
+ const dpr=window.devicePixelRatio||1;canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);
+ const c=canvas.getContext('2d');c.scale(dpr,dpr);const w=r.width,h=r.height;
+ c.fillStyle='#16191d';c.fillRect(0,0,w,h);if(!event)return;
+ const l=62,R=w-12,span=Math.max(1,event.duration_ms),x=t=>l+(t+event.event_at_ms)/span*(R-l);
+ c.fillStyle='rgba(226,192,129,.10)';c.fillRect(Math.max(l,x(-3000)),8,Math.max(0,Math.min(R,x(3000))-Math.max(l,x(-3000))),h-32);
+ const o=event.overview;
+ const lanes=[['ACC max',o.acc,'#69cdb8'],['EMG max',o.emg,'#e2c081']];
+ for(let i=0;i<lanes.length;i++){
+  const [name,values,col]=lanes[i],baseline=46+46*i,max=Math.max(.5,...values.map(v=>Math.abs(v)));
+  c.fillStyle=col;c.font='11px system-ui';c.fillText(name,5,baseline-16);
+  c.strokeStyle='#30343b';c.beginPath();c.moveTo(l,baseline);c.lineTo(R,baseline);c.stroke();
+  c.strokeStyle=col;c.lineWidth=1.2;c.beginPath();values.forEach((v,j)=>{const X=x(o.t[j]),Y=baseline-v/max*35;j?c.lineTo(X,Y):c.moveTo(X,Y)});c.stroke()
+ }
+ const y=h-37;
+ if(showLabels){c.fillStyle='#9a9fa7';c.fillText('Events',5,y+4);for(const a of event.annotations){const X=x(a.t);if(X>=l&&X<=R)drawMarker(c,X,y,a,a.id===event.id?6:3.4)}}
+ c.strokeStyle='#e2c081';c.lineWidth=1.4;c.beginPath();c.moveTo(x(shift??0),7);c.lineTo(x(shift??0),h-23);c.stroke();
+ c.fillStyle='#9a9fa7';c.font='10px system-ui';for(let i=0;i<=5;i++){const X=l+(R-l)*i/5;c.fillText((span*i/5000).toFixed(1)+'s',Math.min(X-6,R-26),h-7)}
+}
+function pickOverview(e){
+ if(!event||!showLabels||busy||jobBusy||frozen||loading)return;
+ const r=e.currentTarget.getBoundingClientRect(),f=(e.clientX-r.left-62)/(r.width-74);
+ if(f<0||f>1)return;
+ const t=f*event.duration_ms-event.event_at_ms;
+ const a=event.annotations.reduce((best,a)=>!best||Math.abs(a.t-t)<Math.abs(best.t-t)?a:best,null);
+ if(goldMode()&&goldPlan&&(!a||Math.abs(a.t-t)>85)){chooseGoldTime(t+event.event_at_ms);return}
+ if(a)inspect(a.id)
+}
+function render(){
+ $('eventName').textContent=event?({discovery:'Tap discovery',challenge:'Committee challenge',audit:'Blind monitoring audit',inspection:'Inspect',representative:'Pattern representative',rare:'Rare event',verification:'Blind verification',other:'Event'}[event.queue_reason]||'Event')+' · '+(event.virtual?'location':event.id.slice(0,12)):'No candidate in this queue';
+ $('anchor').textContent=event?(event.virtual?'Manual inspection':event.annotation.reviewed?'Already reviewed · read-only':event.anchor?'Peak localized':'Needs a reliable peak'):'';
+ $('filename').textContent=event?event.folder+' / '+event.filename:'';
+ $('recordTime').textContent=event?'At '+sec(event.event_at_ms)+' of '+sec(event.duration_ms):'';
+ $('labels').textContent=showLabels?'Hide labels [L]':'Show labels [L]';
+ $('labelLegend').classList.toggle('hidden',!showLabels);
+ const counts=event?.recording_counts;
+ $('fileStatus').textContent=event?(showLabels?counts.tap+' TAP  ·  '+counts.not_tap+' NOT TAP  ·  '+counts.unknown+' unknown labels  ·  '+counts.reviewed+' human-reviewed  ·  '+counts.seed+' seeds  ·  '+counts.teacher+' teacher':'Labels hidden for independent review'):'';
+ $('selectedLabel').textContent=event&&showLabels?'Current event: '+description(event.annotation):'';
+ const visible=event&&!event.frozen_audit&&(!event.audit||revealed||showLabels),score=visible?event.teacher:null;
+ $('tapProbability').textContent=score==null?'—':(100*score).toFixed(1)+'%';
+ $('tapProbabilityBar').style.width=score==null?'0%':(100*score)+'%';
+ $('tapProbabilityBar').style.background=score==null?'#7c838d':score>.85?'#69cdb8':score<.25?'#f08d89':'#e2c081';
+ const committee=visible?event.committee:null,pattern=visible?event.pattern:null;
+ $('teacherConfidenceDetail').textContent=!event?'No candidate selected':!visible?'Hidden for independent blind check. Reveal evidence if needed (excluded from blind metrics).':
+ score==null?'Teacher has not scored this candidate yet.':
+ (committee?'Waveform '+(100*committee.waveform).toFixed(1)+'% · morphology '+(100*committee.compact).toFixed(1)+'% · ':'')+
+ (pattern?'Pattern '+pattern.id+' · '+pattern.size+' candidates, '+pattern.remaining+' unresolved · ':'')+
+ 'Out-of-fold estimate, not calibrated probability. Your decision takes priority.';
+
+ $('details').classList.toggle('hidden',!revealed);
+ $('evidence').textContent=revealed?'Hide evidence [E]':'Reveal evidence [E]';
+ if(event&&revealed&&event.frozen_audit)$('details').textContent='Raw pointer and rhythm shown; all teacher evidence remains hidden.';
+ else if(event&&revealed)$('details').textContent='Folder: '+event.kind+' | Role: '+event.role+' | Source: '+event.source+' | Rhythm: '+event.rhythm+' | Teacher: '+(event.teacher==null?'not scored':event.teacher.toFixed(4))+' | Seed: '+event.seed+' | Auto: '+event.auto+' | Audit: '+event.audit;
+ $('shift').textContent=shift==null?'Original peak':(shift>=0?'+':'')+shift.toFixed(1)+' ms';
+ drawRecording();draw($('plot'),Number($('zoom').value),false);draw($('context'),3000,true);renderGold();renderFrozen()
+}
+function draw(canvas,zoom,context){
+ const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;
+ const dpr=window.devicePixelRatio||1;canvas.width=Math.round(rect.width*dpr);canvas.height=Math.round(rect.height*dpr);
+ const c=canvas.getContext('2d');c.scale(dpr,dpr);const w=rect.width,h=rect.height;
+ c.fillStyle='#16191d';c.fillRect(0,0,w,h);if(!event)return;
+ const left=62,right=12,top=showLabels?24:8,bottom=20,W=w-left-right,H=h-top-bottom;
+ const x=t=>left+(t+zoom)/(2*zoom)*W;
+ const names=['ACC X','ACC Y','ACC Z','EMG 1','EMG 2','EMG 3'];
+ let v=[...event.acc,...event.emg],colors=['#6bceb7','#6badd8','#bba1df','#e2c081','#dca073','#dca0b8'];
+ if(context){v=[event.t.map((_,i)=>Math.max(...event.acc.map(a=>a[i]))),event.t.map((_,i)=>Math.max(...event.emg.map(a=>a[i])))];names.splice(0,names.length,'ACC max','EMG max');colors=['#69cdb8','#e2c081']}
+ if(revealed){names.push('Pointer','Beat');v.push(event.pointer,event.beat);colors.push('#ddd','#aaa')}
+ const lane=H/v.length;
+ c.font='11px system-ui';c.lineWidth=1;c.strokeStyle='#2b3037';c.fillStyle='#9a9fa7';
+ for(let i=0;i<=8;i++){const xx=left+W*i/8;c.beginPath();c.moveTo(xx,top);c.lineTo(xx,top+H);c.stroke();if(i%2===0)c.fillText(Math.round(-zoom+zoom*i/4),xx-13,h-4)}
+ if(event.bounds&&!context){c.fillStyle='rgba(226,192,129,.08)';c.fillRect(x(event.bounds[0]),top,x(event.bounds[1])-x(event.bounds[0]),H)}
+ if(showLabels){
+  c.save();c.beginPath();c.rect(left,0,W,h-bottom);c.clip();
+  for(const a of event.annotations){
+   if(a.t< -zoom||a.t>zoom)continue;
+   const X=x(a.t);c.strokeStyle=labelColor(a.label);c.globalAlpha=a.label===-1?.20:.42;c.lineWidth=1;c.setLineDash(a.label===-1?[2,4]:[]);
+   c.beginPath();c.moveTo(X,top);c.lineTo(X,top+H);c.stroke();c.setLineDash([]);
+   if(a.bounds&&a.label===1){c.fillStyle=labelColor(a.label);c.globalAlpha=.10;c.fillRect(x(a.bounds[0]),top,Math.max(2,x(a.bounds[1])-x(a.bounds[0])),H)}
+   c.globalAlpha=1;drawMarker(c,X,11,a,a.id===event.id?5:3.5)
+  }
+  c.restore()
+ }
+ const maxAbs=(arrays)=>Math.max(.5,...arrays.map(a=>a.reduce((m,z)=>Math.max(m,Math.abs(z)),0)));
+ const accMax=maxAbs(context?[v[0]]:v.slice(0,3)),emgMax=maxAbs(context?[v[1]]:v.slice(3,6));
+ v.forEach((arr,i)=>{
+  const start=top+i*lane;const isEvidence=i>=(context?2:6);const max=isEvidence?1:(context?i===0:i<3)?accMax:emgMax;
+  const baseline=start+lane*.78;c.fillStyle=colors[i];c.fillText(names[i],5,start+lane*.43);
+  c.strokeStyle='#2b3037';c.beginPath();c.moveTo(left,baseline);c.lineTo(left+W,baseline);c.stroke();
+  c.save();c.beginPath();c.rect(left,start,W,lane);c.clip();c.strokeStyle=colors[i];c.lineWidth=1.5;c.beginPath();
+  let first=true;for(let j=0;j<event.t.length;j++){const xx=x(event.t[j]),yy=baseline-arr[j]/max*lane*.65;if(first){c.moveTo(xx,yy);first=false}else c.lineTo(xx,yy)}c.stroke();c.restore();
+ });
+ c.strokeStyle='#e2c081';c.lineWidth=1.6;c.beginPath();c.moveTo(x(shift??0),top);c.lineTo(x(shift??0),top+H);c.stroke()
+}
+async function save(decision){
+ if(!sessionId||busy||jobBusy||frozen||loading||!event||event.virtual||event.annotation.reviewed)return;
+ if(event.frozen_audit){await saveFrozen(decision);return}
+ if(goldMode()&&goldPlan){await saveGoldAnswers([{event_id:event.id,decision,shift,request}]);return}
+ busy=true;control();error(null);
+ try{await api('review',{event_id:event.id,decision,evidence:seen,shift,request,queue_reason:event.queue_reason||'other',session_id:sessionId});event=null;resumePending=null;render();saveCheckpoint()}
+ catch(e){error(e)}
+ finally{busy=false;control();await status();if(!event)await next()}
+}
+async function startJob(action,body={}){
+ if(!sessionId||busy||jobBusy||teacherRunning||frozen||loading)return;busy=true;control();error(null);
+ try{
+  const saved=sessionSnapshot();
+  await api(action,body);
+  if(['teacher','verify','reference64'].includes(action)){teacherRunning=true;lastJob={action,status:'running'};updateTeacherSchedule()}
+  else{jobBusy=true;resumePending=saved.event_id?saved:null;event=null;render();saveCheckpoint()}
+  if(action==='train')lastJob={action:'train',status:'running'};
+  // Keep detailed logs in Advanced tools, not in the simple training page.
+  $('log').classList.remove('hidden')
+ }catch(e){error(e)}
+ finally{busy=false;control()}
+}
+function modelCell(tr,value){
+ const td=document.createElement('td');td.textContent=value;tr.append(td);return td
+}
+function modelButton(parent,label,action){
+ const b=document.createElement('button');b.textContent=label;b.style.padding='6px 9px';b.onclick=action;parent.append(b);return b
+}
+function fmtBytes(n){
+ if(n==null)return '—';
+ return n<1024?fmtNum(n)+' B':n<1024*1024?(n/1024).toFixed(1)+' KiB':(n/(1024*1024)).toFixed(1)+' MiB'
+}
+function artifactURL(run,name){
+ return '/api/student-runs/'+encodeURIComponent(run)+'/files/'+name.split('/').map(encodeURIComponent).join('/')
+}
+async function getArtifact(run,name){
+ const res=await fetch(artifactURL(run,name),{headers:{Authorization:'Bearer '+token}});
+ if(!res.ok)throw new Error('Unable to read '+name+' (HTTP '+res.status+')');return res
+}
+async function downloadArtifact(run,name){
+ try{
+  const res=await getArtifact(run,name),a=document.createElement('a'),url=URL.createObjectURL(await res.blob());
+  a.href=url;a.download=name.split('/').pop();a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+ }catch(e){error(e)}
+}
+async function copyArtifactText(text,field=null){
+ try{
+  if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text);$('artifactNotice').textContent='Copied.';return}
+ }catch(e){}
+ const temp=field||document.createElement('textarea');
+ if(!field){temp.value=text;temp.style.position='fixed';temp.style.opacity='0';document.body.append(temp)}
+ temp.focus();temp.select();
+ let copied=false;try{copied=document.execCommand('copy')}catch(e){}
+ if(!field)temp.remove();
+ if(copied){$('artifactNotice').textContent='Copied.';return}
+ if(!field){
+  $('artifactPreview').classList.remove('hidden');$('previewName').textContent='Copy text';
+  $('previewText').value=text;$('previewText').focus();$('previewText').select()
+ }
+ $('artifactNotice').textContent='Text selected. Press Ctrl+C (or Cmd+C) to copy.'
+}
+async function previewArtifact(run,name,copy=false){
+ const generation=++artifactGeneration;
+ try{
+  const res=await getArtifact(run,name),text=await res.text();
+  if(generation!==artifactGeneration)return;
+  $('artifactPreview').classList.remove('hidden');$('previewName').textContent=name;$('previewText').value=text;
+  if(copy)await copyArtifactText(text,$('previewText'))
+ }catch(e){error(e)}
+}
+function renderStudentRuns(){
+ const data=studentRunData;if(!data)return;
+ const run=data.selected,job=data.job||{},p=run?.progress||{};
+ const active=data.training&&(!data.active||run?.id===data.active);
+ const show=active||!!p.stage||job.action==='train'&&['failed','interrupted'].includes(job.status);
+ $('liveTraining').classList.toggle('hidden',!show);
+ const stages={snapshot:'Freezing labels',binary_labels:'Building original binary labels',features:'Original feature selection (RFE)',build_dataset:'Writing F1 dataset',validation:'Preparing validation files',prepare_tight:'Preparing tight targets',prepare_wide:'Preparing wide targets',optuna:'Optuna optimization',export:'Exporting selected models',mining:'Mining development errors',packaging:'Packaging models',complete:'Training complete',failed:'Training failed'};
+ $('trainingStage').textContent=active&&!data.active?'Refreshing teacher / preparing run':stages[p.stage]||(run?.state||'');
+ const total=p.total||40,done=p.completed||0;
+ $('trialProgress').max=total;$('trialProgress').value=done;
+ if(active&&!data.active){$('trialProgress').value=0;$('trialCount').textContent='Preparing'}
+ else if(['binary_labels','build_dataset'].includes(p.stage))$('trialCount').textContent=(p.files||0)+' / '+(p.file_total||0)+' recordings';
+ else if(p.stage==='export')$('trialCount').textContent=(p.exported||0)+' / '+(p.export_total||10)+' exports';
+ else $('trialCount').textContent=done+' / '+total+' trials';
+ const best=run?.best;
+ $('liveBest').textContent=p.best_cv!=null?'Best CV F1 · '+fmtPct(p.best_cv):best?'Best completed trial · '+fmtBytes(best.bytes)+' · '+fmtPct(best.recall)+' recall · '+fmtPct(best.stress)+' placement · '+fmtPct(best.four)+' four samples · '+(best.caps?'FP caps passed':'FP caps not met'):'';
+ $('trainingError').textContent=active?'':((run?.id===data.active||!data.active)&&job.action==='train'&&['failed','interrupted'].includes(job.status)?job.error||'Training interrupted':p.error||'');
+ $('trainingLog').textContent=(active||run?.id===data.active||!data.active)&&job.action==='train'?job.log||'Waiting for worker log…':'Live log belongs to the latest server job.';
+ // Rebuild the file browser only when artifacts/selection change, not
+ // every polling tick. Preserve the open preview and text selection.
+ const key=JSON.stringify([data.runs,run?.id,run?.state,run?.models,run?.files,run?.search]);
+ if(key===studentRunRenderKey)return;
+ studentRunRenderKey=key;
+ const select=$('studentRun');select.replaceChildren();
+ const auto=document.createElement('option');auto.value='';auto.textContent='Latest / active run';select.append(auto);
+ for(const v of data.runs){
+  const o=document.createElement('option');o.value=v.id;o.textContent=v.id+' · '+v.state;select.append(o)
+ }
+ select.value=studentRunChoice;
+ $('runFolder').textContent=run?run.path:'No saved training runs.';
+ $('runDownloads').classList.toggle('hidden',!run);
+ $('modelsTable').classList.toggle('hidden',!run?.models.length);
+ $('runFileDetails').classList.toggle('hidden',!run?.files.length);
+ $('copyRunPath').disabled=!run;
+ const names=new Set(run?.files.map(f=>f.name)||[]);
+ $('downloadBundle').disabled=!names.has('models.zip');
+ $('runNote').textContent=run?.models.length?(run.search?'Exported '+run.models.length+' / '+run.search.requested_models+' ranked candidates.':'Earlier single-model run.')+' Recall and FP caps are development validation, not final device accuracy.':run?'No validated exports yet.':'Start training to create the first run.';
+ const rows=$('modelRows');rows.replaceChildren();
+ const files=$('runFiles');files.replaceChildren();
+ if(!run)return;
+ for(const m of run.models){
+  const tr=document.createElement('tr'),path=m.folder?m.folder+'/':'';
+  const rankLabel='#'+m.rank+(m.trial==null?'':' · T'+(m.trial+1));
+  const rankCell=modelCell(tr,rankLabel+(m.cv_f1==null?'':' · '+m.name));rankCell.title=m.name||'';
+  modelCell(tr,fmtBytes(m.bytes));modelCell(tr,fmtPct(m.cv_f1));modelCell(tr,fmtPct(m.recall));modelCell(tr,fmtPct(m.stress));
+  modelCell(tr,fmtPct(m.four));modelCell(tr,m.caps?'Pass':'Fail');
+  const td=modelCell(tr,'');const actions=document.createElement('div');actions.className='bar';actions.style.gap='5px';td.append(actions);
+  if(names.has(path+'TAP_EVENT.h'))modelButton(actions,'Copy C',()=>previewArtifact(run.id,path+'TAP_EVENT.h',true));
+  if(names.has(path+'report.json'))modelButton(actions,'Results',()=>previewArtifact(run.id,path+'report.json'));
+  if(names.has(path+'model.joblib'))modelButton(actions,'Model ↓',()=>downloadArtifact(run.id,path+'model.joblib'));
+  rows.append(tr)
+ }
+ for(const f of run.files){
+  const line=document.createElement('div');line.className='bar';line.style.margin='5px 0';
+  const name=document.createElement('span');name.className='small';name.textContent=f.name+' · '+fmtBytes(f.bytes);name.style.flex='1';line.append(name);
+  if(f.name.endsWith('.h')||f.name.endsWith('.json')){
+   // events.json can be very large; use a download instead of rendering
+   // a full dataset manifest inside the browser.
+   if(f.bytes<=2*1024*1024)modelButton(line,'View',()=>previewArtifact(run.id,f.name))
+  }
+  modelButton(line,'Download',()=>downloadArtifact(run.id,f.name));files.append(line)
+ }
+}
+async function refreshStudentRuns(){
+ if(!sessionId||studentRunPending)return;
+ const sid=sessionId,generation=studentRunGeneration;
+ studentRunPending=true;
+ try{
+  const q=studentRunChoice?'?run_id='+encodeURIComponent(studentRunChoice):'';
+  const data=await api('student-runs'+q);
+  if(sid!==sessionId||generation!==studentRunGeneration)return;
+  studentRunData=data;renderStudentRuns()
+ }catch(e){if(sid===sessionId&&generation===studentRunGeneration)$('runNote').textContent='Could not load training runs: '+e.message}
+ finally{if(generation===studentRunGeneration)studentRunPending=false}
+}
+$('studentRun').onchange=()=>{
+ studentRunChoice=$('studentRun').value;studentRunGeneration++;studentRunPending=false;studentRunRenderKey='';
+ artifactGeneration++;$('artifactPreview').classList.add('hidden');$('artifactNotice').textContent='';refreshStudentRuns()
+};
+$('copyRunPath').onclick=()=>{const r=studentRunData?.selected;if(r)copyArtifactText(r.path)};
+$('downloadBundle').onclick=()=>{const r=studentRunData?.selected;if(r)downloadArtifact(r.id,'models.zip')};
+$('copyPreview').onclick=()=>copyArtifactText($('previewText').value,$('previewText'));
+$('closePreview').onclick=()=>{artifactGeneration++;$('artifactPreview').classList.add('hidden')};
+
+async function results(){
+ try{const r=await api('results');$('result').textContent=Object.keys(r).length?JSON.stringify(r,null,2):'';
+ const m=r.winner?.nominal;const s=r.winner?.placement;
+ $('summary').textContent=m? r.status+' | '+r.size_bytes+' bytes | nominal recall '+(100*m.recall).toFixed(1)+'% | four observed samples '+(100*m.four_fraction).toFixed(1)+'% | shifted recall '+(100*s.recall).toFixed(1)+'%':'No trained model yet.';
+ $('simpleStudentResult').textContent=m?'Latest student · '+fmtNum(r.size_bytes)+' bytes · '+fmtPct(m.recall)+' development recall · '+(r.winner.passes_caps?'false-activation caps passed':'false-activation caps not met'):'No embedded student trained yet.';
+ const ready=r.readiness;
+ $('readiness').textContent=ready?(ready.passed?'Proposed development targets met. Independent device / final evaluation still required.':'Development targets not met: '+Object.entries(ready.checks).filter(([_,x])=>!x.passed).map(([key])=>key.replaceAll('_',' ')).join(', ')):'Train a baseline or checkpoint to measure readiness.';
+ if(r.mining)$('readiness').textContent+=' · '+(r.mining.error?'Mining failed: '+r.mining.error:(r.mining.questions+' targeted review hypotheses; '+r.mining.known_negative_activations+' known-negative activations'));
+ const hist=await api('checkpoints'),table=$('checkpointRows');table.replaceChildren();
+ for(const v of hist.checkpoints){const tr=document.createElement('tr');
+  for(const value of [v.id,v.review_revision??'—',fmtPct(v.recall),fmtPct(v.stress),fmtPct(v.four),v.caps?'Pass':'Fail',v.ready==null?'—':v.ready?'Met':'Not met']){
+   const td=document.createElement('td');td.textContent=value;tr.append(td)
+  }table.append(tr)
+ }}
+ catch(e){error(e)}
+}
+async function login(){
+ token=OPEN_ACCESS?'local-open':$('token').value.trim();$('loginError').textContent='';
+ try{await api('status');$('token').value='';await showSessions()}
+ catch(e){$('loginError').textContent=e.message;token=''}
+}
+$('newSessionForm').onsubmit=e=>{e.preventDefault();const name=$('newSessionName').value.trim();if(!name){$('sessionError').textContent='Please enter a session name.';return}openSession(null,name)};
+$('switchSession').onclick=switchSession;
+$('connect').onclick=login;$('token').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
+$('tap').onclick=()=>save(1);$('notTap').onclick=()=>save(0);$('unsure').onclick=()=>save(-1);
+$('undo').onclick=async()=>{if(!sessionId||busy||jobBusy||loading||frozen)return;busy=true;control();
+ try{
+  const suffix=goldMode()&&goldPlan?'&file_sha='+encodeURIComponent(goldPlan.sha):'';
+  const r=await api('undo?session_id='+encodeURIComponent(sessionId)+suffix,{});
+  if(goldMode()&&goldPlan){const p=await api(planPath());await adoptPlan(p,r.undone?{event_id:r.undone}:null)}
+  else{event=null;resumePending=null}
+  await saveCheckpoint()
+ }catch(e){error(e)}finally{busy=false;control();await status();if(!event)await next()}
+};
+$('evidence').onclick=()=>{if(!event)return;revealed=!revealed;if(!event.audit||event.frozen_audit)evidenceVisible=revealed;seen=seen||revealed;render();saveCheckpoint()};
+$('labels').onclick=()=>{showLabels=!showLabels;seen=seen||showLabels;render();saveCheckpoint()};
+$('saveProgress').onclick=()=>saveCheckpoint();
+$('recording').onclick=pickOverview;
+$('context').onclick=e=>{
+ if(!event||!showLabels||busy||jobBusy||frozen)return;
+ const r=e.currentTarget.getBoundingClientRect(),t=(e.clientX-r.left-62)/(r.width-74)*6000-3000;
+ const a=event.annotations.filter(a=>Math.abs(a.t)<=3000).reduce((best,a)=>!best||Math.abs(a.t-t)<Math.abs(best.t-t)?a:best,null);
+ if(a)inspect(a.id)
+};
+$('backQueue').onclick=()=>{if(goldMode()&&goldPlan){chooseGoldTask();return}event=null;next()};
+$('resetPeak').onclick=()=>{shift=null;render();saveCheckpoint()};
+$('plot').addEventListener('click',e=>{if(!event||busy||jobBusy||frozen||loading)return;const r=e.currentTarget.getBoundingClientRect(),z=Number($('zoom').value);const at=(e.clientX-r.left-62)/(r.width-74)*2*z-z;
+ if(frozenMode())return;
+ if(addMode&&goldMode()&&goldPlan){addGoldTap(event.event_at_ms+at);return}
+ if(!event.virtual&&!event.annotation.reviewed&&Math.abs(at)<=100){shift=at;render();saveCheckpoint()}
+});
+$('zoom').onchange=()=>{render();saveCheckpoint()};
+$('mode').onchange=()=>{event=null;resumePending=null;batchDraft.clear();addMode=false;goldPrefetchToken++;render();saveCheckpoint();next()};
+
+$('finishFile').onclick=finishGold;
+$('resumeTask').onclick=()=>{if(!busy&&!loading&&!jobBusy)chooseGoldTask()};
+$('newBlock').onclick=async()=>{if(!sessionId||busy||loading||jobBusy||frozen)return;busy=true;control();try{await api(goldPath()+'/block',{});goldReason=''}catch(e){error(e)}finally{busy=false;control()}await nextGold()};
+$('addMissing').onclick=()=>{addMode=!addMode;renderGold()};
+$('showAllSequence').onchange=renderSequence;
+$('sequenceDetails').ontoggle=()=>{if($('sequenceDetails').open)renderSequence()};
+$('selectProposed').onclick=()=>{
+ if(!goldPlan)return;const proposed=goldPlan.metadata.events.filter(m=>m.label===1&&!m.reviewed);
+ if(!proposed.length)return;
+ if(!confirm('Select '+proposed.length+' displayed, unreviewed proposed TAP markers? Inspect them before confirming the batch.'))return;
+ for(const m of proposed)batchDraft.set(m.id,1);renderSequence();control()
+};
+$('clearDraft').onclick=()=>{batchDraft.clear();renderSequence();control()};
+$('applyBatch').onclick=()=>{
+ if(!batchDraft.size)return;if(batchDraft.size>128){error(new Error('Select at most 128 events per batch.'));return}
+ const answers=[...batchDraft].map(([event_id,decision])=>({event_id,decision,request:nonce()}));
+ if(confirm('Save '+answers.length+' explicit answers? Unselected peaks remain unchanged.'))saveGoldAnswers(answers)
+};
+$('teacher').onclick=()=>startJob('teacher');$('verifyGate').onclick=()=>startJob('verify');$('retry').onclick=()=>startJob('initialize');
+try{const saved=localStorage.getItem('eventTeacherInterval');if(['0','10','25','50','100'].includes(saved))$('teacherInterval').value=saved}catch(e){}
+$('teacherInterval').onchange=()=>{try{localStorage.setItem('eventTeacherInterval',$('teacherInterval').value)}catch(e){}updateTeacherSchedule();saveCheckpoint();status()};
+updateTeacherSchedule();
+$('ref64Refresh').onclick=()=>startJob('reference64');
+$('selfLearnStart').onclick=()=>startJob('selflearn',{rounds:Number($('selfLearnRounds').value)});
+$('selfLearnTrain').onclick=()=>startJob('train',{confirm:true,selflearn:true}).then(()=>refreshStudentRuns());
+$('train').onclick=()=>{
+ if($('train').disabled)return;
+ if(batchDraft.size){error(new Error('Submit or clear batch selections before training.'));return}
+ studentRunChoice='';studentRunGeneration++;studentRunPending=false;studentRunRenderKey='';
+ startJob('train',{confirm:true}).then(()=>refreshStudentRuns())
+};
+$('final').onclick=()=>{if(confirm('Open final fold 0 exactly once? This permanently freezes review and training in this state.'))startJob('final',{confirm:true})};
+$('download').onclick=async()=>{try{const res=await fetch('/api/header',{headers:{Authorization:'Bearer '+token}});if(!res.ok)throw new Error(await res.text());const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download='TAP_EVENT.h';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(e){error(e)}};
+function tab(train){
+ const zone=train==='zone',training=train===true;
+ zonePage=zone;
+ $('zonePage').classList.toggle('hidden',!zone);
+ $('reviewPage').classList.toggle('hidden',zone||training);$('trainPage').classList.toggle('hidden',!training);
+ $('advancedTools').classList.toggle('hidden',zone||training);
+ $('zoneTab').classList.toggle('active',zone);$('reviewTab').classList.toggle('active',!zone&&!training);$('trainTab').classList.toggle('active',training);
+ if(zone){renderZone();if(sessionId&&!zonePlan&&!zoneLoading&&!jobBusy&&!frozen&&!auditActive())loadZone()}
+ else if(training){renderQuality();refreshQuality();results();refreshStudentRuns()}else{render();if(sessionId&&!event)restoreOrNext()}
+}
+$('zoneTab').onclick=()=>tab('zone');$('reviewTab').onclick=()=>tab(false);$('trainTab').onclick=()=>tab(true);
+$('toggleLog').onclick=()=>{$('log').classList.toggle('hidden');$('toggleLog').textContent=$('log').classList.contains('hidden')?'Show log':'Hide log'};
+function reviewShortcut(e){
+ if(!token||!sessionId||$('app').classList.contains('hidden')||$('reviewPage').classList.contains('hidden')||e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+ const focused=document.activeElement;
+ if(['INPUT','SELECT','TEXTAREA'].includes(focused?.tagName)||focused?.isContentEditable)return;
+ // Action-row buttons retain focus after a mouse click. Permit review
+ // shortcuts there, but never hijack Enter on unrelated controls.
+ const actionFocused=!!focused?.closest?.('.actions');
+ if(e.key==='Enter'){
+  if(!goldMode()||$('finishFile').disabled||(focused?.tagName==='BUTTON'&&!actionFocused)||focused?.tagName==='A'||focused?.tagName==='SUMMARY')return;
+  e.preventDefault();$('finishFile').click();return;
+ }
+ if(focused?.tagName==='BUTTON'&&!actionFocused)return;
+ const key=e.key.toLowerCase(),id=({1:'tap',2:'notTap',3:'unsure',z:'undo',e:'evidence',l:'labels'})[key];
+ if(id&&!$(id).disabled){e.preventDefault();$(id).click()}
+}
+document.addEventListener('keydown',reviewShortcut);
+const observer=new ResizeObserver(()=>{if(event)render()});observer.observe($('plot'));observer.observe($('recording'));new ResizeObserver(drawLearning).observe($('learningGraph'));
+
+// Separate activation-zone reviewer. All decisions use immutable server row
+// indices, never decimated plot coordinates or client-generated probabilities.
+const zonePath=()=> 'zones/'+sessionId+(zonePlan?'/'+zonePlan.id:'');
+const activeZone=()=>zonePlan?.tasks[zoneIndex]||null;
+const zoneLocked=()=>!sessionId||zoneLoading||busy||jobBusy||frozen||auditActive();
+function zoneControls(){
+ const z=activeZone(),lock=zoneLocked();
+ for(const id of ['zonePrev','zoneNext','zoneManual','zoneUndo','zoneSuggested','zoneClear','zoneAddWindow','zoneAll'])$(id).disabled=lock||!zonePlan||!zoneWave;
+ $('zoneAll').textContent=zoneAllMode?'Show priority zones only':'Show all zones';
+ $('zoneNext').textContent=zoneAllMode?'Next unresolved':'Next priority zone';
+ $('zoneNext').disabled=$('zoneNext').disabled||!(zoneAllMode?zonePlan?.total_remaining:zonePlan?.remaining);
+ for(const id of ['zoneTap','zoneNot','zoneUnsure'])$(id).disabled=lock||!z||!!z.answer||zoneManualMode;
+ $('zoneTap').disabled=$('zoneTap').disabled||!zoneWindows.length;
+ $('zoneFinish').disabled=lock||!zonePlan||zonePlan.remaining!==0;
+ $('zoneFinish').textContent=zonePlan?.remaining===0?'Next recording ↵':'Next recording ('+(zonePlan?.remaining||0)+' priority left)';
+ $('zoneManual').textContent=zoneManualMode?'Cancel manual area':'Add missed area';
+ $('zoneAddWindow').textContent=zoneAdding?'Drag another window…':'Add another TAP window';
+}
+function selectZone(i){
+ if(!zonePlan||!zonePlan.tasks.length)return;
+ zoneIndex=Math.max(0,Math.min(i,zonePlan.tasks.length-1));
+ const z=activeZone();
+ zoneWindows=(z.answer?.positive||z.suggested||[]).map(v=>[...v]);
+ zoneAdding=false;zoneManualMode=false;zoneCenter=(z.lo+z.hi)>>1;renderZone();
+}
+function nextUnresolved(){
+ if(!zonePlan)return;
+ const i=zonePlan.tasks.findIndex(v=>!v.answer&&(zoneAllMode||v.focus));
+ if(i>=0)selectZone(i);else renderZone()
+}
+async function loadZone(){
+ if(zoneLoading||!sessionId||!zoneVisible()||jobBusy||frozen||auditActive())return;
+ zoneLoading=true;zoneControls();const sid=sessionId;
+ try{
+  const r=await api('zones/'+sid+'/current',{});
+  if(sid!==sessionId)return;
+  zonePlan=r.plan;zoneWave=null;zoneAllMode=false;
+  if(!zonePlan){$('zoneState').textContent=r.reason||'No recording';renderZone();return}
+  zoneWave=await api(zonePath()+'/waveform');
+  if(zonePlan.remaining)nextUnresolved();
+  else selectZone(Math.max(0,zonePlan.tasks.findIndex(v=>v.focus)))
+ }catch(e){$('zoneState').textContent=e.message;zonePlan=null;zoneWave=null}
+ finally{zoneLoading=false;zoneControls()}
+}
+function zoneGeometry(canvas,overview){
+ const r=canvas.getBoundingClientRect(),w=r.width,h=r.height;
+ if(!w||!h||!zoneWave?.t.length)return null;
+ const z=activeZone(),t=zoneWave.t,n=t.length;
+ let lo=0,hi=n-1;
+ if(!overview){
+  const k=Math.max(0,Math.min(n-1,zoneCenter??(z?((z.lo+z.hi)>>1):0)));
+  const from=Math.min(t[k]-260,z&&!zoneManualMode? t[z.lo]-100:Infinity);
+  const to=Math.max(t[k]+260,z&&!zoneManualMode? t[z.hi]+100:-Infinity);
+  while(lo<n-1&&t[lo]<from)lo++;
+  while(hi>lo&&t[hi]>to)hi--;
+ }
+ const x0=48,x1=w-10,dt=Math.max(1,t[hi]-t[lo]);
+ const x=i=>x0+(t[i]-t[lo])/dt*(x1-x0);
+ return {w,h,lo,hi,x,x0,x1,t}
+}
+function nearestZoneRow(canvas,event,overview){
+ const q=zoneGeometry(canvas,overview);if(!q)return 0;
+ const px=event.clientX-canvas.getBoundingClientRect().left;
+ const at=q.t[q.lo]+Math.max(0,Math.min(1,(px-q.x0)/(q.x1-q.x0)))*(q.t[q.hi]-q.t[q.lo]);
+ let a=q.lo,b=q.hi;
+ while(a<b){const m=(a+b)>>1;if(q.t[m]<at)a=m+1;else b=m}
+ return a>q.lo&&Math.abs(q.t[a-1]-at)<Math.abs(q.t[a]-at)?a-1:a
+}
+function drawZone(overview=false){
+ const canvas=$(overview?'zoneOverview':'zoneCanvas'),q=zoneGeometry(canvas,overview);
+ const r=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+ if(!r.width||!r.height)return;
+ canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);
+ const c=canvas.getContext('2d');c.scale(dpr,dpr);c.fillStyle='#16191d';c.fillRect(0,0,r.width,r.height);
+ if(!q)return;
+ const {w,h,lo,hi,x,x0,x1,t}=q,z=activeZone(),wave=zoneWave;
+ const shade=(a,b,color)=>{if(b<lo||a>hi)return;c.fillStyle=color;const l=x(Math.max(a,lo)),rr=x(Math.min(b,hi));c.fillRect(l,0,Math.max(2,rr-l),h)};
+ if(overview){for(const a of zonePlan.tasks)shade(a.lo,a.hi,a.answer?(a.answer.decision===1?'#204137':a.answer.decision===0?'#482d2d':'#34343a'):a.focus?'#51452a':'#30343a')}
+ else{
+  if(z)shade(z.lo,z.hi,'#574522');
+  for(const [a,b] of zoneWindows)shade(a,b,'#235b46');
+  if(zoneDrag&&!overview)shade(Math.min(zoneDrag.a,zoneDrag.b),Math.max(zoneDrag.a,zoneDrag.b),'#45665c');
+ }
+ const line=(v,yTop,yBottom,scale,col)=>{
+  c.strokeStyle=col;c.lineWidth=1.3;c.beginPath();
+  for(let i=lo;i<=hi;i++){const yy=yBottom-Math.max(0,Math.min(1,scale(v[i])))*(yBottom-yTop);
+   if(i===lo)c.moveTo(x(i),yy);else c.lineTo(x(i),yy)}
+  c.stroke()
+ };
+ const guide=(y,label)=>{c.strokeStyle='#5f656d';c.setLineDash([4,4]);c.beginPath();c.moveTo(x0,y);c.lineTo(x1,y);c.stroke();c.setLineDash([]);c.fillStyle='#aab2bd';c.font='11px system-ui';c.fillText(label,4,y+4)};
+ const label=(s,y)=>{c.fillStyle='#c4c9d0';c.font='11px system-ui';c.fillText(s,4,y)};
+ if(overview){
+  guide(h*.48,'0.50');line(wave.p,7,h*.92,v=>v,'#72a7ef');
+  if(z){c.strokeStyle='#f3d586';c.strokeRect(x(z.lo),1,Math.max(2,x(z.hi)-x(z.lo)),h-2)}
+ }else{
+  const a=95,b=182,d=266;
+  guide(a-(a-10)*.5,'0.50');guide(a-(a-10)*.85,'0.85');line(wave.p,10,a,v=>v,'#72a7ef');
+  let accMax=.1,emgMax=.1;
+  for(let i=lo;i<=hi;i++){for(const v of wave.acc)accMax=Math.max(accMax,v[i]);for(const v of wave.emg)emgMax=Math.max(emgMax,v[i])}
+  ['#eeb36d','#69cdb8','#a5a0f5'].forEach((col,i)=>{line(wave.acc[i],a+13,b,v=>v/accMax,col);line(wave.emg[i],b+13,d,v=>v/emgMax,col)});
+  label('ACC',a+16);label('EMG',b+16);label('Pointer',d+16);
+  line(wave.pointer,d+8,d+38,v=>Number(v)>0?1:0,'#d9dde5');
+  label('Labels',d+49);
+  for(let i=lo;i<=hi;i++){c.fillStyle=wave.labels[i]===1?'#69cdb8':wave.labels[i]===0?'#ae6764':'#737985';c.fillRect(x(i),d+41,Math.max(1,(i<hi?x(i+1):x(i)+2)-x(i)),9)}
+  for(const point of wave.points||[]){if(!point.reviewed||point.t<t[lo]||point.t>t[hi])continue;
+   const px=x0+(point.t-t[lo])/Math.max(1,t[hi]-t[lo])*(x1-x0);c.fillStyle=point.label===1?'#69cdb8':'#f08d89';c.beginPath();c.arc(px,d+60,3,0,Math.PI*2);c.fill()}
+  label((t[lo]/1000).toFixed(2)+'s',h-5);c.fillStyle='#aab2bd';c.fillText((t[hi]/1000).toFixed(2)+'s',w-48,h-5)
+ }
+}
+function renderZone(){
+ const z=activeZone();
+ $('zoneFile').textContent=zonePlan?zonePlan.filename+' · '+zonePlan.kind:'';
+ $('zoneProgress').textContent=zonePlan?zonePlan.focus_completed+' / '+zonePlan.focus_total+' priority zones reviewed':'';
+ if(zonePlan)$('zoneState').textContent=z?(z.focus?'Priority':'Optional')+' · '+z.source+' · max '+fmtPct(z.max_score)+' · area '+z.auc.toFixed(1)+' · '+(z.hi-z.lo+1)+' samples · '+(z.answer?'saved':'unreviewed'):'No remaining zones';
+ $('zoneOptional').textContent=zonePlan?(zonePlan.remaining===0?'Priority review complete — press Enter for next recording. ':'')+zonePlan.optional_remaining+' optional zones left · '+zonePlan.completed+' total saved · '+zonePlan.tasks.length+' total candidates. Optional zones are not confirmed automatically.':'';
+ $('zoneWindowText').textContent=z?'Zone '+(zoneIndex+1)+' / '+zonePlan.tasks.length:'';
+ $('zoneSelection').textContent=zoneWindows.length?zoneWindows.map(v=>(v[1]-v[0]+1)+' samples').join(' + '):'No TAP windows selected';
+ const list=$('zoneList');list.replaceChildren();
+ if(zonePlan)zonePlan.tasks.forEach((v,i)=>{if(!zoneAllMode&&!v.focus&&i!==zoneIndex)return;const button=document.createElement('button');button.textContent=(v.focus?'★ ':'')+(i+1)+(v.answer?' ✓':v.source==='model activation'?' ↑':' ·');button.title=(v.focus?'Priority · ':'Optional · ')+v.source;button.style.borderColor=i===zoneIndex?'#f3d586':v.answer?'#69cdb8':'';button.onclick=()=>selectZone(i);list.append(button)});
+ drawZone(true);drawZone(false);zoneControls()
+}
+async function zoneAction(path,body,advance=false){
+ if(zoneLocked()||!zonePlan)return;zoneLoading=true;zoneControls();
+ try{
+  zonePlan=await api(zonePath()+'/'+path,body);
+  zoneWave=await api(zonePath()+'/waveform');
+  if(advance)nextUnresolved();else selectZone(zoneIndex);
+ }catch(e){error(e)}
+ finally{zoneLoading=false;zoneControls();status()}
+}
+function saveZone(label){
+ const z=activeZone();if(!z||z.answer||zoneLocked()||zoneManualMode)return;
+ if(label===1&&!zoneWindows.length)return;
+ zoneAction('answer',{task:z.id,decision:label,windows:label===1?zoneWindows:[],request:nonce()},true)
+}
+$('zoneTap').onclick=()=>saveZone(1);$('zoneNot').onclick=()=>saveZone(0);$('zoneUnsure').onclick=()=>saveZone(-1);
+$('zoneUndo').onclick=()=>zoneAction('undo',{});
+$('zonePrev').onclick=()=>{if(!zonePlan)return;for(let i=zoneIndex-1;i>=0;i--){if(zoneAllMode||zonePlan.tasks[i].focus){selectZone(i);return}}};$('zoneNext').onclick=nextUnresolved;
+$('zoneAll').onclick=()=>{zoneAllMode=!zoneAllMode;renderZone()};
+$('zoneSuggested').onclick=()=>{if(activeZone()){zoneWindows=activeZone().suggested.map(v=>[...v]);zoneAdding=false;renderZone()}};
+$('zoneClear').onclick=()=>{zoneWindows=[];zoneAdding=false;renderZone()};
+$('zoneAddWindow').onclick=()=>{zoneAdding=true;zoneControls()};
+$('zoneManual').onclick=()=>{zoneManualMode=!zoneManualMode;zoneAdding=false;renderZone()};
+$('zoneOverview').addEventListener('pointerdown',ev=>{if(!zoneWave)return;const k=nearestZoneRow($('zoneOverview'),ev,true);
+ const i=zonePlan.tasks.findIndex(z=>z.lo<=k&&z.hi>=k);
+ if(i>=0&&!zoneManualMode)selectZone(i);else{zoneCenter=k;zoneManualMode=true;renderZone()}});
+$('zoneCanvas').addEventListener('pointerdown',ev=>{if(zoneLocked()||!zoneWave||(!zoneManualMode&&activeZone()?.answer))return;
+ const k=nearestZoneRow($('zoneCanvas'),ev,false);zoneDrag={a:k,b:k};$('zoneCanvas').setPointerCapture(ev.pointerId);drawZone(false)});
+$('zoneCanvas').addEventListener('pointermove',ev=>{if(zoneDrag){zoneDrag.b=nearestZoneRow($('zoneCanvas'),ev,false);drawZone(false)}});
+$('zoneCanvas').addEventListener('pointercancel',()=>{zoneDrag=null;drawZone(false)});
+$('zoneCanvas').addEventListener('pointerup',ev=>{
+ if(!zoneDrag)return;zoneDrag.b=nearestZoneRow($('zoneCanvas'),ev,false);
+ let a=Math.min(zoneDrag.a,zoneDrag.b),b=Math.max(zoneDrag.a,zoneDrag.b);zoneDrag=null;
+ if(zoneManualMode){zoneManualMode=false;zoneIndex=0;zoneAction('add',{lo:a,hi:b});return}
+ const z=activeZone();if(!z)return;a=Math.max(a,z.lo);b=Math.min(b,z.hi);
+ if(b<a){renderZone();return}
+ if(b-a+1>9){error(new Error('A TAP contact window may contain at most 9 samples. Select a shorter contact.'));renderZone();return}
+ const windows=zoneAdding?[...zoneWindows,[a,b]]:[[a,b]];windows.sort((v,w)=>v[0]-w[0]);
+ if(windows.some((v,i)=>i>0&&v[0]<=windows[i-1][1]+1)){error(new Error('Leave at least one sample between TAP windows.'));renderZone();return}
+ zoneWindows=windows;zoneAdding=false;renderZone()
+});
+$('zoneFinish').onclick=async()=>{if(zoneLocked()||!zonePlan||zonePlan.remaining)return;zoneLoading=true;zoneControls();
+ try{await api(zonePath()+'/finish',{});zonePlan=null;zoneWave=null;zoneWindows=[]}catch(e){error(e)}
+ finally{zoneLoading=false;zoneControls()}await loadZone()};
+document.addEventListener('keydown',ev=>{
+ if(!zoneVisible()||zoneLocked()||ev.repeat||ev.ctrlKey||ev.metaKey||ev.altKey||ev.shiftKey||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
+ const id=({'1':'zoneTap','2':'zoneNot','3':'zoneUnsure','z':'zoneUndo','Enter':'zoneFinish'})[ev.key];
+ if(id&&!$(id).disabled){ev.preventDefault();$(id).click()}
+});
+new ResizeObserver(()=>{if(zoneVisible()){drawZone(true);drawZone(false)}}).observe($('zoneCanvas'));
+setInterval(status,5000);
+if(OPEN_ACCESS)login();
+</script></body></html>
