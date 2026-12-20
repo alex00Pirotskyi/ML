@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -27,7 +28,7 @@ class TrainRequest(BaseModel):
 class LPActivityJobs:
     def __init__(self,state_path):
         state_path=Path(state_path)
-        self.path=state_path/"lp_activity"
+        self.path=(state_path/"lp_activity").resolve()
         self.path.mkdir(parents=True,exist_ok=True)
         # Serialize with FIT CHECK regression: both use the same standard
         # extractor, RFE workers, Optuna and compiler resources.
@@ -78,13 +79,13 @@ class LPActivityJobs:
             try:self.validate_model(model,labels)
             except (ValueError,OSError,TypeError,KeyError) as exc:
                 model=None;notice=notice or str(exc)
-        if job.get("status")=="running":model=None
+        if job.get("status") in ("running", "failed", "interrupted"):model=None
         return dict(job=job,labels=labels,model=model,pipeline=A.PIPELINE,notice=notice,
                     trials=A.TRIALS,max_trials=A.MAX_TRIALS,
                     budget_bytes=A.MAX_BYTES)
 
     def start(self,action,trials=None):
-        if action not in ("label","train"):raise ValueError("Unknown LP activity job")
+        if action not in ("label","train","run"):raise ValueError("Unknown LP activity job")
         trials=A.TRIALS if trials is None else trials
         if isinstance(trials,bool) or not isinstance(trials,int) or not 1<=trials<=A.MAX_TRIALS:
             raise ValueError(f"Trials must be 1..{A.MAX_TRIALS}")
@@ -103,15 +104,17 @@ class LPActivityJobs:
                          "--state",str(self.path),action,"--lock-fd",str(lock.fileno()),
                          "--trials",str(trials)],
                         cwd=A.ROOT,stdout=log,stderr=subprocess.STDOUT,
+                        env={**os.environ, "OMP_WAIT_POLICY":"PASSIVE", "OPENBLAS_NUM_THREADS":"1"},
                         start_new_session=True,pass_fds=(lock.fileno(),))
             except OSError as exc:
                 A.atomic_json(self.status_file,dict(status="failed",action=action,error=str(exc)))
                 raise
-            return dict(started=action,trials=trials if action=="train" else None)
+            return dict(started=action,trials=trials if action!="label" else None)
 
     def validate_model(self,model,labels):
-        error="Legacy or invalid LP activity model. Run V3 Auto-label and train with export_plus."
+        error="Legacy or invalid LP activity model. Run Auto-label & train."
         if not isinstance(model,dict) or not isinstance(labels,dict):raise ValueError(error)
+        if labels.get("pipeline")!=A.PIPELINE:raise ValueError(error)
         run=model.get("run","")
         if (not RUN_ID.fullmatch(run) or labels.get("version")!=A.LABEL_VERSION
                 or model.get("label_version")!=A.LABEL_VERSION
@@ -127,7 +130,15 @@ class LPActivityJobs:
                 or export.get("task")!="MULTI_OUTPUT_REGRESSOR" or export.get("output_count")!=3
                 or not isinstance(size,int) or not 0<size<=A.MAX_BYTES or report.get("model_bytes")!=size):
             raise ValueError(error)
+        parity=report.get("c_parity") or {}
+        footprint=parity.get("cortex_m4f_bytes") or parity.get("object_bytes")
+        if (parity.get("status")!="passed" or not export.get("shared_scalar")
+                or not isinstance(footprint,int) or not size<=footprint<=A.MAX_BYTES
+                or report!=model):
+            raise ValueError(error)
         header=(path/"LP_ACTIVITY.h").read_text(encoding="utf-8")
+        if hashlib.sha256(header.encode()).hexdigest()!=report.get("header_sha256"):
+            raise ValueError(error)
         if ("Task: MULTI_OUTPUT_REGRESSOR" not in header
                 or not re.search(r"(?m)^#define LP_ACTIVITY_STATIC_MODEL_BYTES\s+"+str(size)+r"u?\s*$",header)
                 or not re.search(r"(?m)^#define LP_ACTIVITY_NUM_OUTPUTS\s+3u?\s*$",header)
@@ -167,6 +178,11 @@ def register(app,st,protected,no_auth):
     @app.post("/api/muscle-activity/train",dependencies=protected)
     def activity_train(body:TrainRequest):
         try:return jobs.start("train",body.trials)
+        except (RuntimeError,OSError,ValueError) as exc:raise HTTPException(409,str(exc)) from exc
+
+    @app.post("/api/muscle-activity/run",dependencies=protected)
+    def activity_run(body:TrainRequest):
+        try:return jobs.start("run",body.trials)
         except (RuntimeError,OSError,ValueError) as exc:raise HTTPException(409,str(exc)) from exc
 
     @app.get("/api/muscle-activity/models/{run}/{name}",dependencies=protected)

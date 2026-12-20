@@ -1,36 +1,29 @@
-"""Three-channel, per-electrode muscle-activity regression.
-
-The V3 teacher supplies continuous REST / ACTIVE / OFF / UNKNOWN scores.
-The student learns ACTIVE / (ACTIVE + REST) per channel. OFF and UNKNOWN
-reduce confidence; they are never silently relabeled as zero activity.
-
-Inputs are standard firmware p_core features plus the exact relative
-cload_lite feature family. The student itself is causal; the offline teacher
-is weak supervision only. A subject-held-out fold is reserved for evaluation.
-"""
+"""Train the workstation's three-channel relative muscle-activity estimator."""
 from __future__ import annotations
 
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
-import sys
 import time
 import uuid
 
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import GroupKFold
+from joblib import Parallel, delayed, parallel_config
+
+from . import activity_labels as teacher
 
 ROOT=Path(__file__).resolve().parents[1]
 DATA=ROOT/"DATA"/"DATA_LONG_PRESS"
-MAX_BYTES=4096
-TRIALS=int(os.environ.get("LP_ACTIVITY_TRIALS","1300"))
+MAX_BYTES=20*1024
+TRIALS=int(os.environ.get("LP_ACTIVITY_TRIALS","40"))
 MAX_TRIALS=100000
-LABEL_VERSION=1
-PIPELINE="lp-activity-v1"
+LABEL_VERSION=2
+PIPELINE="lp-activity-v2"
 MIN_CHANNEL_CONFIDENCE=.25
 SAMPLE_BIN_MS=100.
 MAX_ROWS_PER_RECORDING=512
@@ -83,12 +76,12 @@ def _time_ms(df):
     return t
 
 
-def sample_indices(t):
-    """One middle observation per 100 ms bin, capped without target-based selection."""
+def sample_indices(t, bin_ms=SAMPLE_BIN_MS):
+    """One middle observation per time bin, capped without target-based selection."""
     t=np.asarray(t,np.float64)
     if t.ndim!=1 or not len(t) or not np.isfinite(t).all() or np.any(np.diff(t)<0):
         raise ValueError("Invalid sampling timestamps")
-    bins=np.floor((t-t[0])/SAMPLE_BIN_MS).astype(np.int64)
+    bins=np.floor((t-t[0])/bin_ms).astype(np.int64)
     starts=np.r_[0,np.flatnonzero(np.diff(bins)!=0)+1]
     ends=np.r_[starts[1:],len(t)]
     idx=starts+(ends-starts)//2
@@ -99,32 +92,28 @@ def sample_indices(t):
 
 def features(df,rel):
     """Use the standard base extractor and recompute the firmware Lean-lite history."""
-    import build_tap_f1_dataset as B
     import tap_f1_features as F
-    import tap_f1_augment as AUG
-    sys.path.insert(0,str(ROOT/"research"/"gesture"))
-    import generate_lean8_features as G
-    raw=[c for c in df.columns if c.startswith("p_core->")]
-    required=set(G.PSD_NOW)|{f"p_core->{kind}[CH{ch}]" for ch in (1,2,3) for kind in AUG.WL_KINDS}
-    missing=sorted(required-set(raw))
+    from research.gesture import generate_lean8_features as G
+    raw = [c for c in df if c.startswith("p_core->") and c not in F.LITE_COLUMNS]
+    required = set(G.PSD_NOW) | {f"p_core->{kind}[CH{ch}]" for ch in (1, 2, 3)
+                                 for kind in ("wl", "wl_head", "wl_tail")}
+    missing = sorted(required - set(raw))
     if missing:
-        raise ValueError("Muscle activity requires WL and instantaneous EMG PSD for Lean-lite: "+str(missing[:6]))
-    previous=os.environ.get("TAP_F1_COMPUTE_FRAMES")
-    try:
-        os.environ["TAP_F1_COMPUTE_FRAMES"]="1"
-        x,cols=B.base_fields(df,str(rel),lite=True,aug=False)
-    finally:
-        if previous is None:os.environ.pop("TAP_F1_COMPUTE_FRAMES",None)
-        else:os.environ["TAP_F1_COMPUTE_FRAMES"]=previous
-    if not set(F.LITE_COLUMNS).issubset(cols):
-        raise ValueError("Standard cload_lite feature extraction did not produce all 15 relative features")
+        raise ValueError(f"{rel}: missing WL or EMG PSD fields: {missing[:6]}")
+    # Same nominal frame detection as base_fields(..., lite=True), without
+    # changing TAP_F1_COMPUTE_FRAMES in a long-lived process.
+    frames = np.zeros(len(df), np.int64)
+    frames[G.frame_rows(df[G.PSD_NOW].to_numpy(np.int64), df[G.WL].to_numpy(np.float64))] = 1
+    base = df[raw].to_numpy(np.float32)
+    x = np.hstack([base, F.lite_rows(base, raw, np.cumsum(frames))])
+    cols = raw + F.LITE_COLUMNS
     if not np.isfinite(x).all():
         raise ValueError("Nonfinite standard firmware feature")
-    return np.asarray(x,np.float32),list(cols)
+    return x, cols
 
 
 def activity_targets(labels):
-    """Return per-channel conditional activity score and confidence weight.
+    """Legacy V1 conversion for callers inspecting older V3 teacher labels.
 
     activity = ACTIVE / (ACTIVE + REST)
     weight = ACTIVE + REST
@@ -149,93 +138,104 @@ def activity_targets(labels):
 
 
 def assign_subject_folds(records):
-    """All recordings from a participant stay in one of five folds."""
-    users=[str(r["user"]) for r in records]
-    unique=sorted(set(users))
-    if len(unique)<5:
-        raise ValueError(f"Need at least five identifiable participants; found {len(unique)}")
-    splitter=GroupKFold(n_splits=5)
-    for fold,(_,test) in enumerate(splitter.split(np.zeros(len(records)),groups=users)):
-        for i in test:records[int(i)]["fold"]=int(fold)
-    for user in unique:
-        folds={r["fold"] for r in records if r["user"]==user}
-        if len(folds)!=1:raise AssertionError("Participant leaked across folds")
+    """Prefer the research split. Small custom datasets still need five groups."""
+    users = sorted({r["user"] for r in records})
+    if len(users) < 5:
+        raise ValueError(f"Need at least five identifiable participants; found {len(users)}")
+    folds = {u: teacher.participant_fold(u) for u in users}
+    if set(folds.values()) != set(range(5)):
+        # Never move a known development group into the contact teacher's holdout.
+        known = teacher.contact_spec()["person_group_fold"]
+        missing = sorted(set(range(5)) - {folds[u] for u in users if u in known})
+        new = [u for u in users if u not in known]
+        if len(new) < len(missing):
+            raise ValueError("Missing research participant folds. Include the complete DATA_LONG_PRESS directory.")
+        folds.update(zip(new, missing))
+    for r in records:
+        r["fold"] = folds[r["user"]]
     return records
 
 
-def _label_teacher(progress,data):
-    import lp_v3_labeler as L
-    import lp_v3_teacher as V
-    progress(stage="Train cross-fitted contact teacher",current=0,total=1)
-    full,subject_models,known_scores,reference,quality=L.train_contact_quality(data)
-    return L,V,full,subject_models,known_scores,reference,quality
+def _label_file(kind, src, folder):
+    """Return only metadata to the coordinator, keeping feature matrices on disk."""
+    try:
+        raw = source_bytes(src)
+        sha = hashlib.sha256(raw).hexdigest()
+        df = pd.read_csv(io.BytesIO(raw), low_memory=False)
+        if "psd_mean_applied" in df and not pd.to_numeric(df["psd_mean_applied"], errors="coerce").eq(0).all():
+            raise ValueError("Expected original log PSD codes. Restore the raw recording before labeling.")
+        t = _time_ms(df)
+        if t[-1] - t[0] > max(60000., len(t) * 100.):
+            raise ValueError("Invalid recording duration for the 10 ms label grid")
+        if "Timestamp" not in df:
+            df["Timestamp"] = t
+        x, cols = features(df, Path("DATA_LONG_PRESS") / kind / src.name)
+        # A strict whitelist is applied again by the channel feature builder.
+        keep = [j for j, n in enumerate(cols) if n.startswith(
+            ("p_core->cload_lite.", "p_core->wl", "p_core->emg_psd["))]
+        cols = [cols[j] for j in keep]
+        y, w, floors = teacher.label_recording(df)
+        if kind == "TABLE":
+            # No wearer. Even a false good-contact score cannot represent EMG.
+            y.fill(-1)
+            w.fill(0)
+            floors = [None] * 3
+        ix = sample_indices(t, 40. if kind not in ("TAP", "SWIPE") else SAMPLE_BIN_MS)
+        y, w = y[ix], w[ix]
+        row = dict(sha=sha, kind=kind, user=teacher.participant(src), rows=len(t), samples=len(ix),
+                   floor_db=floors, coverage=(y >= 0).mean(0).tolist(),
+                   labeled_samples=int(np.any(y >= 0, axis=1).sum()),
+                   complete_samples=int(np.all(y >= 0, axis=1).sum()),
+                   complete_fraction=float(np.mean(np.all(y >= 0, axis=1))),
+                   mean_activity=[float(y[y[:, c] >= 0, c].mean()) if np.any(y[:, c] >= 0) else None
+                                  for c in range(3)])
+        # Identical sources may be processed concurrently. Only complete files
+        # can become visible, and conflicting copies never enter the manifest.
+        tmp = folder / (sha + "." + uuid.uuid4().hex + ".npz")
+        np.savez_compressed(tmp, x=x[np.ix_(ix, keep)], cols=np.asarray(cols, dtype=str),
+                            y=y, w=w, t=(t[ix]-t[0]).astype(np.float32))
+        os.replace(tmp, folder / (sha + ".npz"))
+        return row
+    except (ValueError, KeyError, EOFError, gzip.BadGzipFile, pd.errors.ParserError) as exc:
+        return dict(error=f"{type(exc).__name__}: {exc}"[:300])
 
 
-def _contact_scores(L,src,kind,df,full,subject_models,known_scores):
-    key=str(src)
-    if key in known_scores:return np.asarray(known_scores[key],np.float64)
-    if len(df)<250:return np.full(3,.55,np.float64)
-    rec=L.record(src,kind)
-    if rec is None:return np.full(3,.55,np.float64)
-    user=L.normalize_person(df["User"].iloc[0] if "User" in df else None,src.name)
-    model=subject_models.get(user,full)
-    X=np.asarray([r["feat"] for r in rec["ch"]],np.float64)
-    return np.asarray(model.predict_proba(X)[:,1],np.float64)
-
-
-def auto_label(state,data=DATA,progress=lambda **kw:None):
-    """Create separate, deduplicated V3-derived activity targets and standard features."""
-    state=Path(state);data=Path(data);run=run_id()
-    folder=state/"labels"/run;folder.mkdir(parents=True,exist_ok=True)
-    files=list(source_files(data))
-    if not files:raise ValueError("No DATA_LONG_PRESS recordings found")
-    L,V,full,subject_models,known_scores,reference,quality=_label_teacher(progress,data)
-    entries=[];duplicates=[];conflicts=[];failed=[];seen={}
-    for i,(kind,src) in enumerate(files,1):
-        progress(stage="V3 activity auto-label",current=i-1,total=len(files),file=src.name)
-        try:
-            raw=source_bytes(src);sha=hashlib.sha256(raw).hexdigest()
-            if sha in seen:
-                previous=seen[sha]
-                if previous["kind"]!=kind:
-                    previous["conflict"]=True
-                    conflicts.append(dict(sha=sha,first=previous["path"],second=str(src.relative_to(data)),
-                                          groups=[previous["kind"],kind]))
+def auto_label(state, data=DATA, progress=lambda **kw: None):
+    """Prepare one versioned cache with deduplicated, masked channel targets."""
+    state, data, run = Path(state), Path(data), run_id()
+    folder = state / "labels" / run
+    folder.mkdir(parents=True, exist_ok=True)
+    files = list(source_files(data))
+    if not files:
+        raise ValueError("No DATA_LONG_PRESS recordings found")
+    entries, duplicates, conflicts, failed, seen = [], [], [], [], {}
+    workers = min(len(files), max(1, int(os.environ.get("LP_ACTIVITY_WORKERS", min(8, os.cpu_count() or 1)))))
+    progress(stage="Estimate resting levels and activity", current=0, total=len(files))
+    with parallel_config(backend="loky", inner_max_num_threads=1):
+        results = Parallel(n_jobs=workers, return_as="generator")(
+            delayed(_label_file)(kind, src, folder) for kind, src in files)
+        for i, ((kind, src), row) in enumerate(zip(files, results), 1):
+            row["path"] = str(src.relative_to(data))
+            if "error" in row:
+                failed.append(row)
+                print("LP_ACTIVITY_SKIP", row, flush=True)
+            elif row["sha"] in seen:
+                previous = seen[row["sha"]]
+                if previous["kind"] != kind:
+                    previous["conflict"] = True
+                    conflicts.append(dict(sha=row["sha"], first=previous["path"], second=row["path"],
+                                          groups=[previous["kind"], kind]))
                 else:
-                    duplicates.append(dict(path=str(src.relative_to(data)),same_as=previous["path"]))
-                continue
-            df=pd.read_csv(src,compression="gzip",low_memory=False)
-            t=_time_ms(df)
-            rel=Path("DATA_LONG_PRESS")/kind/src.name
-            x,cols=features(df,rel)
-            contact=_contact_scores(L,src,kind,df,full,subject_models,known_scores)
-            labels,stats=L.label_recording(df,contact_prob=contact,
-                good_reference_wl=reference,psd_mode="auto",context=kind)
-            y,w,confidence=activity_targets(labels)
-            ix=sample_indices(t)
-            y=y[ix];w=w[ix];confidence=confidence[ix]
-            row=dict(sha=sha,path=str(src.relative_to(data)),kind=kind,
-                     user=L.normalize_person(df["User"].iloc[0] if "User" in df else None,src.name),
-                     rows=int(len(df)),samples=int(len(ix)),teacher_contact=list(map(float,contact)),
-                     coverage=np.mean(y>=0,axis=0).astype(float).tolist(),
-                     labeled_samples=int(np.sum(np.any(y>=0,axis=1))),
-                     complete_samples=int(np.sum(np.all(y>=0,axis=1))),
-                     complete_fraction=float(np.mean(np.all(y>=0,axis=1))),
-                     mean_activity=[float(np.mean(y[y[:,ch]>=0,ch])) if np.any(y[:,ch]>=0) else None for ch in range(3)],
-                     mean_confidence=np.mean(confidence,axis=0).astype(float).tolist())
-            np.savez_compressed(folder/(sha+".npz"),x=x[ix],cols=np.asarray(cols,dtype=str),
-                                y=y,w=w,t=(t[ix]-t[0]).astype(np.float32),
-                                confidence=confidence,
-                                unknown=labels[[f"lp_unknown_ch{c}" for c in (1,2,3)]].to_numpy(np.float32)[ix],
-                                off=labels[[f"lp_disconnection_ch{c}" for c in (1,2,3)]].to_numpy(np.float32)[ix])
-            entries.append(row);seen[sha]=row
-        except Exception as exc:
-            failed.append(dict(path=str(src.relative_to(data)),error=f"{type(exc).__name__}: {exc}"[:300]))
-            print("LP_ACTIVITY_SKIP",src.name,type(exc).__name__,str(exc)[:240],flush=True)
-        if i%25==0 or i==len(files):
-            progress(stage="V3 activity auto-label",current=i,total=len(files),labeled=len(entries),failed=len(failed))
-    entries=[r for r in entries if not r.get("conflict")]
-    if not entries:raise ValueError("No usable LP activity recordings were labeled")
+                    duplicates.append(dict(path=row["path"], same_as=previous["path"]))
+            else:
+                entries.append(row)
+                seen[row["sha"]] = row
+            if i % 10 == 0 or i == len(files):
+                progress(stage="Estimate resting levels and activity", current=i, total=len(files),
+                         labeled=len(entries), failed=len(failed))
+    entries = [r for r in entries if not r.get("conflict")]
+    if not any(r["labeled_samples"] for r in entries):
+        raise ValueError("No usable muscle activity labels. Check contact, timestamps and raw firmware fields.")
     assign_subject_folds(entries)
     groups={}
     for kind in KINDS:
@@ -248,23 +248,23 @@ def auto_label(state,data=DATA,progress=lambda **kw:None):
         rows=[r for r in entries if r["fold"]==fold]
         fold_summary[str(fold)]=dict(recordings=len(rows),participants=len(set(r["user"] for r in rows)),
                                      complete_samples=sum(r["complete_samples"] for r in rows))
-    manifest=dict(version=LABEL_VERSION,pipeline=PIPELINE,run=run,teacher_version=V.VERSION,
+    manifest=dict(version=LABEL_VERSION,pipeline=PIPELINE,run=run,teacher_version=teacher.VERSION,
         source_files=len(files),recordings=entries,duplicates=duplicates,conflicts=conflicts,failed=failed,
         groups=groups,folds=fold_summary,participants=len(set(r["user"] for r in entries)),
         labeled_samples=sum(r["labeled_samples"] for r in entries),
         complete_samples=sum(r["complete_samples"] for r in entries),
-        contact_teacher=quality,reference_wl=reference,minimum_channel_confidence=MIN_CHANNEL_CONFIDENCE,
-        sampling_ms=SAMPLE_BIN_MS,max_rows_per_recording=MAX_ROWS_PER_RECORDING,
-        note="V3 offline silver labels; model inputs are causal. Activity is ACTIVE/(ACTIVE+REST), not calibrated force.")
+        contact_teacher="contact_fold0.txt",db_knots=teacher.DB_KNOTS,levels=teacher.LEVELS,
+        sampling_ms={"TAP_SWIPE":SAMPLE_BIN_MS,"other":40.},max_rows_per_recording=MAX_ROWS_PER_RECORDING,
+        note="Relative WL level over a good-contact 5th percentile baseline. Silver labels only.")
     atomic_json(folder/"manifest.json",manifest)
     atomic_json(state/"latest_labels.json",manifest)
-    progress(stage="V3 activity auto-label",current=len(files),total=len(files),labeled=len(entries))
+    progress(stage="Estimate resting levels and activity",current=len(files),total=len(files),labeled=len(entries))
     return manifest
 
 
 def dataset(state,manifest):
     if manifest.get("version")!=LABEL_VERSION or manifest.get("pipeline")!=PIPELINE:
-        raise ValueError("Run V3 activity Auto-label again; incompatible label manifest")
+        raise ValueError("Run activity Auto-label again; incompatible label manifest")
     folder=Path(state)/"labels"/manifest["run"];records=manifest["recordings"]
     schemas=[]
     for r in records:
@@ -286,45 +286,36 @@ def dataset(state,manifest):
         rr.append(np.full(len(ix),i,np.int32))
     if not xx:raise ValueError("No confident channel activity targets")
     X,Y,W,FOLD,REC=[np.concatenate(v) for v in (xx,yy,ww,ff,rr)]
-    complete=np.all((Y>=0)&(W>0),axis=1)
-    dev=FOLD!=0
-    if not np.any(complete&dev) or len(set(FOLD[complete&dev].tolist()))<2:
-        raise ValueError("Not enough complete three-channel subject-held-out development samples")
+    if len(set(FOLD[FOLD!=0].tolist()))<2:
+        raise ValueError("Not enough labeled participant folds for development")
     if not np.any(FOLD==0):raise ValueError("No reserved subject-held-out fold 0")
     return X,Y,W,FOLD,REC,cols
 
 
 def train(state,trials=TRIALS,progress=lambda **kw:None):
-    from train_regression import train_regression
+    from .activity_training import train_activity
     if isinstance(trials,bool) or not isinstance(trials,int) or not 1<=trials<=MAX_TRIALS:
-        raise ValueError(f"Trials per model family must be 1..{MAX_TRIALS}")
+        raise ValueError(f"Trials must be 1..{MAX_TRIALS}")
     state=Path(state);manifest=read_json(state/"latest_labels.json")
-    if not manifest:raise ValueError("Run V3 Auto-label first")
+    if not manifest:raise ValueError("Run Auto-label first")
     x,y,w,fold,record,cols=dataset(state,manifest)
     run=run_id();out=state/"models"/run
-    report=train_regression(x,y,w,fold,record,cols,out,group="lp_activity",
-        output_names=OUTPUT_NAMES,budget=MAX_BYTES,trials=trials,include_lite=True,progress=progress)
-    header=out/"LP_ACTIVITY.h"
-    text=header.read_text(encoding="utf-8")
-    pos=text.rfind("#endif")
-    if pos<0:raise RuntimeError("export_plus header guard missing")
-    alias=("\n#ifndef LP_ACTIVITY_ARRAY_ONLY\n"
-           "LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_activity(const t_core* p_core, float activity[LP_ACTIVITY_NUM_OUTPUTS])\n"
-           "{\n    lp_activity_predict_probabilities(p_core, activity);\n}\n"
-           "#endif\n")
-    header.write_text(text[:pos]+alias+text[pos:],encoding="utf-8")
+    report = train_activity(x, y, w, fold, record, cols, manifest["recordings"], out,
+                            OUTPUT_NAMES, MAX_BYTES, trials, progress)
+    header = out / "LP_ACTIVITY.h"
     complete=np.all((y>=0)&(w>0),axis=1)
     report.update(run=run,label_run=manifest["run"],label_version=LABEL_VERSION,
         teacher_version=manifest["teacher_version"],pipeline=PIPELINE,output_names=list(OUTPUT_NAMES),folder=str(out),
         model_bytes=int(report["model_bytes"]),budget_bytes=MAX_BYTES,
         trials=trials,training_rows=int(report["training_rows"]),
-        excluded_partial_development_rows=int(report["excluded_partial_development_rows"]),
+        header_sha256=hashlib.sha256(header.read_bytes()).hexdigest(),
         complete_development_rows=int(np.sum(complete&(fold!=0))),
         partial_development_rows=int(np.sum((fold!=0)&~complete)),
-        fold_policy="GroupKFold(5) by normalized participant; fold 0 reserved",
-        feature_policy="Standard p_core feature pool + 15 firmware-relative cload_lite inputs; RFE chooses final subset",
-        targets="ACTIVE/(ACTIVE+REST) per channel; confidence weight ACTIVE+REST; OFF/UNKNOWN masked",
-        note="V3 teacher agreement, not independent physiological ground truth. Outputs are relative muscle-activity scores, not calibrated force or long-press state.")
+        fold_policy="LP research participant groups, fold 0 reserved for final evaluation",
+        feature_policy="Per-channel Lean-lite history, WL, PSD and within-channel contrasts. Fold-local RFE.",
+        targets="Smoothed dB above each good-contact resting floor, mapped to a continuous 0..1 index",
+        db_knots=teacher.DB_KNOTS,levels=teacher.LEVELS,
+        note="Agreement with offline EMG estimates. No force sensor or independent muscle-strength labels.")
     atomic_json(out/"report.json",report)
     atomic_json(state/"latest_model.json",report)
     return report
@@ -333,15 +324,18 @@ def train(state,trials=TRIALS,progress=lambda **kw:None):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--state",type=Path,required=True)
-    p.add_argument("action",choices=("label","train"))
+    p.add_argument("action",choices=("label","train","run"))
     p.add_argument("--lock-fd",type=int,required=True)
     p.add_argument("--trials",type=int,default=TRIALS)
     a=p.parse_args();started=time.time();status=a.state/"job.json"
     def progress(**kw):atomic_json(status,dict(status="running",action=a.action,started=started,**kw))
     try:
         progress(stage="Starting",current=0,total=1)
-        if a.action=="label":auto_label(a.state,progress=progress)
-        else:train(a.state,trials=a.trials,progress=progress)
+        if a.action in ("label", "run"):
+            auto_label(a.state, progress=progress)
+        if a.action in ("train", "run"):
+            progress(stage="Load activity labels", current=0, total=1)
+            train(a.state, trials=a.trials, progress=progress)
         atomic_json(status,dict(status="complete",action=a.action,started=started,finished=time.time()))
     except BaseException as exc:
         atomic_json(status,dict(status="failed",action=a.action,error=f"{type(exc).__name__}: {exc}",started=started,finished=time.time()))

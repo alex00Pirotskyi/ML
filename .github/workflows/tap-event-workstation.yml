@@ -2,7 +2,7 @@ name: Tap event workstation smoke
 # Includes temporal regression peak-core and anchor-to-event integration checks.
 on:
   push:
-    branches: [tap-event-workstation, tap-labeling-v2-rebuild, tap-v10-binary-review]
+    branches: [tap-event-workstation, tap-labeling-v2-rebuild, tap-v10-binary-review, muscle-activity-20kb]
     paths: ['event_workstation/**', 'build_tap_f1_dataset.py', 'train_event_regression.py', 'train_regression.py', 'select_tap_f1_features.py', 'tap_f1_features.py', 'export_plus.py', '.github/workflows/tap-event-workstation.yml']
   workflow_dispatch:
 permissions:
@@ -24,6 +24,11 @@ jobs:
             /claude_labeling/*.py
             /fold_split.py
             /export_plus.py
+            /export_tap_bundle.py
+            /firmware_templates/core_type_def.h
+            /claude_research_lp/label_long_press.py
+            /claude_research_lp/models/contact_folds.json
+            /claude_research_lp/models/contact_fold0.txt
             /tap_f1_features.py
             /tap_f1_augment.py
             /research/gesture/*.py

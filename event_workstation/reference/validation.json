@@ -1,0 +1,565 @@
+{
+  "model_bytes": 15416,
+  "features": [
+    "p_core->emg_psd[0][CH1][0]",
+    "p_core->emg_psd[0][CH1][2]",
+    "p_core->emg_psd[0][CH1][3]",
+    "p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][0]",
+    "p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][2]",
+    "p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][3]",
+    "p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][4]",
+    "p_core->wl[CH1]",
+    "p_core->wl_head[CH1]",
+    "p_core->wl_tail[CH1]",
+    "p_core->cload_lite.rise10[CH1]",
+    "p_core->cload_lite.fall10[CH1]",
+    "p_core->cload_lite.range10[CH1]",
+    "p_core->cload_lite.dev3[CH1]",
+    "p_core->cload_lite.xm[CH1]",
+    "p_core->diff(p_core->emg_psd[0][CH1][0], p_core->emg_psd[0][CH1][2])",
+    "p_core->ratio(p_core->emg_psd[0][CH1][0], p_core->emg_psd[0][CH1][2])",
+    "p_core->ratio(p_core->emg_psd[0][CH1][0], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][0])",
+    "p_core->diff(p_core->emg_psd[0][CH1][1], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][1])",
+    "p_core->ratio(p_core->emg_psd[0][CH1][1], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][1])",
+    "p_core->diff(p_core->emg_psd[0][CH1][4], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][4])",
+    "p_core->ratio(p_core->emg_psd[0][CH1][4], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][4])",
+    "p_core->diff(p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][0], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][3])",
+    "p_core->diff(p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][2], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][4])"
+  ],
+  "n_candidates": 68,
+  "training_rows": 693345,
+  "search_rows": 120000,
+  "learning_algorithm": "shared LightGBM regression",
+  "development_recordings": 1962,
+  "heldout_recordings": 313,
+  "heldout_participants": 10,
+  "threshold": 0.15,
+  "preprocessing": "none",
+  "parameters": {
+    "n_estimators": 94,
+    "num_leaves": 14,
+    "learning_rate": 0.05128232960032094,
+    "min_child_samples": 42,
+    "reg_lambda": 1.2245746612967856,
+    "colsample_bytree": 0.6937204660998925
+  },
+  "cv_rmse": 0.11959556490182877,
+  "cv_loss": 0.12732426697737342,
+  "cv_slices": {
+    "soft_recordings": {
+      "samples": 6415,
+      "mae": 0.05077569559216499,
+      "rmse": 0.09979858249425888,
+      "mean_prediction": 0.10055296868085861,
+      "mean_target": 0.11302479356527328,
+      "above_threshold": 0.22930631332813717
+    },
+    "soft_active": {
+      "samples": 1547,
+      "mae": 0.12847641110420227,
+      "rmse": 0.18323896825313568,
+      "mean_prediction": 0.3094281852245331,
+      "mean_target": 0.4099997878074646,
+      "above_threshold": 0.8287007110536523
+    },
+    "weak": {
+      "samples": 22664,
+      "mae": 0.074205681681633,
+      "rmse": 0.11018305271863937,
+      "mean_prediction": 0.26462921500205994,
+      "mean_target": 0.2651004493236542,
+      "above_threshold": 0.8743381574302859
+    },
+    "rest": {
+      "samples": 64303,
+      "mae": 0.042011991143226624,
+      "rmse": 0.09038369357585907,
+      "mean_prediction": 0.047286830842494965,
+      "mean_target": 0.007427847944200039,
+      "above_threshold": 0.07882991462295694
+    },
+    "connected": {
+      "samples": 3157,
+      "mae": 0.019832337275147438,
+      "rmse": 0.03130060434341431,
+      "mean_prediction": 0.020530957728624344,
+      "mean_target": 0.00710193021222949,
+      "above_threshold": 0.004434589800443459
+    },
+    "strong": {
+      "samples": 13805,
+      "mae": 0.15446655452251434,
+      "rmse": 0.2081916183233261,
+      "mean_prediction": 0.6475192904472351,
+      "mean_target": 0.7883782386779785,
+      "above_threshold": 0.9881926838102137
+    }
+  },
+  "holdout": {
+    "samples": 142935,
+    "mae": 0.09014512526972412,
+    "rmse": 0.1488479163621231,
+    "mean_prediction": 0.210544201024472,
+    "mean_target": 0.24012069404125214,
+    "above_threshold": 0.4526812886976598
+  },
+  "constant_baseline": {
+    "samples": 142935,
+    "mae": 0.25231945514678955,
+    "rmse": 0.3159964978694916,
+    "mean_prediction": 0.19782614707946777,
+    "mean_target": 0.24012069404125214,
+    "above_threshold": 1.0
+  },
+  "holdout_slices": {
+    "soft_recordings": {
+      "samples": 9579,
+      "mae": 0.06731001077856506,
+      "rmse": 0.10781340852642324,
+      "mean_prediction": 0.13080001020097462,
+      "mean_target": 0.16701239347457886,
+      "above_threshold": 0.33270696314855414
+    },
+    "soft_active": {
+      "samples": 3492,
+      "mae": 0.13743412646116177,
+      "rmse": 0.16933136523386272,
+      "mean_prediction": 0.3001814048324481,
+      "mean_target": 0.4303942024707794,
+      "above_threshold": 0.8419243986254296
+    },
+    "weak": {
+      "samples": 22721,
+      "mae": 0.0799236265978593,
+      "rmse": 0.11311302600932444,
+      "mean_prediction": 0.25116580449245557,
+      "mean_target": 0.26468151807785034,
+      "above_threshold": 0.8333700101227939
+    },
+    "rest": {
+      "samples": 74075,
+      "mae": 0.040147302284263366,
+      "rmse": 0.0941317949686473,
+      "mean_prediction": 0.04437322164067945,
+      "mean_target": 0.006430929992347956,
+      "above_threshold": 0.07040161997975025
+    },
+    "connected": {
+      "samples": 8058,
+      "mae": 0.014778125543934961,
+      "rmse": 0.023960652495799595,
+      "mean_prediction": 0.016928251310138927,
+      "mean_target": 0.003130147699266672,
+      "above_threshold": 0.009431620749565649
+    },
+    "strong": {
+      "samples": 25818,
+      "mae": 0.22678280053007424,
+      "rmse": 0.2638034893533649,
+      "mean_prediction": 0.5896192799699209,
+      "mean_target": 0.811468780040741,
+      "above_threshold": 0.9927569912464173
+    }
+  },
+  "heldout_macro_rmse": 0.10534434216516633,
+  "heldout_worst_rmse": 0.19019359073685602,
+  "heldout_by_channel": {
+    "1": {
+      "samples": 47245,
+      "mae": 0.08937651645137454,
+      "rmse": 0.14603460969353282,
+      "mean_prediction": 0.21511152700525926,
+      "mean_target": 0.24075853824615479,
+      "above_threshold": 0.4746322362154725
+    },
+    "2": {
+      "samples": 48891,
+      "mae": 0.10015836087498231,
+      "rmse": 0.1615567539224686,
+      "mean_prediction": 0.22834510550303908,
+      "mean_target": 0.2608574628829956,
+      "above_threshold": 0.4775316520422982
+    },
+    "3": {
+      "samples": 46799,
+      "mae": 0.08046522981643867,
+      "rmse": 0.13738217983552908,
+      "mean_prediction": 0.18734664486396305,
+      "mean_target": 0.21782387793064117,
+      "above_threshold": 0.40455992649415584
+    }
+  },
+  "c_parity": {
+    "status": "passed",
+    "samples": 2048,
+    "max_abs_error": 4.099104141674914e-07,
+    "nonfinite_rejected": true,
+    "object_bytes": 16497,
+    "cortex_m4f_bytes": 16378,
+    "cross_compile_error": null,
+    "object_scope": "Standalone -Os t_core predictor code and constants, before final linking"
+  },
+  "export": {
+    "output_path": "LP_ACTIVITY.h",
+    "model_type": "lgbm",
+    "task": "MULTI_OUTPUT_REGRESSOR",
+    "tree_count": 94,
+    "output_count": 3,
+    "selected_feature_count": 24,
+    "preprocessing": "none",
+    "firmware_preprocessing": "raw features; no preprocessing",
+    "decision_threshold": null,
+    "target_class_id": null,
+    "required_feature_helpers": [
+      "diff",
+      "ratio"
+    ],
+    "auto_legacy_helpers": true,
+    "feature_helper_call_style": "p_core_member",
+    "helper_feature_count": 0,
+    "helper_cache_bytes_per_prediction": 1,
+    "feature_helpers_header": null,
+    "export_profile": "cortex_m4f_balanced",
+    "storage_layout": "exact_float32_soa_bitpacked_flags",
+    "metadata_layout": "lgbm_u6_child_flags_packed",
+    "feature_metadata_layout": "plain_u8",
+    "default_left_encoding": "child_bit6",
+    "missing_is_zero_encoding": "child_bit7",
+    "flag_storage_bytes": 0,
+    "total_nodes": 2538,
+    "max_tree_nodes": 27,
+    "child_index_bytes": 1,
+    "root_index_bytes": 2,
+    "node_data_bytes": 15228,
+    "root_table_bytes": 188,
+    "tree_payload_bytes": 15416,
+    "legacy_8byte_payload_bytes": 20304,
+    "payload_savings_bytes": 4888,
+    "payload_savings_percent": 24.074074074074073,
+    "binary_fast_path": false,
+    "lightgbm_probability_step": null,
+    "xgboost_probability_step": null,
+    "lightgbm_probability_levels": null,
+    "lightgbm_probability_lut_bytes": 0,
+    "lightgbm_early_exit_bounds_bytes": 0,
+    "total_static_data_bytes": 15416,
+    "lightgbm_exp_runtime": false,
+    "lightgbm_early_exit_group_size": 0,
+    "lightgbm_early_exit_groups": 0,
+    "xgboost_early_exit_groups": 0,
+    "xgboost_raw_base_margin": null,
+    "boosted_probability_uses_q20": false,
+    "validation": {
+      "sample_count": 532,
+      "max_abs_error": 4.4020938028133116e-07,
+      "mean_abs_error": 5.529672506681927e-08,
+      "decision_disagreements": 0
+    },
+    "base_task": "REGRESSOR",
+    "shared_scalar": true,
+    "output_names": [
+      "CH1_ACTIVITY",
+      "CH2_ACTIVITY",
+      "CH3_ACTIVITY"
+    ],
+    "selected_indices": [
+      0,
+      2,
+      3,
+      5,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      20,
+      21,
+      27,
+      34,
+      35,
+      46,
+      47,
+      52,
+      64
+    ],
+    "selected_feature_names": [
+      "p_core->emg_psd[0][CH1][0]",
+      "p_core->emg_psd[0][CH1][2]",
+      "p_core->emg_psd[0][CH1][3]",
+      "p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][0]",
+      "p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][2]",
+      "p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][3]",
+      "p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][4]",
+      "p_core->wl[CH1]",
+      "p_core->wl_head[CH1]",
+      "p_core->wl_tail[CH1]",
+      "p_core->cload_lite.rise10[CH1]",
+      "p_core->cload_lite.fall10[CH1]",
+      "p_core->cload_lite.range10[CH1]",
+      "p_core->cload_lite.dev3[CH1]",
+      "p_core->cload_lite.xm[CH1]",
+      "p_core->diff(p_core->emg_psd[0][CH1][0], p_core->emg_psd[0][CH1][2])",
+      "p_core->ratio(p_core->emg_psd[0][CH1][0], p_core->emg_psd[0][CH1][2])",
+      "p_core->ratio(p_core->emg_psd[0][CH1][0], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][0])",
+      "p_core->diff(p_core->emg_psd[0][CH1][1], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][1])",
+      "p_core->ratio(p_core->emg_psd[0][CH1][1], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][1])",
+      "p_core->diff(p_core->emg_psd[0][CH1][4], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][4])",
+      "p_core->ratio(p_core->emg_psd[0][CH1][4], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][4])",
+      "p_core->diff(p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][0], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][3])",
+      "p_core->diff(p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][2], p_core->emg_psd[EMG_PSD_HISTORY_SIZE - 1][CH1][4])"
+    ],
+    "array_input_order": "channel-major",
+    "array_input_count": 72,
+    "core_adapter_feature_array_bytes": 96,
+    "array_function": "lp_activity_predict_probabilities_array",
+    "core_function": "lp_activity_predict_probabilities",
+    "array_only_macro": "LP_ACTIVITY_ARRAY_ONLY",
+    "finite_input_policy": "failure_status_and_all_nan_outputs"
+  },
+  "run": "20261220-110514-e1eb72a970a3",
+  "label_run": "20261220-110416-73f7f5c8b336",
+  "label_version": 2,
+  "teacher_version": "contact-fold0-wl-db-v2",
+  "pipeline": "lp-activity-v2",
+  "output_names": [
+    "CH1_ACTIVITY",
+    "CH2_ACTIVITY",
+    "CH3_ACTIVITY"
+  ],
+  "budget_bytes": 20480,
+  "trials": 40,
+  "header_sha256": "3efdf90c75c99b416e4af5a5749f8c715a45517d3542dfe39253bc0f13151210",
+  "complete_development_rows": 223270,
+  "partial_development_rows": 14602,
+  "fold_policy": "LP research participant groups, fold 0 reserved for final evaluation",
+  "feature_policy": "Per-channel Lean-lite history, WL, PSD and within-channel contrasts. Fold-local RFE.",
+  "targets": "Smoothed dB above each good-contact resting floor, mapped to a continuous 0..1 index",
+  "db_knots": [
+    2.5,
+    4.5,
+    6.0,
+    12.0,
+    21.0
+  ],
+  "levels": [
+    0.0,
+    0.15,
+    0.25,
+    0.6,
+    1.0
+  ],
+  "note": "Agreement with offline EMG estimates. No force sensor or independent muscle-strength labels.",
+  "search_parameters": {
+    "width": 24,
+    "num_leaves": 14,
+    "capacity": 0.8653184879459721,
+    "learning_rate": 0.05128232960032094,
+    "min_child_samples": 42,
+    "reg_lambda": 1.2245746612967856,
+    "colsample_bytree": 0.6937204660998925,
+    "weak_boost": 2.416519521350276
+  },
+  "source": {
+    "participants": 55,
+    "source_files": 2431,
+    "folds": {
+      "0": {
+        "recordings": 322,
+        "participants": 11,
+        "complete_samples": 42651
+      },
+      "1": {
+        "recordings": 700,
+        "participants": 11,
+        "complete_samples": 81269
+      },
+      "2": {
+        "recordings": 503,
+        "participants": 11,
+        "complete_samples": 59607
+      },
+      "3": {
+        "recordings": 373,
+        "participants": 11,
+        "complete_samples": 35977
+      },
+      "4": {
+        "recordings": 415,
+        "participants": 11,
+        "complete_samples": 46417
+      }
+    },
+    "teacher_version": "contact-fold0-wl-db-v2",
+    "labeled_samples": 288462,
+    "complete_samples": 265921,
+    "groups": {
+      "CONNECTED": {
+        "recordings": 39,
+        "complete_fraction": 0.8958934632004011,
+        "channel_coverage": [
+          0.8992938514952942,
+          0.8996056794522834,
+          0.8966155475676467
+        ]
+      },
+      "DISCONNECTED": {
+        "recordings": 42,
+        "complete_fraction": 0.02074966532797858,
+        "channel_coverage": [
+          0.18640066569984978,
+          0.20382372943139532,
+          0.10041112820982309
+        ]
+      },
+      "LOOSE": {
+        "recordings": 42,
+        "complete_fraction": 0.09028571428571427,
+        "channel_coverage": [
+          0.5952495876276689,
+          0.5810265264426897,
+          0.20530226589923442
+        ]
+      },
+      "NOTHING": {
+        "recordings": 5,
+        "complete_fraction": 0.9550414082898172,
+        "channel_coverage": [
+          0.9550414082898172,
+          0.9560857947127938,
+          0.9560857947127938
+        ]
+      },
+      "TABLE": {
+        "recordings": 9,
+        "complete_fraction": 0.0,
+        "channel_coverage": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "MID_LONG_PRESS": {
+        "recordings": 38,
+        "complete_fraction": 0.9138569078947368,
+        "channel_coverage": [
+          0.9349814967105263,
+          0.9652549342105263,
+          0.9490645559210527
+        ]
+      },
+      "SOFT_LONG_PRESS": {
+        "recordings": 33,
+        "complete_fraction": 0.8419152462121212,
+        "channel_coverage": [
+          0.9002722537878788,
+          0.9540127840909091,
+          0.9152462121212122
+        ]
+      },
+      "STRONG_LONG_PRESS": {
+        "recordings": 20,
+        "complete_fraction": 0.8662942043222003,
+        "channel_coverage": [
+          0.9045754543222003,
+          0.9733254543222005,
+          0.9350442043222003
+        ]
+      },
+      "LONG_PRESS": {
+        "recordings": 4,
+        "complete_fraction": 0.94921875,
+        "channel_coverage": [
+          0.9697265625,
+          0.96337890625,
+          0.95556640625
+        ]
+      },
+      "DRAG_AND_DROP": {
+        "recordings": 37,
+        "complete_fraction": 0.849609375,
+        "channel_coverage": [
+          0.8979624155405406,
+          0.9454180743243243,
+          0.9217166385135135
+        ]
+      },
+      "TAP": {
+        "recordings": 1148,
+        "complete_fraction": 0.8504883821376872,
+        "channel_coverage": [
+          0.8730312422794376,
+          0.8674572575335096,
+          0.8614304021708393
+        ]
+      },
+      "SWIPE": {
+        "recordings": 896,
+        "complete_fraction": 0.8627372713499109,
+        "channel_coverage": [
+          0.8790220497992972,
+          0.869951999809975,
+          0.876732215653088
+        ]
+      }
+    },
+    "contact_teacher": "contact_fold0.txt",
+    "duplicates": 118,
+    "conflicts": 0,
+    "failed": 0,
+    "recordings": 2313,
+    "base_commit": "3437a7679aacd96ce15d8b85abc92ec72097cbd5"
+  },
+  "replay": {
+    "header_sha256": "3efdf90c75c99b416e4af5a5749f8c715a45517d3542dfe39253bc0f13151210",
+    "threshold": 0.15,
+    "protocol": "Fold 0. Two consecutive frames on the same electrode, at most 65 ms apart. From -300 to +500 ms around pointer down, or 800 ms at connected rest. First second excluded. No contact mask. Pointer timing is a proxy only.",
+    "groups": {
+      "CONNECTED": {
+        "recordings": 12,
+        "participant_groups": 4,
+        "windows": 132,
+        "skipped": 0,
+        "responses": 6,
+        "fraction": 0.045454545454545456
+      },
+      "SOFT_LONG_PRESS": {
+        "recordings": 7,
+        "participant_groups": 2,
+        "windows": 49,
+        "skipped": 0,
+        "responses": 49,
+        "fraction": 1.0
+      },
+      "MID_LONG_PRESS": {
+        "recordings": 7,
+        "participant_groups": 2,
+        "windows": 54,
+        "skipped": 0,
+        "responses": 54,
+        "fraction": 1.0
+      },
+      "STRONG_LONG_PRESS": {
+        "recordings": 7,
+        "participant_groups": 2,
+        "windows": 49,
+        "skipped": 0,
+        "responses": 49,
+        "fraction": 1.0
+      }
+    }
+  },
+  "environment": {
+    "Python": "3.12",
+    "lightgbm": "4.7.0",
+    "optuna": "4.9.0",
+    "numpy": "2.3.5",
+    "clang": "19.1.7",
+    "LP_ACTIVITY_THREADS": 2
+  }
+}

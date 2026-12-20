@@ -1,5 +1,9 @@
 # Tap Event Workstation
 
+## Muscle activity
+
+Run `python -m event_workstation --port 8769`, open [Muscle Activity](http://127.0.0.1:8769/muscle-activity), and choose **Auto-label & train**. The full workstation estimates relative activity on three electrodes. See [training and integration](LP_ACTIVITY.md) and the [trained firmware header](reference/LP_ACTIVITY.h). The isolated TAP mode below serves TAP only.
+
 ## Binary TAP review on this branch
 
 Run these commands from the repository root in the workstation's Python environment.
