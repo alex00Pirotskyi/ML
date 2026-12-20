@@ -529,7 +529,8 @@ def tap_signal_checks():
     assert g.TAP_RECIPES["final14sig"]["MUDRA_TAP_WINDOW"] == "signal"
     assert g.TAP_RECIPES["final14sig"]["MUDRA_TAP_SIGNAL_PRESET"] == "hybrid"
     assert g.TAP_RECIPES["final14legacy"]["MUDRA_TAP_SIGNAL_PRESET"] == "legacy"
-    assert set(TS.PRESETS) == {"hybrid", "legacy"} and TS.OPTIONS == TS.PRESETS["hybrid"]
+    assert set(TS.PRESETS) == {"hybrid", "legacy", "golden", "pressed", "verified", "pressed_wide", "confident", "tight"}
+    assert TS.OPTIONS == TS.PRESETS["hybrid"]
     t = np.arange(0.0, 9000.0, 8.0); n = len(t); rng = np.random.default_rng(1)
     acc = rng.uniform(2, 6, (n, 3, 6)); taps = np.arange(1000.0, 8001.0, 1000.0)
     for x in taps:
@@ -540,11 +541,15 @@ def tap_signal_checks():
         ptr[(t >= x + 60) & (t <= x + 180)] = 1
     s = dict(ts=(t + 1e12).astype(np.int64), t=t, acc=acc, emg=np.full((n, 3, 5), 500.0), wl=np.zeros((n, 3)),
              ptr=ptr, met=np.zeros(n, np.int8), n=n)
+    # Teacher-backed presets need a second vote on the 10 ms score grid.
+    teacher = np.zeros(int(t[-1] // 10) + 1)
+    teacher[(taps / 10).astype(int)] = 1.0
     for preset in TS.PRESETS:
-        y, J, q = TS.label(s, "TAP", "x_MidTap_Horizontal_Default_60bpm_y.csv.gz", preset)
+        y, J, q = TS.label(s, "TAP", "x_MidTap_Horizontal_Default_60bpm_y.csv.gz", preset,
+                           teacher=teacher if TS.needs_teacher(preset) else None)
         got = np.sort(J.t[J.y == 1].to_numpy())
         assert len(got) == len(taps) and np.all(np.abs(got - taps) <= 10), (preset, got)
-        assert (y[(t > 300) & (t < 700)] == 0).all()                   # rest is "not a tap" in both presets
+        assert (y[(t > 300) & (t < 700)] == 0).all()                   # rest is "not a tap" in every preset
     print("TAP_SIGNAL_CHECKS_PASSED", flush=True)
 
 
