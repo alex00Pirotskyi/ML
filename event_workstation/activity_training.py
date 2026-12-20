@@ -1,10 +1,8 @@
 """Subject-grouped search for a single, reusable embedded EMG level regressor."""
 from __future__ import annotations
 
-from itertools import combinations
 import json
 import os
-import re
 
 import joblib
 from lightgbm import LGBMRegressor
@@ -12,30 +10,20 @@ import numpy as np
 import optuna
 
 import export_plus as EX
-from tap_f1_features import FeatureMaker
+from . import activity_psd as psd
 from .activity_export import export_activity
 
 THRESHOLD = .15  # fixed diagnostic only, never used to binarize the output
-CODE_RESERVE = 2560
+CODE_RESERVE = 4096
 SEED = 137
-LOCAL = re.compile(
-    r"p_core->(?:(?:wl|wl_head|wl_tail|cload_lite\.(?:rise10|fall10|range10|dev3|xm))"
-    r"\[CH1\]|emg_psd\[(?:0|EMG_PSD_HISTORY_SIZE - 1)\]\[CH1\]\[[0-4]\])"
-)
 
 
 def candidates(cols):
-    """Only fields available separately for each electrode. CH1 is a placeholder."""
-    raw = [n for n in cols if LOCAL.fullmatch(n) and all(
-        n.replace("[CH1]", f"[CH{i}]") in cols for i in (2, 3))]
-    if not raw:
-        raise ValueError("No matching firmware fields on all three channels")
-    psd = [n for n in raw if "emg_psd" in n]
-    names = list(raw)
-    for a, b in combinations(psd, 2):
-        # Within-frame spectrum shape and same-zone changes over time.
-        if a.split("[CH1]")[0] == b.split("[CH1]")[0] or a[-3:] == b[-3:]:
-            names.extend([f"p_core->diff({a}, {b})", f"p_core->ratio({a}, {b})"])
+    """Only generated PSD features, replicated across all three electrodes."""
+    names = [name for name in psd.COLUMNS[:psd.COUNT]
+             if all(name.replace("[CH1]", f"[CH{ch}]") in cols for ch in (1, 2, 3))]
+    if not names:
+        raise ValueError("No matching PSD features on all three channels")
     EX.validate_feature_schema_accessors(names)
     return names
 
@@ -47,7 +35,7 @@ def channel_matrix(base, cols, names, rows, channels):
         idx = np.flatnonzero(channels == ch)
         if len(idx):
             local = [n.replace("[CH1]", f"[CH{ch + 1}]") for n in names]
-            result[idx] = FeatureMaker(cols, local)(base[rows[idx]])
+            result[idx] = base[np.ix_(rows[idx], [cols.index(n) for n in local])]
     if not np.isfinite(result).all():
         raise ValueError("Invalid firmware input")
     return result
@@ -244,7 +232,8 @@ def train_activity(base, targets, weights, folds, record, cols, records, out,
     joblib.dump(artifact, out / "model.pkl")
     for filename, value in [
         ("feature_schema.json", dict(feature_map=dict(enumerate(names)), output_names=list(output_names),
-                                     channel_placeholder="CH1", array_input_order="channel-major")),
+                                     channel_placeholder="CH1", array_input_order="channel-major",
+                                     psd_feature_order=psd.NAMES)),
         ("model_info.json", info),
         ("rfe_report.json", dict(feature_names=names, by_validation_fold=split_rfe,
                                  final={str(k): v.tolist() for k, v in pools.items()}, selected=indices)),
@@ -270,6 +259,7 @@ def train_activity(base, targets, weights, folds, record, cols, records, out,
     per_user = [metrics(truth[m], pred[m], conf[m]) for m in
                 (held_users == u for u in np.unique(held_users))]
     return dict(model_bytes=export["total_static_data_bytes"], features=selected, n_candidates=len(names),
+                selected_psd_features=[psd.NAMES[psd.COLUMNS.index(n)] for n in selected],
                 training_rows=len(dev), search_rows=len(sample), learning_algorithm="shared LightGBM regression",
                 development_recordings=len(np.unique(record[dev])), heldout_recordings=len(np.unique(record[test])),
                 heldout_participants=len(per_user), threshold=THRESHOLD, preprocessing="none", parameters=params,

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Muscle Activity · Workstation</title>
+<title>Muscle Activity · PSD · Workstation</title>
 <style>
 :root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--amber:#e3c076;--red:#f28d92;--blue:#82b8f9}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}
@@ -15,6 +15,9 @@ input[type=number]{width:108px}input:invalid{border-color:var(--red)}progress{wi
 .error{color:var(--red);white-space:pre-wrap}pre{white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}code{overflow-wrap:anywhere}
 select{width:100%;min-width:0}#pipelineNotice{color:var(--amber)}[hidden]{display:none!important}
 .limit{color:var(--green);font-weight:600}.status{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
+.source{color:var(--blue);font-size:12px;font-weight:600;letter-spacing:.06em}
+.firmware{border-left:2px solid var(--blue);padding-left:12px;margin:12px 0}
+.firmware code{color:var(--text)}
 #stage{font-weight:600}#jobInfo,#features,#log,.error{overflow-wrap:anywhere}
 .metrics.compact .metric b{font-size:16px}.metrics.compact{grid-template-columns:repeat(3,1fr)}
 #downloads{margin-top:16px}#focusMetrics b{color:var(--green)}
@@ -46,8 +49,9 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 </style></head><body><main>
 <nav aria-label="Workstation"><a href="/">TAP</a><a href="/fit-check">FIT CHECK</a><a href="/muscle-activity" aria-current="page">MUSCLE ACTIVITY</a><a href="/tap-score-v2">TAP SCORE V2</a></nav>
 <header>
+ <div class="source">PSD ONLY · 3 CHANNELS · V3</div>
  <div class="bar"><h1 class="grow">Muscle activity</h1><span class="limit">20 KB model limit</span></div>
- <p>Each electrode gets a score from 0 at rest to 1 for strong activity relative to its baseline.</p>
+ <p>Each electrode gets a score from 0 at rest to 1 for strong activity relative to its baseline. Both labels and predictions use only EMG power spectra (PSD).</p>
 </header>
 <section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" aria-label="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
 <div class="error" id="error" role="alert"></div><div class="error" id="connectionError" role="alert"></div><p id="pipelineNotice" role="status"></p>
@@ -58,7 +62,7 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
   <button id="label" disabled>Auto-label only</button>
   <button id="train" disabled>Train from saved labels</button>
  </div>
- <p class="small">Start with Auto-label &amp; train to use the recordings in DATA_LONG_PRESS. Reuse saved labels to try a different trial count.</p>
+ <p class="small">Auto-label &amp; train uses recordings in DATA_LONG_PRESS. Reuse saved PSD labels to try a different trial count.</p>
  <div class="status" role="status">
   <div class="bar"><span id="stage" class="grow">Connecting…</span><span id="step" class="small"></span></div>
   <progress id="progress" aria-label="Current stage" max="1" value="0" hidden></progress><p id="jobInfo" class="small"></p>
@@ -67,6 +71,7 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 </section>
 <section id="model" class="card" hidden>
  <div class="bar"><h2 class="grow">Held-out results</h2><button id="header" class="primary">Download LP_ACTIVITY.h</button></div>
+ <p class="firmware small"><strong>Firmware setup</strong> · Call <code>lp_activity_reset()</code> at stream start and after refitting the band. From the same C file, run <code>lp_activity_predict_probabilities(&amp;m_feat_core, out)</code> once per new EMG frame before PSD mean subtraction. Stay relaxed for the first second to establish a baseline.</p>
  <p id="evaluation"></p>
  <div class="metrics" id="focusMetrics"></div>
  <p class="small">Recall measures how often predictions reach 0.15 on active channel samples. Soft press recall uses labels of at least 0.15 in soft recordings. Weak activity spans 0.15 to below 0.40 across all recordings. Rest labels are at most 0.08.</p>
@@ -77,18 +82,25 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
    <tbody id="slices"></tbody>
   </table></div>
  </details>
+ <section id="replay" hidden>
+  <h2>Firmware replay</h2>
+  <p class="small">Responses in 800 ms windows on reserved recordings, with no contact mask. Two consecutive frames on the same electrode must reach 0.15 within 65 ms of each other.</p>
+  <div class="metrics" id="responses"></div>
+  <p class="small" id="timing"></p>
+  <p class="small" id="stress"></p>
+ </section>
  <div class="metrics" id="metrics"></div>
  <div class="metrics compact" id="channelMetrics"></div>
  <p id="personMetrics"></p>
- <p class="small">These metrics compare predictions with automatic labels on participants excluded from training. Scores describe relative activity and do not measure force or decide whether a long press occurred.</p>
+ <p class="small">These metrics compare predictions with automatic PSD labels on participants excluded from training. Scores describe relative activity and do not measure force or decide whether a long press occurred.</p>
  <p id="validation"></p>
  <details><summary id="featureCount">Selected features</summary><p id="features" class="small"></p></details>
  <div class="bar" id="downloads"><button id="report">Report</button><button id="modelFile">Model</button><button id="rfeFile">RFE report</button><button id="schemaFile">Feature schema</button><button id="infoFile">Model info</button></div>
  <p class="small">Output folder · <code id="folder"></code></p>
 </section>
 <section id="data" class="card" hidden>
- <h2>Automatic labels</h2><div id="counts" class="metrics"></div>
- <p class="small">Inspect the mean activity and label coverage for each channel. Disconnected and uncertain signals can reduce coverage. Held-out recordings stay hidden.</p>
+ <h2>Automatic PSD labels</h2><div id="counts" class="metrics"></div>
+ <p class="small">Inspect mean activity and label coverage for each channel. Training excludes TABLE, LOOSE and DISCONNECTED recordings. Invalid channels have no label. Held-out recordings stay hidden.</p>
  <select id="recording" aria-label="Development recording"></select><p id="recordInfo" class="small"></p>
  <div class="channel small"><span></span><span>Mean activity</span><span></span><span class="value">Coverage</span></div>
  <div id="channels"></div>
@@ -98,7 +110,7 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 'use strict';
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
-const PIPELINE='lp-activity-v2';
+const PIPELINE='lp-activity-v3';
 const trialKey=PIPELINE+'-trials';
 let token='',connected=OPEN_ACCESS,waiting=false,polling=null,latest=null,labelRun=null,records=[];
 let state=null,trialConfigLoaded=false;
@@ -164,6 +176,22 @@ function showModel(m){
   }
   $('slices').append(row);
  }
+ const replay=m.replay, groups=replay?.groups, soft=groups?.SOFT_LONG_PRESS;
+ $('replay').hidden=!replay;
+ if(replay){
+  const rate=r=>r?.windows?count(r.responses)+' / '+count(r.windows):'—';
+  $('responses').replaceChildren(
+   metric('Soft onset',rate(soft)),metric('Soft hold · 1 to 1.8 s',rate(replay.late_groups?.SOFT_LONG_PRESS)),
+   metric('Quiet windows',rate(groups?.CONNECTED))
+  );
+  $('timing').textContent='Onset spans 300 ms before to 500 ms after pointer down. Soft press recordings cover '+
+   count(soft?.participant_groups)+' participant groups. A held finger can be electrically quiet.'+
+   (replay.skipped_sources?' Skipped '+count(replay.skipped_sources)+' missing, changed or untimed recordings.':'');
+  const stress=replay.gain_stress;
+  $('stress').textContent=stress?'Mean score change under simulated gain · half power '+
+   fixed(stress['0.5']?.mean_absolute_change)+' · double power '+fixed(stress['2.0']?.mean_absolute_change)+
+   '. Electrode order check passed.':'';
+ }
  $('metrics').replaceChildren(
   metric('Static model data',count(m.model_bytes)+' B'),
   metric('CV RMSE',fixed(m.cv_rmse)),metric('Held-out MAE',fixed(m.holdout?.mae)),
@@ -182,11 +210,12 @@ function showModel(m){
   'C parity '+(parity.status||'unavailable')+(parity.max_abs_error!=null?' (max error '+Number(parity.max_abs_error).toPrecision(3)+')':'')+'.',
   'Budget '+count(m.budget_bytes)+' B.',
   parity.cortex_m4f_bytes!=null?'Cortex-M4F object estimate '+count(parity.cortex_m4f_bytes)+' B.':'Cortex-M4F size unavailable.',
+  parity.cortex_m4f_bss_bytes!=null?'Static RAM '+count(parity.cortex_m4f_bss_bytes)+' B.':'',
   parity.object_bytes!=null?'Host object estimate '+count(parity.object_bytes)+' B.':'',
   'Check total flash usage in the linked firmware.'
  ].filter(Boolean).join(' ');
  $('featureCount').textContent=count(m.features.length)+' selected features from '+count(m.n_candidates)+' candidates · '+count(m.trials)+' Optuna trials';
- $('features').textContent='The same features apply to all three channels. CH1 marks the current channel. '+m.features.join(', ');
+ $('features').textContent='The same PSD features apply to all three channels. '+(m.selected_psd_features||m.features).map(n=>n.replaceAll('_',' ')).join(', ');
  $('folder').textContent=m.folder;
 }
 function draw(d){
@@ -263,7 +292,7 @@ async function download(name){
   const blob=await r.blob();
   if(name==='LP_ACTIVITY.h'){
    const text=await blob.text();
-   if(!text.includes('Task: MULTI_OUTPUT_REGRESSOR')||!text.includes('lp_activity_predict_activity('))throw Error('Invalid LP activity header');
+   if(!text.includes('Task: MULTI_OUTPUT_REGRESSOR')||!text.includes('lp_activity_predict_activity(')||!text.includes('lp_activity_reset('))throw Error('Invalid PSD activity header');
    const url=URL.createObjectURL(new Blob([text],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return
   }
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)

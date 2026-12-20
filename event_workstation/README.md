@@ -2,7 +2,7 @@
 
 ## Muscle activity
 
-Run `python -m event_workstation --port 8769`, open [Muscle Activity](http://127.0.0.1:8769/muscle-activity), and choose **Auto-label & train**. The full workstation estimates relative activity on three electrodes. See [training and integration](LP_ACTIVITY.md) and the [trained firmware header](reference/LP_ACTIVITY.h). The isolated TAP mode below serves TAP only.
+Run `python -m event_workstation --port 8769`, open [Muscle Activity](http://127.0.0.1:8769/muscle-activity), and choose **Auto-label & train**. The full workstation estimates relative activity on three electrodes from PSD alone. After upgrading, rebuild the labels once. Call lp_activity_reset() before streaming fresh EMG frames. See [training and integration](LP_ACTIVITY.md) and the [trained firmware header](reference/LP_ACTIVITY.h). The isolated TAP mode below serves TAP only.
 
 ## Binary TAP review on this branch
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,16 +14,18 @@ import numpy as np
 import export_plus as EX
 import export_tap_bundle as FW
 
+from . import activity_psd as psd
 
-def _adapter(selected, size, helpers):
+
+def _adapter(selected, size):
     # The schema uses CH1 as a placeholder for the electrode being evaluated.
     loads = []
     for j, name in enumerate(selected):
-        if "[CH2]" in name or "[CH3]" in name:
-            raise ValueError("Only CH1 may be used as a local channel placeholder")
-        expr = EX.csv_key_to_c_accessor(name).replace("[CH1]", "[channel]")
-        loads.append(f"        features[{j}] = (float)({expr});")
-    missing = "".join(f" || p_core->{h} == 0" for h in helpers)
+        match = re.fullmatch(r"p_core->activity_psd\[CH1\]\[([0-9]+)\]", name)
+        if not match or int(match[1]) >= psd.COUNT:
+            raise ValueError(f"Invalid per-channel PSD feature: {name}")
+        loads.append(f"        features[{j}] = context[channel][{int(match[1])}];")
+    kernel = Path(__file__).with_name("activity_psd.h").read_text()
     return f"""
 /* Task: MULTI_OUTPUT_REGRESSOR. The same scalar ensemble is reused three times.
  * LP_ACTIVITY_SCALAR_INPUTS is per channel. Array input is CH1, then CH2, then CH3,
@@ -68,14 +71,27 @@ LP_ACTIVITY_FORCE_INLINE int lp_activity_predict_probabilities_array(
 
 #ifndef LP_ACTIVITY_ARRAY_ONLY
 #include "core_type_def.h"
-LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_probabilities(
-    const t_core* p_core, float out[LP_ACTIVITY_NUM_OUTPUTS])
+#if NUM_EMG_ZONES != 5
+#error "LP activity requires the five original EMG PSD zones"
+#endif
+{kernel}
+
+/* Supply one reset state per sensor stream. Update once per fresh EMG
+ * spectrum, with the original log codes before PSD mean subtraction. */
+LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_state(
+    lp_activity_state_t *state, const t_core* p_core, float out[LP_ACTIVITY_NUM_OUTPUTS])
 {{
     if (out == 0) return;
-    if (p_core == 0{missing}) {{
+    if (state == 0 || p_core == 0) {{
         lp_activity_invalid(out);
         return;
     }}
+    /* t_core may be packed. Avoid unaligned pointers into its fields. */
+    uint16_t raw[3][5];
+    for (unsigned c = 0; c < 3; ++c)
+        for (unsigned z = 0; z < 5; ++z) raw[c][z] = p_core->emg_psd[0][c][z];
+    float context[3][LP_PSD_COUNT];
+    lp_psd_step(state, raw, context);
     float features[LP_ACTIVITY_SCALAR_INPUTS];
     for (unsigned channel = 0; channel < LP_ACTIVITY_NUM_OUTPUTS; ++channel) {{
 {chr(10).join(loads)}
@@ -84,6 +100,21 @@ LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_probabilities(
             return;
         }}
     }}
+}}
+
+/* Single-stream convenience API. Call both functions from the same C file.
+ * Reset at stream start and after a reconnect or a change of wearer. */
+static lp_activity_state_t lp_activity_default_state;
+
+LP_ACTIVITY_FORCE_INLINE void lp_activity_reset(void)
+{{
+    lp_psd_reset(&lp_activity_default_state);
+}}
+
+LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_probabilities(
+    const t_core* p_core, float out[LP_ACTIVITY_NUM_OUTPUTS])
+{{
+    lp_activity_predict_with_state(&lp_activity_default_state, p_core, out);
 }}
 
 LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_activity(
@@ -140,18 +171,22 @@ def _core_size(build, selected):
         '#ifdef __arm__\n#define NAN __builtin_nanf("")\n'
         '#define isfinite(x) __builtin_isfinite(x)\n#endif\n'
         '#include "LP_ACTIVITY.h"\n'
+        'void reset(void){lp_activity_reset();}\n'
         'void check(const t_core *p, float *out){lp_activity_predict_activity(p, out);}\n')
     _compile(build, ["-DLEAN_LITE_HOST", "-c", "firmware_tu.c", "-o", "core.o"])
     size = shutil.which("size") or shutil.which("llvm-size")
-    host = None
+    host = host_bss = None
     if size:
         report = subprocess.check_output([size, str(build / "core.o")], text=True)
-        host = sum(map(int, report.splitlines()[1].split()[:2]))  # text (incl. rodata) + data
+        text, data, host_bss = map(int, report.splitlines()[1].split()[:3])
+        host = text + data  # includes rodata
     arm = FW.arm_size(build, build, build)
     cortex = arm["text"] + arm["data"] if arm and "text" in arm else None
-    return dict(object_bytes=host, cortex_m4f_bytes=cortex,
+    return dict(object_bytes=host, object_bss_bytes=host_bss, cortex_m4f_bytes=cortex,
+                cortex_m4f_bss_bytes=arm.get("bss") if arm else None,
                 cross_compile_error=arm.get("error") if arm else None,
-                object_scope="Standalone -Os t_core predictor code and constants, before final linking")
+                object_scope="Standalone -Os t_core predictor and reset, code and constants before linking. "
+                             "BSS reported separately. Excludes stack and caller-owned t_core.")
 
 
 def export_activity(artifact, info, out, selected, validation_x, expected, budget):
@@ -184,11 +219,14 @@ def export_activity(artifact, info, out, selected, validation_x, expected, budge
         source, guard, _ = header.read_text().rpartition("#endif /* LP_ACTIVITY_MODEL_H */")
         if not guard:
             raise RuntimeError("Missing LP activity export guard")
-        wrapper = _adapter(selected, size, export["required_feature_helpers"])
+        wrapper = _adapter(selected, size)
         header.write_text(source + wrapper + guard + "\n")
         parity = _check_array(build, x, expected)
         parity.update(_core_size(build, selected))
-        if (parity["cortex_m4f_bytes"] or parity["object_bytes"] or size) > budget:
+        footprint = parity["cortex_m4f_bytes"] or parity["object_bytes"]
+        if not footprint:
+            raise RuntimeError("LP activity export needs size or llvm-size to verify the compiled budget")
+        if footprint > budget:
             raise ValueError("Compiled LP activity predictor exceeds budget")
         header.replace(destination)
 
@@ -198,6 +236,10 @@ def export_activity(artifact, info, out, selected, validation_x, expected, budge
                   selected_indices=list(map(int, indices)), selected_feature_names=list(selected),
                   array_input_order="channel-major", array_input_count=3 * len(selected),
                   core_adapter_feature_array_bytes=4 * len(selected),
+                  core_adapter_psd_arrays_bytes=3 * (5 * 2 + psd.COUNT * 4),
+                  core_input="Original emg_psd[0] log codes (3 channels x 5 zones), once per new EMG frame",
+                  core_reset_function="lp_activity_reset",
+                  core_state_function="lp_activity_predict_with_state",
                   array_function="lp_activity_predict_probabilities_array",
                   core_function="lp_activity_predict_probabilities",
                   array_only_macro="LP_ACTIVITY_ARRAY_ONLY", decision_threshold=None,

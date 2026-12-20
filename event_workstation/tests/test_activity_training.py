@@ -11,27 +11,28 @@ from event_workstation import simple_web, engine
 
 
 def test_target_has_a_soft_shoulder_and_is_relative_to_each_electrode():
-    # Three different gains on the same sequence, expressed in log10 WL.
-    amplitude = np.repeat([0., 0., 3.5, 4.5, 6., 12., 21., 25.], 100)
-    log_wl = np.log10([300., 500., 800.]) + amplitude[:, None] / 20.
-    y, w, floors = labels.intensity_targets(log_wl, np.zeros_like(log_wl))
-    assert (y[:100] == -1).all() and (w[:100] == 0).all()
-    np.testing.assert_allclose(floors, 20*np.log10([300., 500., 800.]))
+    # PSD gains in dB differ per electrode. All should give the same relative level.
+    rise = np.repeat([0., 0., 4.875, 6.25, 9., 16., 28., 32.], 100)
+    db = np.array([-18., -8., 1.]) + rise[:, None]
+    y, w, floors = labels.intensity_targets(db, np.ones_like(db, bool), np.arange(len(db))*20.)
+    assert (y[:50] == -1).all() and (w[:50] == 0).all()
+    np.testing.assert_allclose(floors, [-18., -8., 1.])
     for c in range(3):
         np.testing.assert_allclose(y[150::100, c], [0., .075, .15, .25, .6, 1., 1.], atol=1e-6)
 
 
-def test_contact_mask_is_channel_local_and_excludes_uncertain_neighbors():
-    a = np.full((610, 3), 3.)
-    bad = np.zeros_like(a)
-    bad[:, 0] = .2  # borderline contact
-    bad[300:, 1] = 1.  # exactly two seconds clean, after warmup
-    a[300:, 1] = 4.1
+def test_quality_mask_is_channel_local_and_excludes_uncertain_neighbors():
+    a = np.full((610, 3), -10.)
+    valid = np.ones_like(a, bool)
+    valid[:, 0] = False
+    valid[300:, 1] = False
+    a[300:, 1] = 9.5
+    a[270, 1:] = -9.5
     a[250, 2] = np.nan
-    y, w, floors = labels.intensity_targets(a, bad)
-    assert floors == [None, 60., 60.]
+    y, w, floors = labels.intensity_targets(a, valid, np.arange(len(a))*20.)
+    assert floors == [None, -10., -10.]
     assert (y[:, 0] == -1).all() and (w[:, 0] == 0).all()
-    assert (y[100:300, 1] == 0).all() and (y[300:, 1] == -1).all()
+    assert (y[50:300, 1] == 0).all() and (y[300:, 1] == -1).all()
     assert w[250, 2] == 0 and w[251, 2] > 0 and y[251, 2] == 0
 
 
@@ -40,8 +41,12 @@ def test_fold_aliases_and_channel_specific_inputs():
     groups = list(labels.contact_spec()["person_group_fold"])
     rows = activity.assign_subject_folds([dict(user=g) for g in groups])
     assert all(r["fold"] == labels.contact_spec()["person_group_fold"][r["user"]] for r in rows)
-    raw = [f"p_core->wl[CH{ch}]" for ch in (1, 2, 3)]
-    cols = raw + ["PointerState", "class_id", "p_core->invented[CH1]", "p_core->emg_psd[0][CH1][1]"]
+    raw = [f"p_core->activity_psd[CH{ch}][0]" for ch in (1, 2, 3)]
+    legacy = [f"p_core->{field}[CH{ch}]" for ch in (1, 2, 3)
+              for field in ("wl", "wl_head", "wl_tail", "cload_lite.rise10")]
+    with pytest.raises(ValueError, match="PSD"):
+        trainer.candidates(legacy)
+    cols = raw + legacy + ["PointerState", "class_id", "p_core->invented[CH1]", "p_core->emg_psd[0][CH1][1]"]
     names = trainer.candidates(cols)
     assert names == [raw[0]]
     x = np.arange(len(cols)*2, dtype=np.float32).reshape(2, -1)
@@ -62,7 +67,7 @@ def _fixture(state):
     run = activity.run_id()
     folder = state / "labels" / run
     folder.mkdir(parents=True)
-    cols = [f"p_core->cload_lite.rise10[CH{i}]" for i in (1, 2, 3)]
+    cols = [f"p_core->activity_psd[CH{i}][0]" for i in (1, 2, 3)]
     rng = np.random.default_rng(1)
     records = []
     for fold in range(5):

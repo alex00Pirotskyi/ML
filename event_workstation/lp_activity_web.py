@@ -19,6 +19,12 @@ from . import lp_activity as A
 
 WEB=Path(__file__).with_name("lp_activity.html")
 RUN_ID=re.compile(r"\d{8}-\d{6}-[a-f0-9]{12}")
+PSD_FEATURES=frozenset(A.psd.COLUMNS[:A.psd.COUNT])
+
+
+def current_labels(labels):
+    return (isinstance(labels,dict) and labels.get("version")==A.LABEL_VERSION
+            and labels.get("pipeline")==A.PIPELINE and labels.get("teacher_version")==A.teacher.VERSION)
 
 
 class TrainRequest(BaseModel):
@@ -30,8 +36,7 @@ class LPActivityJobs:
         state_path=Path(state_path)
         self.path=(state_path/"lp_activity").resolve()
         self.path.mkdir(parents=True,exist_ok=True)
-        # Serialize with FIT CHECK regression: both use the same standard
-        # extractor, RFE workers, Optuna and compiler resources.
+        # Serialize with FIT CHECK regression to share CPU and compiler resources.
         self.lock=state_path/"fit_check"/"job.lock"
         self.lock.parent.mkdir(parents=True,exist_ok=True)
         self.status_file=self.path/"job.json"
@@ -49,23 +54,31 @@ class LPActivityJobs:
 
     def status(self):
         job=A.read_json(self.status_file,{"status":"idle"})
-        if not self.busy() and job.get("status")=="running":
-            job=dict(job,status="interrupted",error="Worker exited; see log and retry.")
-        if self.log.exists():
+        # Older releases did not tag job.json. Avoid presenting their completed
+        # run or log as a PSD result after a server upgrade.
+        current_job=job.get("pipeline")==A.PIPELINE
+        if not current_job:
+            if job.get("status")=="running" and self.busy():
+                job=dict(status="running",stage="Waiting for the previous job to finish")
+            else:
+                job=dict(status="idle")
+        elif job.get("status")=="running" and not self.busy():
+            job=dict(job,status="interrupted",error="Worker exited. See log and retry.")
+        if current_job and self.log.exists():
             with self.log.open("rb") as f:
                 f.seek(max(0,self.log.stat().st_size-12000))
                 job["log"]=f.read().decode("utf-8",errors="replace")
         labels=A.read_json(self.path/"latest_labels.json")
         model=A.read_json(self.path/"latest_model.json")
         notice=None
-        if labels and (labels.get("version")!=A.LABEL_VERSION or labels.get("pipeline")!=A.PIPELINE):
+        if labels is not None and not current_labels(labels):
             labels=None
-            notice="Old LP activity labels detected. Run Auto-label again."
+            notice="These saved labels use an older method. Choose Auto-label & train to build PSD labels."
         if labels:
             raw_labels=labels
             records=raw_labels["recordings"]
             visible=("sha","path","kind","user","rows","samples","coverage","mean_activity","complete_fraction","fold")
-            labels={k:raw_labels[k] for k in ("version","pipeline","run","source_files","participants",
+            labels={k:raw_labels[k] for k in ("version","pipeline","teacher_version","run","source_files","participants",
                 "labeled_samples","complete_samples","groups","folds") if k in raw_labels}
             labels.update(total_recordings=len(records),
                 heldout_recordings=sum(r["fold"]==0 for r in records),
@@ -75,11 +88,15 @@ class LPActivityJobs:
                 duplicates=raw_labels.get("duplicates",[])[:50],
                 conflicts=raw_labels.get("conflicts",[])[:50],
                 failed=raw_labels.get("failed",[])[:50])
+        if isinstance(model,dict) and labels and model.get("label_run")!=labels.get("run"):
+            model=None
+            notice="New PSD labels are ready. Choose Train from saved labels to build a model."
         if model:
             try:self.validate_model(model,labels)
             except (ValueError,OSError,TypeError,KeyError) as exc:
                 model=None;notice=notice or str(exc)
         if job.get("status") in ("running", "failed", "interrupted"):model=None
+        if job.get("status")=="running":notice=None
         return dict(job=job,labels=labels,model=model,pipeline=A.PIPELINE,notice=notice,
                     trials=A.TRIALS,max_trials=A.MAX_TRIALS,
                     budget_bytes=A.MAX_BYTES)
@@ -94,9 +111,9 @@ class LPActivityJobs:
             except BlockingIOError as exc:raise RuntimeError("FIT CHECK or LP activity regression job is already running") from exc
             if action=="train":
                 labels=A.read_json(self.path/"latest_labels.json",{})
-                if labels.get("version")!=A.LABEL_VERSION or labels.get("pipeline")!=A.PIPELINE:
+                if not current_labels(labels):
                     raise RuntimeError("Run LP activity Auto-label first")
-            A.atomic_json(self.status_file,dict(status="running",action=action,started=time.time(),stage="Starting"))
+            A.atomic_json(self.status_file,dict(status="running",pipeline=A.PIPELINE,action=action,started=time.time(),stage="Starting"))
             try:
                 with self.log.open("wb") as log:
                     self.process=subprocess.Popen(
@@ -107,17 +124,17 @@ class LPActivityJobs:
                         env={**os.environ, "OMP_WAIT_POLICY":"PASSIVE", "OPENBLAS_NUM_THREADS":"1"},
                         start_new_session=True,pass_fds=(lock.fileno(),))
             except OSError as exc:
-                A.atomic_json(self.status_file,dict(status="failed",action=action,error=str(exc)))
+                A.atomic_json(self.status_file,dict(status="failed",pipeline=A.PIPELINE,action=action,error=str(exc)))
                 raise
             return dict(started=action,trials=trials if action!="label" else None)
 
     def validate_model(self,model,labels):
         error="Legacy or invalid LP activity model. Run Auto-label & train."
-        if not isinstance(model,dict) or not isinstance(labels,dict):raise ValueError(error)
-        if labels.get("pipeline")!=A.PIPELINE:raise ValueError(error)
+        if not isinstance(model,dict) or not current_labels(labels):raise ValueError(error)
         run=model.get("run","")
-        if (not RUN_ID.fullmatch(run) or labels.get("version")!=A.LABEL_VERSION
+        if (not isinstance(run,str) or not RUN_ID.fullmatch(run)
                 or model.get("label_version")!=A.LABEL_VERSION
+                or model.get("teacher_version")!=A.teacher.VERSION
                 or model.get("pipeline")!=A.PIPELINE or model.get("label_run")!=labels.get("run")):
             raise ValueError(error)
         path=self.path/"models"/run
@@ -125,8 +142,11 @@ class LPActivityJobs:
         report=A.read_json(path/"report.json",{})
         export=report.get("export") or {}
         size=export.get("total_static_data_bytes")
+        features=report.get("features")
         if (report.get("run")!=run or report.get("label_run")!=labels.get("run")
                 or report.get("pipeline")!=A.PIPELINE or report.get("output_names")!=list(A.OUTPUT_NAMES)
+                or not isinstance(features,list) or not features or features!=export.get("selected_feature_names")
+                or not all(isinstance(k,str) and k in PSD_FEATURES for k in features)
                 or export.get("task")!="MULTI_OUTPUT_REGRESSOR" or export.get("output_count")!=3
                 or not isinstance(size,int) or not 0<size<=A.MAX_BYTES or report.get("model_bytes")!=size):
             raise ValueError(error)
@@ -142,6 +162,8 @@ class LPActivityJobs:
         if ("Task: MULTI_OUTPUT_REGRESSOR" not in header
                 or not re.search(r"(?m)^#define LP_ACTIVITY_STATIC_MODEL_BYTES\s+"+str(size)+r"u?\s*$",header)
                 or not re.search(r"(?m)^#define LP_ACTIVITY_NUM_OUTPUTS\s+3u?\s*$",header)
+                or "lp_activity_reset(" not in header
+                or "lp_activity_predict_with_state(" not in header
                 or "lp_activity_predict_probabilities_array(" not in header
                 or "LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_probabilities(" not in header
                 or "LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_activity(" not in header):
@@ -164,7 +186,7 @@ def register(app,st,protected,no_auth):
     def activity_home():
         html=WEB.read_text()
         if no_auth:html=html.replace("const OPEN_ACCESS = false;","const OPEN_ACCESS = true;")
-        return HTMLResponse(html)
+        return HTMLResponse(html,headers={"Cache-Control":"no-store"})
 
     @app.get("/api/muscle-activity/status",dependencies=protected)
     def activity_status():

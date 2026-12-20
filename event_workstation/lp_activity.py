@@ -15,15 +15,15 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed, parallel_config
 
-from . import activity_labels as teacher
+from . import activity_labels as teacher, activity_psd as psd
 
 ROOT=Path(__file__).resolve().parents[1]
 DATA=ROOT/"DATA"/"DATA_LONG_PRESS"
 MAX_BYTES=20*1024
 TRIALS=int(os.environ.get("LP_ACTIVITY_TRIALS","40"))
 MAX_TRIALS=100000
-LABEL_VERSION=2
-PIPELINE="lp-activity-v2"
+LABEL_VERSION=3
+PIPELINE="lp-activity-v3"
 MIN_CHANNEL_CONFIDENCE=.25
 SAMPLE_BIN_MS=100.
 MAX_ROWS_PER_RECORDING=512
@@ -90,26 +90,13 @@ def sample_indices(t, bin_ms=SAMPLE_BIN_MS):
     return idx.astype(np.int64)
 
 
-def features(df,rel):
-    """Use the standard base extractor and recompute the firmware Lean-lite history."""
-    import tap_f1_features as F
-    from research.gesture import generate_lean8_features as G
-    raw = [c for c in df if c.startswith("p_core->") and c not in F.LITE_COLUMNS]
-    required = set(G.PSD_NOW) | {f"p_core->{kind}[CH{ch}]" for ch in (1, 2, 3)
-                                 for kind in ("wl", "wl_head", "wl_tail")}
-    missing = sorted(required - set(raw))
-    if missing:
-        raise ValueError(f"{rel}: missing WL or EMG PSD fields: {missing[:6]}")
-    # Same nominal frame detection as base_fields(..., lite=True), without
-    # changing TAP_F1_COMPUTE_FRAMES in a long-lived process.
-    frames = np.zeros(len(df), np.int64)
-    frames[G.frame_rows(df[G.PSD_NOW].to_numpy(np.int64), df[G.WL].to_numpy(np.float64))] = 1
-    base = df[raw].to_numpy(np.float32)
-    x = np.hstack([base, F.lite_rows(base, raw, np.cumsum(frames))])
-    cols = raw + F.LITE_COLUMNS
-    if not np.isfinite(x).all():
-        raise ValueError("Nonfinite standard firmware feature")
-    return x, cols
+def features(df, rel):
+    """Build electrode-local activity features with the embedded spectral kernel."""
+    try:
+        values = psd.extract(df)
+    except ValueError as exc:
+        raise ValueError(f"{rel}: {exc}") from exc
+    return values.reshape(len(df), -1), psd.COLUMNS
 
 
 def activity_targets(labels):
@@ -144,7 +131,7 @@ def assign_subject_folds(records):
         raise ValueError(f"Need at least five identifiable participants; found {len(users)}")
     folds = {u: teacher.participant_fold(u) for u in users}
     if set(folds.values()) != set(range(5)):
-        # Never move a known development group into the contact teacher's holdout.
+        # Never move a known development group into the original study holdout.
         known = teacher.contact_spec()["person_group_fold"]
         missing = sorted(set(range(5)) - {folds[u] for u in users if u in known})
         new = [u for u in users if u not in known]
@@ -161,22 +148,19 @@ def _label_file(kind, src, folder):
     try:
         raw = source_bytes(src)
         sha = hashlib.sha256(raw).hexdigest()
-        df = pd.read_csv(io.BytesIO(raw), low_memory=False)
+        fields = set(psd.RAW) | {"Timestamp", "MonotonicTimeUs", "psd_mean_applied"}
+        df = pd.read_csv(io.BytesIO(raw), usecols=fields.__contains__, low_memory=False)
         if "psd_mean_applied" in df and not pd.to_numeric(df["psd_mean_applied"], errors="coerce").eq(0).all():
             raise ValueError("Expected original log PSD codes. Restore the raw recording before labeling.")
         t = _time_ms(df)
         if t[-1] - t[0] > max(60000., len(t) * 100.):
-            raise ValueError("Invalid recording duration for the 10 ms label grid")
+            raise ValueError("Invalid recording duration")
         if "Timestamp" not in df:
             df["Timestamp"] = t
         x, cols = features(df, Path("DATA_LONG_PRESS") / kind / src.name)
-        # A strict whitelist is applied again by the channel feature builder.
-        keep = [j for j, n in enumerate(cols) if n.startswith(
-            ("p_core->cload_lite.", "p_core->wl", "p_core->emg_psd["))]
-        cols = [cols[j] for j in keep]
         y, w, floors = teacher.label_recording(df)
-        if kind == "TABLE":
-            # No wearer. Even a false good-contact score cannot represent EMG.
+        if kind in teacher.EXCLUDED:
+            # These protocols cannot reliably attribute contact to an electrode.
             y.fill(-1)
             w.fill(0)
             floors = [None] * 3
@@ -192,7 +176,7 @@ def _label_file(kind, src, folder):
         # Identical sources may be processed concurrently. Only complete files
         # can become visible, and conflicting copies never enter the manifest.
         tmp = folder / (sha + "." + uuid.uuid4().hex + ".npz")
-        np.savez_compressed(tmp, x=x[np.ix_(ix, keep)], cols=np.asarray(cols, dtype=str),
+        np.savez_compressed(tmp, x=x[ix], cols=np.asarray(cols, dtype=str),
                             y=y, w=w, t=(t[ix]-t[0]).astype(np.float32))
         os.replace(tmp, folder / (sha + ".npz"))
         return row
@@ -253,9 +237,9 @@ def auto_label(state, data=DATA, progress=lambda **kw: None):
         groups=groups,folds=fold_summary,participants=len(set(r["user"] for r in entries)),
         labeled_samples=sum(r["labeled_samples"] for r in entries),
         complete_samples=sum(r["complete_samples"] for r in entries),
-        contact_teacher="contact_fold0.txt",db_knots=teacher.DB_KNOTS,levels=teacher.LEVELS,
+        excluded_protocols=teacher.EXCLUDED,floor_range_db=teacher.FLOOR_RANGE,db_knots=teacher.DB_KNOTS,levels=teacher.LEVELS,
         sampling_ms={"TAP_SWIPE":SAMPLE_BIN_MS,"other":40.},max_rows_per_recording=MAX_ROWS_PER_RECORDING,
-        note="Relative WL level over a good-contact 5th percentile baseline. Silver labels only.")
+        note="Relative PSD level above the 5th percentile of each usable channel. Automatic estimates.")
     atomic_json(folder/"manifest.json",manifest)
     atomic_json(state/"latest_labels.json",manifest)
     progress(stage="Estimate resting levels and activity",current=len(files),total=len(files),labeled=len(entries))
@@ -263,7 +247,7 @@ def auto_label(state, data=DATA, progress=lambda **kw: None):
 
 
 def dataset(state,manifest):
-    if manifest.get("version")!=LABEL_VERSION or manifest.get("pipeline")!=PIPELINE:
+    if manifest.get("version")!=LABEL_VERSION or manifest.get("pipeline")!=PIPELINE or manifest.get("teacher_version")!=teacher.VERSION:
         raise ValueError("Run activity Auto-label again; incompatible label manifest")
     folder=Path(state)/"labels"/manifest["run"];records=manifest["recordings"]
     schemas=[]
@@ -292,7 +276,7 @@ def dataset(state,manifest):
     return X,Y,W,FOLD,REC,cols
 
 
-def train(state,trials=TRIALS,progress=lambda **kw:None):
+def train(state,trials=TRIALS,progress=lambda **kw:None,*,replay_data=None):
     from .activity_training import train_activity
     if isinstance(trials,bool) or not isinstance(trials,int) or not 1<=trials<=MAX_TRIALS:
         raise ValueError(f"Trials must be 1..{MAX_TRIALS}")
@@ -312,10 +296,14 @@ def train(state,trials=TRIALS,progress=lambda **kw:None):
         complete_development_rows=int(np.sum(complete&(fold!=0))),
         partial_development_rows=int(np.sum((fold!=0)&~complete)),
         fold_policy="LP research participant groups, fold 0 reserved for final evaluation",
-        feature_policy="Per-channel Lean-lite history, WL, PSD and within-channel contrasts. Fold-local RFE.",
-        targets="Smoothed dB above each good-contact resting floor, mapped to a continuous 0..1 index",
+        feature_policy="PSD only. Per-channel causal dB changes and relative levels. Fold-local RFE.",
+        targets="Smoothed PSD dB over each channel floor, mapped to a continuous 0..1 index",
         db_knots=teacher.DB_KNOTS,levels=teacher.LEVELS,
         note="Agreement with offline EMG estimates. No force sensor or independent muscle-strength labels.")
+    if replay_data is not None:
+        from .activity_replay import evaluate
+        progress(stage="Replay compiled firmware on held-out recordings", current=0, total=1)
+        report["replay"] = evaluate(header, replay_data, records=manifest["recordings"], stress=True)
     atomic_json(out/"report.json",report)
     atomic_json(state/"latest_model.json",report)
     return report
@@ -328,17 +316,17 @@ def main():
     p.add_argument("--lock-fd",type=int,required=True)
     p.add_argument("--trials",type=int,default=TRIALS)
     a=p.parse_args();started=time.time();status=a.state/"job.json"
-    def progress(**kw):atomic_json(status,dict(status="running",action=a.action,started=started,**kw))
+    def progress(**kw):atomic_json(status,dict(pipeline=PIPELINE,status="running",action=a.action,started=started,**kw))
     try:
         progress(stage="Starting",current=0,total=1)
         if a.action in ("label", "run"):
             auto_label(a.state, progress=progress)
         if a.action in ("train", "run"):
             progress(stage="Load activity labels", current=0, total=1)
-            train(a.state, trials=a.trials, progress=progress)
-        atomic_json(status,dict(status="complete",action=a.action,started=started,finished=time.time()))
+            train(a.state, trials=a.trials, progress=progress, replay_data=DATA)
+        atomic_json(status,dict(pipeline=PIPELINE,status="complete",action=a.action,started=started,finished=time.time()))
     except BaseException as exc:
-        atomic_json(status,dict(status="failed",action=a.action,error=f"{type(exc).__name__}: {exc}",started=started,finished=time.time()))
+        atomic_json(status,dict(pipeline=PIPELINE,status="failed",action=a.action,error=f"{type(exc).__name__}: {exc}",started=started,finished=time.time()))
         raise
     finally:
         os.close(a.lock_fd)

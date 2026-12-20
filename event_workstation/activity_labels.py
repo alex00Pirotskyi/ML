@@ -1,8 +1,4 @@
-"""Relative EMG intensity targets from the repository's LP contact research.
-
-Only this offline teacher sees a whole recording. The student sees the
-existing causal firmware fields at the sampled instant.
-"""
+"""Offline spectral references. Only the teacher may use the full recording."""
 from functools import lru_cache
 from pathlib import Path
 import hashlib
@@ -13,12 +9,14 @@ from scipy.ndimage import median_filter
 
 from claude_research_lp import label_long_press as lp
 
+from . import activity_psd as psd
+
 MODELS = Path(lp.__file__).parent / "models"
-VERSION = "contact-fold0-wl-db-v2"
-# The research protocol puts resting noise near 3 dB and clear activation
-# at 6 dB. Keep a continuous shoulder for softer signals between them.
-DB_KNOTS = (2.5, 4.5, 6., 12., 21.)
+VERSION = "psd-weighted-db-v3"
+DB_KNOTS = (3.5, 6.25, 9., 16., 28.)
 LEVELS = (0., .15, .25, .6, 1.)
+EXCLUDED = ("TABLE", "LOOSE", "DISCONNECTED")
+FLOOR_RANGE = (-22., 7.)
 
 
 @lru_cache(maxsize=1)
@@ -35,7 +33,7 @@ def participant(path):
 
 
 def participant_fold(group):
-    # The shipped fold-0 contact model has never seen these reserved groups.
+    # Preserve the original study split for comparison with prior releases.
     # Assign genuinely new groups deterministically without re-splitting old ones.
     folds = contact_spec()["person_group_fold"]
     if group in folds:
@@ -43,56 +41,55 @@ def participant_fold(group):
     return int(hashlib.sha256(group.encode()).hexdigest(), 16) % 5
 
 
-@lru_cache(maxsize=1)
-def contact_model():
-    import lightgbm as lgb
-    return lgb.Booster(model_file=str(MODELS / "contact_fold0.txt"))
+def spectral_db(raw):
+    """Weighted geometric mean power in dB from zones 1..4, ignoring the motion-prone lowest band."""
+    power = np.expm1(raw[:, :, 1:].astype(np.float64) * (np.log(10.) / 10000.))
+    return np.average(10. * np.log10(power + .001), weights=[1, 2, 2, 1], axis=2)
 
 
-def intensity_targets(log_wl, contact):
-    """10 ms grid -> per-channel level, weight and reference dB.
-
-    Preserve ambiguity as a missing target. Never substitute zero for a bad
-    contact. Median smoothing operates on the teacher alone (about 3 EMG
-    frames). Good contact must also hold on the center observation.
-    """
-    log_wl, contact = np.asarray(log_wl), np.asarray(contact)
-    if log_wl.shape != contact.shape or log_wl.ndim != 2 or log_wl.shape[1] != 3:
-        raise ValueError("Expected a matching three-channel level and contact matrix")
-    db = 20. * log_wl
-    good = ((contact >= 0) & (contact < lp.ON_T) & (log_wl >= lp.LW_OK)
-            & np.isfinite(log_wl) & (log_wl < np.log10(65526.)))
-    good[:lp.WARMUP] = False
+def intensity_targets(db, valid, time_ms):
+    """Smooth only within contiguous, usable EMG frames. Missing labels have zero weight."""
+    db = np.asarray(db, np.float64)
+    t = np.asarray(time_ms, np.float64)
+    if db.shape != np.shape(valid) or db.shape != (len(t), 3):
+        raise ValueError("Expected a time vector and three channels per PSD frame")
+    good = np.isfinite(db) & np.asarray(valid, bool) & ((t - t[0])[:, None] >= 1000.)
     levels = np.full(db.shape, -1., np.float32)
     weights = np.zeros_like(levels)
-    floors = []
-    for channel in range(3):
-        keep = good[:, channel]
-        if keep.sum() < lp.MIN_GOOD_FRAMES:
-            floors.append(None)
+    floors = [None] * 3
+    for c in range(3):
+        # Never smooth across a missing electrode or a gap in the recording.
+        indices = np.flatnonzero(good[:, c])
+        breaks = (np.diff(indices) > 1) | (np.diff(t[indices]) > 100.)
+        smooth = np.full(len(db), np.nan)
+        for run in np.split(indices, 1 + np.flatnonzero(breaks)):
+            if len(run) >= 3:
+                smooth[run] = median_filter(db[run, c], size=3, mode="nearest")
+        keep = np.isfinite(smooth)
+        if keep.sum() < 90:
             continue
-        floor = float(np.percentile(db[keep, channel], 5))
-        floors.append(floor)
-        # No off/unknown neighbour may supply the amplitude for a valid target.
-        runs = np.diff(np.r_[0, keep, 0])
-        for start, end in zip(np.flatnonzero(runs == 1), np.flatnonzero(runs == -1)):
-            if end - start < 3:
-                continue
-            region = slice(start, end)
-            raw = db[region, channel]
-            smoothed = median_filter(raw, size=5, mode="nearest")
-            levels[region, channel] = np.interp(smoothed - floor, DB_KNOTS, LEVELS)
-            # Downweight noisy transitions without turning them into rest.
-            weights[region, channel] = (1. - contact[region, channel]) / (1. + abs(raw - smoothed) / 3.)
+        floor = float(np.percentile(smooth[keep], 5))
+        # Conservative signal-quality screen, not a substitute for FIT CHECK.
+        if not FLOOR_RANGE[0] <= floor <= FLOOR_RANGE[1] or np.ptp(db[keep, c]) < .1:
+            continue
+        floors[c] = floor
+        levels[keep, c] = np.interp(smooth[keep] - floor, DB_KNOTS, LEVELS)
+        weights[keep, c] = 1. / (1. + abs(db[keep, c] - smooth[keep]) / 3.)
     return levels, weights, floors
 
 
 def label_recording(df):
-    features, grid, relative = lp.channel_features(df)
-    names = contact_spec()["features"]
-    x = np.stack([features[k] for k in names], axis=2)
-    contact = contact_model().predict(x.reshape(-1, len(names)), num_threads=1).reshape(-1, 3)
-    y, w, floors = intensity_targets(features["lw"], contact)
-    # First grid tick at or after each observation, within the same 10 ms bin.
-    idx = np.searchsorted(grid, relative, side="left")
-    return y[idx], w[idx], floors
+    raw = psd.codes(df)
+    ix = psd.transitions(raw)
+    raw = raw[ix]
+    t = df["Timestamp"].to_numpy(np.float64)[ix]
+    db = spectral_db(raw)
+    valid = (db > -23.) & (raw[:, :, 1:].max(axis=2) < 65535)
+    y, w, floors = intensity_targets(db, valid, t)
+    # Repeat the latest observation on intervening non-EMG rows, except stale data.
+    slots = np.searchsorted(ix, np.arange(len(df)), side="right") - 1
+    y, w = y[slots], w[slots]
+    stale = df["Timestamp"].to_numpy(np.float64) - t[slots] > 100.
+    y[stale] = -1
+    w[stale] = 0
+    return y, w, floors
