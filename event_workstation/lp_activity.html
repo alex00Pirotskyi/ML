@@ -73,7 +73,8 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 </section>
 <section id="model" class="card" hidden>
  <div class="bar"><h2 class="grow">Held-out results</h2><button id="header" class="primary">Download LP_ACTIVITY.h</button></div>
- <p class="firmware small"><strong>Firmware setup</strong> · Call <code>lp_activity_reset()</code> at stream start and after refitting. Stay relaxed for the first second. Use raw log PSD codes before any averaging over FFT bins. If FIT CHECK is available, compute it first and pass its unscaled 0–1 outputs to <code>lp_activity_predict_with_fit(&amp;m_feat_core, fit, out)</code>. Otherwise use <code>lp_activity_predict_probabilities(&amp;m_feat_core, out)</code>. Call one predictor per fresh frame from the same C file as reset.</p>
+ <p class="firmware small"><strong>Firmware setup</strong> · Check for <code>#define LP_ACTIVITY_RUNTIME_VERSION 4</code> in the header used to build the device. Call <code>lp_activity_reset()</code> at stream start and after refitting. Stay relaxed for the first second. Use raw log PSD codes before any averaging over FFT bins. Call <code>lp_activity_predict_probabilities(&amp;m_feat_core, out)</code> once per fresh frame from the same C file as reset. This uses the built-in PSD checks shown in replay.<br>
+ <strong>Log FIT CHECK separately.</strong> A hard squeeze can lower FIT and mute real activity with <code>lp_activity_predict_with_fit()</code>. Test hard holds and actual removal separately before enabling that optional gate.</p>
  <p id="evaluation"></p>
  <div class="metrics" id="focusMetrics"></div>
  <p class="small">These sample metrics measure the base model before contact checks and sustained level adjustment. Recall counts predictions reaching 0.15 on active samples. Soft press recall uses labels of at least 0.15 in soft recordings. Weak activity spans 0.15 to below 0.40 across all recordings. Rest labels are at most 0.08.</p>

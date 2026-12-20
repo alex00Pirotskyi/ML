@@ -92,3 +92,14 @@ void checked(unsigned n, const uint16_t *raw, const float *fit, float *out) {
     np.testing.assert_array_equal(out[154], out[144])
     assert np.all(out[170:230, 1] == 0.)
     assert np.all(out[170:230, 0] > .75)
+
+    # Same sustained PSD, but FIT mistakes two channels for lost contact
+    # for just three fresh frames. Only the opt-in veto should latch.
+    raw = squeeze()
+    fit.fill(1.)
+    fit[150:153, :2] = .15
+    fun(len(raw), raw, fit, out)
+    assert np.all(out[150:235] == 0.)
+    run = compile_replay(HEADER, tmp_path)
+    run(len(raw), raw, out)
+    assert np.min(out[150:235]) > .75

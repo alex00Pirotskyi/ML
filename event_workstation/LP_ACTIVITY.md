@@ -25,12 +25,13 @@ FIT CHECK and activity training share a job lock. LP_ACTIVITY_WORKERS controls l
 
 ## Firmware
 
+Check the header included in the device build. Both V3 and V4 use `lp_activity_predict_probabilities`. V4 includes `#define LP_ACTIVITY_RUNTIME_VERSION 4`. If the macro is missing, replace that header with the [V4 reference](reference/LP_ACTIVITY.h) or export a new one from the updated workstation and rebuild the firmware. Updating the workstation alone leaves the device unchanged.
+
 Use the original five log power codes for each electrode from `p_core->emg_psd[0]` in [t_core](../firmware_templates/core_type_def.h). Check that `EMG_PSD_MEAN=0` if your firmware supports that option. Dividing by FFT bin counts compresses the level. Run **one** prediction per new EMG spectrum, before scaling any scores for BLE. The model expects about 46–50 EMG frames per second. Repeated IMU rows do not advance the history.
 
-With your existing FIT_3CH model, compute fit first. Pass 0–1 floats, where 1 means good contact.
+Start with the built-in PSD checks. Keep FIT CHECK separate for logging, even when FIT_3CH is available. Its training masks active samples and a hard squeeze can produce very low FIT scores. The default call below matches the firmware replay.
 
 ```c
-#include "FIT_3CH.h"
 #include "LP_ACTIVITY.h"
 
 void activity_stream_started(void)
@@ -40,16 +41,16 @@ void activity_stream_started(void)
 
 void activity_on_emg(t_core *core, float out[3])
 {
-    float fit[3];
-    fit_3ch_predict_probabilities(core, fit);
-    lp_activity_predict_with_fit(core, fit, out);
+    lp_activity_predict_probabilities(core, out);
 }
 ```
 
-Without FIT CHECK, the existing `lp_activity_predict_probabilities(core, out)` and `lp_activity_predict_activity(core, out)` use the built-in PSD guard and the same sustained level adjustment. Use these to compare if the separate FIT model gives low contact scores on strong squeezes.
+For a device check, log all three activity and FIT scores during rest, soft and hard holds, release and a separate removal. Mark when contact actually changes. Compare the median of each channel during each hold as well as its onset peak. A three-channel mean can hide a strong local signal. A probability log can reveal a potential FIT veto, but only the original PSD frames can reproduce the streaming predictions.
+
+The optional `lp_activity_predict_with_fit(core, fit, out)` adds an external veto. Use it only after checking that FIT stays reliable during hard holds and detects actual removal. Compute `fit_3ch_predict_probabilities(core, fit)` first and pass the three unscaled floats in [0, 1], where 1 means good contact. Choose one activity call per frame. Both modes use the same PSD checks and sustained level adjustment.
 
 - Reset at stream start, after refitting the band or after a wearer change. Feed a second of relaxed EMG. The first 45 fresh frames on each electrode give zero. Keep reset and prediction in the same C file because the default state is local to the translation unit. For multiple streams use one `lp_activity_state_t` per stream, initialize with `lp_psd_reset(&state)`, then use `lp_activity_predict_with_state_and_fit(&state, core, fit, out)` or `lp_activity_predict_with_state(&state, core, out)`.
-- A fit score at or below 0.20, above 1 or nonfinite suppresses the electrode immediately. Three consecutive bad fit frames latch the fault. Always pass floats before converting to percent. Two invalid electrodes suppress the entire band. A zero can mean a rejected reading, so keep the separate contact display.
+- With the optional veto, a fit score at or below 0.20, above 1 or nonfinite suppresses the electrode immediately. Three consecutive bad fit frames latch the fault. Two invalid electrodes suppress the entire band. A zero can mean a rejected reading, so keep the separate contact display.
 - The [streaming code](activity_runtime.h) detects clipping, implausibly quiet signals, abrupt changes above 11 dB and steady interference with suspicious low or middle band energy. It freezes the affected baseline. A fault blocks for about one second. A latched fault also requires ten consecutive near-rest readings with fit at least 0.55 when provided. Reset after reattachment if the new baseline differs from the old one.
 - At or below 0.15, a valid score is unchanged. Above 0.15 the firmware blends in a sustained level based on the lower of the trailing three-frame median and slow exponential average relative to the anchored floor. The blend reaches full strength at a base score of 0.30. Sustained rises of 6.25, 9, 12, 16 and 21 dB correspond to 0.15, 0.40, 0.75, 0.93 and 1. A rising level alone cannot turn a subthreshold base score into a response.
 - The host-only `LP_ACTIVITY_ARRAY_ONLY` API returns **base regression** scores from selected features in channel-major order. Streaming checks need all five raw bands and history. Use the core API to reproduce the on-device scores. Compile without fast-math and with `-ffp-contract=off`.

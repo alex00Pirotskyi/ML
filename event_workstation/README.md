@@ -30,7 +30,8 @@ Each trainer has its own labels, results and firmware download.
 The V4 activity header adds contact checks and sustained level calibration.
 Existing V3 PSD labels support **Train from saved labels**. Rebuild older
 waveform-length labels once. Call `lp_activity_reset()` at stream start.
-When using FIT CHECK, pass its unscaled output to `lp_activity_predict_with_fit()`. See the
+Start with `lp_activity_predict_probabilities()` and log FIT CHECK separately.
+Low FIT scores during a hard hold can suppress real activity with the optional external gate. See the
 [training guide](LP_ACTIVITY.md), [reference header](reference/LP_ACTIVITY.h) and
 [fit-check pipeline](FIT_CHECK.md). Muscle activity and fit check share a worker
 lock. Finish one job before starting the other.
