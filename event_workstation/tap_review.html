@@ -65,6 +65,11 @@ kbd{font:12px ui-monospace,monospace;padding:1px 5px;border:1px solid currentCol
 #model .notice{border-left:3px solid var(--amber);padding:7px 12px;background:#28241d;color:#f4dfb1;line-height:1.6}
 #model .warn{color:var(--amber)}
 #model #compareInfo{margin-top:6px;overflow-wrap:anywhere}
+#selection{margin:17px 0;padding:15px 0 6px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#selectionTable tr:nth-child(2) td:first-child{color:var(--green);font-weight:600}
+#selectionNote,#rankingInfo{line-height:1.6;margin:6px 0}
+#preview{color:var(--green);margin:4px 0}
+#preview:empty{display:none}
 @media(max-width:760px){#model .bar .grow{flex-basis:100%}#model .bar button{flex:auto}#model .tableScroll{scrollbar-width:thin}}
 #reviewError:empty,#reviewStatus:empty{display:none}
 @media(min-width:900px) and (max-height:820px){
@@ -78,7 +83,7 @@ main{padding-top:8px}header{margin-bottom:5px}.card{margin:6px 0;padding:10px 14
 <header>
  <svg width="36" height="32" viewBox="0 0 36 32" fill="none" aria-hidden="true"><path d="M1 19H9L13 13L17 27L21 4L25 19H35" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
  <h1>TAP <span style="color:var(--green)">/</span> V10</h1><span class="small grow" id="sessionInfo">Choose a review session</span>
- <span class="tag">250 features max</span><span class="tag">Binary F1</span>
+ <span class="tag">250 features max</span><span class="tag">Binary · event replay</span>
 </header>
 <section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
 <div id="error" role="alert"></div>
@@ -103,7 +108,7 @@ main{padding-top:8px}header{margin-bottom:5px}.card{margin:6px 0;padding:10px 14
  <div id="intro">
   <div><span class="step">01 / Label</span><p>Start a session to run V10 and three rounds of checks on held-out recordings.</p></div>
   <div><span class="step">02 / Review</span><p>Decide once per impact. A swipe can include real taps. Check each contact separately.</p></div>
-  <div><span class="step">03 / Train</span><p>Only binary labels enter RFE and the two Optuna searches. Ambiguous edges stay out.</p></div>
+  <div><span class="step">03 / Train</span><p>Train on resolved centers. Compare missed taps and false triggers on held-out recordings.</p></div>
  </div>
  <div id="summary" class="metrics" hidden></div>
  <div class="bar" style="margin-top:8px"><p id="trainInfo" class="grow small"></p><details>
@@ -124,7 +129,7 @@ main{padding-top:8px}header{margin-bottom:5px}.card{margin:6px 0;padding:10px 14
  </div>
  <div class="plot"><canvas id="overview" aria-label="Overview of all contacts"></canvas><canvas id="detail" aria-label="Measured acceleration, EMG and TAP label preview"></canvas></div>
  <div class="bar" id="actions">
-  <div class="grow"><div id="decision">Loading contacts</div><p id="selectionInfo" class="small"></p></div>
+  <div class="grow"><div id="decision">Loading contacts</div><p id="selectionInfo" class="small"></p><p id="preview" class="small"></p></div>
   <button id="tap" class="positive" disabled><kbd>1</kbd>TAP</button>
   <button id="notTap" class="negative" disabled><kbd>2</kbd>NOT TAP</button>
   <button id="unsure" class="uncertain" disabled><kbd>3</kbd>Unsure</button>
@@ -133,7 +138,7 @@ main{padding-top:8px}header{margin-bottom:5px}.card{margin:6px 0;padding:10px 14
  <div id="reviewError" role="alert"></div>
  <p id="reviewStatus" class="small" role="status"></p>
  <div class="bar legend"><span><i class="key" style="background:#80dcb8"></i>TAP center</span><span><i class="key" style="background:#96a1ab"></i>Excluded edge</span><span><i class="key" style="background:#e8c27b"></i>Needs review</span><span><i class="key" style="background:#ff9697"></i>Rejected</span></div>
- <p class="small">Click a peak or use ← → to move the center. Drag for exact bounds. For two impacts, click the valley between them and press S. TAP keeps the green center. NOT TAP rejects this contact. Unsure excludes it until you revisit.</p>
+ <p class="small">Click a peak or use ← → to move the center. Drag for exact bounds. For two impacts, click the valley between them and press S. TAP keeps the green center and excludes its edges. NOT TAP rejects this contact. Unsure excludes it until you revisit.</p>
  <details id="browse" style="margin-top:9px"><summary class="small">Find a recording</summary>
   <div class="bar" style="margin:10px 0">
    <input id="filter" class="grow" type="search" placeholder="Filter recording or gesture">
@@ -151,7 +156,13 @@ main{padding-top:8px}header{margin-bottom:5px}.card{margin:6px 0;padding:10px 14
  </div>
  <div class="tableScroll"><table id="exposure" aria-label="False triggers and recording coverage"></table></div>
  <p class="small">Only uninterrupted runs of at least four samples count toward observed time. Each negative group needs at least 80% coverage and a rate within its limit.</p>
- <div class="bar"><h3 class="grow">All exports</h3><span class="small">Ranked by CV row F1 · trigger rates per observed minute</span></div>
+ <section id="selection" hidden>
+  <div class="bar"><h3 class="grow">Why rank 1 won · development folds 1–3</h3><span class="small" id="eligible"></span></div>
+  <p class="small" id="rankingInfo"></p>
+  <div class="tableScroll"><table id="selectionTable" aria-label="Development replay against the best responsive CV F1 trial"></table></div>
+  <p class="small" id="selectionNote"></p>
+ </section>
+ <div class="bar"><h3 class="grow">All exports</h3><span class="small" id="rankNote"></span></div>
  <div class="tableScroll"><table id="ranks" aria-label="Export comparison"></table></div>
  <p class="small">¹ The pass rate here includes only taps with a four-sample window. Readiness still uses all reference taps and both replay conditions.</p>
  <details><summary>Rank 1 readiness checks · both replay conditions</summary><div id="checks" class="small"></div></details>
@@ -270,13 +281,38 @@ function exposureRows(m,caps){
   return [k,g.fp,fixed(g.minutes),fixed(g.total_minutes),pct(g.observed_fraction),fixed(g.fp_min),fixed(limit),status];
  });
 }
+function selectionTable(r,key){
+ const policy=r.event_search,rank=r.winner.event_selection,base=policy?.reference;
+ $('selection').hidden=!base||!rank;
+ $('rankNote').textContent=(base?'Development replay order':'Earlier run · CV row F1 order')+' · fold 4 trigger rates per observed minute';
+ if(!base||!rank)return;
+ const m=rank.event[key],same=base.family===rank.family&&base.trial===rank.trial;
+ $('eligible').textContent=num(policy.eligible)+' of '+num(policy.tested)+' completed trials met the selection limits'+
+  (policy.family_failures?.length?' · Study errors in '+policy.family_failures.join(', '):'');
+ $('eligible').className=policy.family_failures?.length?'small warn':'small';
+ $('rankingInfo').textContent=(same?'The top responsive F1 trial also won replay. ':
+  'Rank 1 was selected against the best responsive row F1 trial. ')+
+  'The limits allow a drop of '+fixed(100*policy.f1_margin)+' points in F1 and '+fixed(100*policy.recall_margin)+
+  ' points in recall. The ranking prioritizes fewer finger, fist, hand and band triggers. Fold 4 stays outside selection.';
+ const entries=same?[rank]:[rank,base];
+ table('selectionTable',['Trial','CV F1','Recall','Soft','Motion','Both taps','False clicks','Finger','Fist','Hand','Band','On NOT TAP'],
+  entries.map((v,i)=>{
+   const e=v.event[key];
+   return [(i?'Best F1':'Rank 1')+' · '+v.family+' #'+v.trial,pct(v.f1),pct(e.recall),pct(e.by_kind.soft),pct(e.by_kind.swipe),
+    pct(e.by_kind.double_both),e.false_clicks,...policy.protected.map(k=>e.observed_minutes[k]>0?e.fp[k]:'—'),e.rejected_clicks];
+  }));
+ $('selectionNote').textContent=(key==='nominal'?'Nominal':'Placement stress')+' · '+num(m.matched)+' hits on '+num(m.available)+
+  ' observable contacts out of '+num(m.references)+' resolved references. This replay counts clicks, with reviewed NOT TAP intervals shown separately. '+
+  'Only contacts with a possible four-sample click in the matching window count toward development recall.';
+}
 function replayTables(r){
  const key=$('replayMode').value||'nominal',m=r.winner[key]||{};
+ selectionTable(r,key);
  table('exposure',['Movement','Triggers','Observed min','Total min','Coverage','Rate / min','Limit / min','Check'],exposureRows(m,r.caps||{}));
- table('ranks',['Rank','Model','KiB','CV F1','Fold 4 F1','Recall','Both taps','Soft','4-sample pass¹','Finger','Fist','Hand','Ready (both)'],
+ table('ranks',['Rank','Model',...(r.event_search?['Eligible']:[]),'KiB','CV F1','Fold 4 F1','Recall','Both taps','Soft','4-sample pass¹','Finger','Fist','Hand','Ready (both)'],
   exportsFor(r).map(row=>{
    const v=row[key]||{},g=v.by_kind||{};
-   return [row.rank,row.model,fixed(row.bytes/1024),pct(row.cv_f1),pct(row.f1),pct(v.recall),v.pair?pct(v.double_both):'—',
+   return [row.rank,row.model,...(r.event_search?[row.event_selection?.guard_failures?.length?'No':'Yes']:[]),fixed(row.bytes/1024),pct(row.cv_f1),pct(row.f1),pct(v.recall),v.pair?pct(v.double_both):'—',
      pct(g.soft?.recall),pct(v.strict_four_given_available),...negatives.map(k=>fixed(g[k]?.fp_min)),row.readiness?.passed?'Yes':'No'];
   }));
 }
@@ -293,7 +329,7 @@ function model(result){
  $('model').hidden=!result;
  if(!result){reportKey=null;comparison=null;return}
  const r=result.report,w=r.winner,m=w.nominal||{},groups=m.by_kind||{};
- const stale=r.selflearn_run!==run||r.label_snapshot?.revision!==gate.revision;
+ const stale=!r.event_search||r.selflearn_run!==run||r.label_snapshot?.revision!==gate.revision;
  const key=[result.id,run,stale].join('/');
  if(reportKey===key)return;
  reportKey=key;
@@ -418,6 +454,7 @@ async function showFile(sha,automatic=false){
 function empty(message){
  target=null;
  $('decision').textContent=message;
+ $('preview').textContent='';
  $('selectionInfo').textContent='Choose a recording to inspect any peak, or start the next learning round.';
  if(!wave){
   for(const id of ['detail','overview'])canvas(id);
@@ -454,6 +491,22 @@ async function next(force=null,resume=false){
  if(!pick())skipped.clear();
  if(pick())select(pick());else if(browse)point(0);else empty('No remaining questions in this recording');
 }
+function preview(e,t){
+ const kept=e.right-e.left+1,edges=e.hi-e.lo+1-kept;
+ const text='TAP keeps '+kept+' sample'+(kept===1?'':'s')+' · '+edges+' excluded at the edges';
+ const at=t[e.row];
+ if(at<1100)return text+' · During replay warm-up';
+ // Use the same narrow evidence window as the four-sample validation check.
+ // A sparse log never changes the label or forces a wider center.
+ let count=0;
+ for(let i=0;i<t.length;i++){
+  if(t[i]<1100||t[i]<at-45||t[i]>at+80){count=0;continue}
+  const delta=t[i]-t[i-1];
+  count=count&&delta>0&&delta<=1500/225?count+1:1;
+  if(count===4)return text;
+ }
+ return text+' · Sparse log, no four-sample window nearby';
+}
 function select(e,checkpoint=false){
  target={...e};
  const n=wave.t.length,width=Math.min(n,Number($('zoom').value)||n);
@@ -462,7 +515,8 @@ function select(e,checkpoint=false){
   neighbor:'Possible separate tap',edge:'Excluded edge',split:'Check this half of the split',reviewed:e.label?'Reviewed TAP':'Reviewed NOT TAP',deferred:'Revisit unsure contact',manual:'New contact'};
  const nearby=e.nearby==null?'':'Separate tap or edge of the tap on the '+(e.nearby<e.row?'left':'right')+'?';
  $('decision').textContent=(nearby||(blind()?'Is this a TAP?':labels[e.reason]))+'  ·  '+(wave.t[e.row]/1000).toFixed(3)+' s';
- $('selectionInfo').textContent='Center '+e.left+'–'+e.right+'  ·  '+(e.right-e.left+1)+' samples  ·  Contact '+e.lo+'–'+e.hi+
+ $('preview').textContent=preview(e,wave.t);
+ $('selectionInfo').textContent='Center '+e.left+'–'+e.right+'  ·  Contact '+e.lo+'–'+e.hi+
   (blind()?'':'  ·  Teacher '+pct(wave.initial[e.row])+'  /  Learned '+pct(wave.prob[e.row]));
  draw();controls();
  if(checkpoint&&reserved)api('checkpoint',{...reserved,row_index:e.row}).catch(error);
@@ -733,11 +787,11 @@ function saveFile(blob,name){
 }
 function auditData(result,latest,matched){
  const {id,report:r}=result;
- const models=exportsFor(r).map(({rank,model,trial,bytes,cv_f1,f1,decision_threshold,nominal,placement,readiness})=>
-  ({rank,model,trial,bytes,cv_f1,f1,decision_threshold,nominal,placement,readiness}));
- const teachers=latest?.run===r.selflearn_run?Object.fromEntries(['v10','selflearn'].map(k=>
+ const models=exportsFor(r).map(({rank,model,trial,bytes,cv_f1,f1,decision_threshold,nominal,placement,readiness,event_selection})=>
+  ({rank,model,trial,bytes,cv_f1,f1,decision_threshold,nominal,placement,readiness,event_selection}));
+ const teachers=latest&&latest.run===r.selflearn_run?Object.fromEntries(['v10','selflearn'].map(k=>
   [k,Object.fromEntries(Object.entries(latest.validation?.[k]?.negative||{}).map(([name,g])=>[name,g.clicks]))])):null;
- return {id,cycle_run:r.selflearn_run,revision:r.label_snapshot?.revision,fold:r.validation_fold,caps:r.caps,models,
+ return {id,cycle_run:r.selflearn_run,revision:r.label_snapshot?.revision,fold:r.validation_fold,caps:r.caps,models,event_search:r.event_search,
   teacher_negative_clicks:teachers,comparison:matched?.final_run===id&&matched.run===r.selflearn_run?matched:null};
 }
 $('auditDownload').onclick=()=>{

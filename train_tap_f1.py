@@ -1808,6 +1808,10 @@ def derive_budget_safe_leaves(
     return int(2 + math.floor(fraction * (maximum - 2)))
 
 
+def estimator_limit(model_type: str) -> int:
+    return min(200, MAX_MODEL_SIZE_BYTES // worst_case_tree_payload_bytes(model_type, 1, 2))
+
+
 def suggest_trial_configuration(
     trial: optuna.Trial,
     model_type: str,
@@ -1827,7 +1831,7 @@ def suggest_trial_configuration(
     maximum_features = min(MAX_SELECTED_FEATURES, feature_count)
     n_features = trial.suggest_int("n_features", MIN_SELECTED_FEATURES, maximum_features)
     if model_type == "XGBoost":
-        max_estimators = min(200, MAX_MODEL_SIZE_BYTES // worst_case_tree_payload_bytes("XGBoost", 1, 2))
+        max_estimators = estimator_limit(model_type)
         trial.suggest_int("xgb_n_estimators", 8, max_estimators)
         trial.suggest_int("xgb_max_depth", 2, 12)
         trial.suggest_float("xgb_leaf_budget_fraction", 0.0, 1.0)
@@ -1841,8 +1845,7 @@ def suggest_trial_configuration(
         trial.suggest_float("xgb_scale_pos_weight", 1.0, 15.0)
         trial.suggest_categorical("xgb_max_bin", [128, 256])
     else:
-        min_tree_bytes = worst_case_tree_payload_bytes("LightGBM", 1, 2)
-        max_estimators = min(200, MAX_MODEL_SIZE_BYTES // min_tree_bytes)
+        max_estimators = estimator_limit(model_type)
         trial.suggest_int("lgb_n_estimators", 2, max_estimators)
         trial.suggest_int("lgb_max_depth", 1, 18)
         trial.suggest_float("lgb_leaf_budget_fraction", 0.0, 1.0)
@@ -2001,7 +2004,10 @@ def objective_simple(
     prepared_folds: Sequence[PreparedFold],
     feature_names: Sequence[str],
     model_threads: int,
-) -> Tuple[float, float]:
+    event_search=None,
+    validation_folds=None,
+) -> Tuple[float, ...]:
+    replay = {}
     trial_number = trial.number
     training_rows = int(
         sum(len(fold.train_indices) for fold in prepared_folds) / len(prepared_folds)
@@ -2065,7 +2071,7 @@ def objective_simple(
         if fold.X_train_cached is None:
             del X_train_raw, X_val_raw
 
-        X_train_processed, X_val_processed, _ = fit_preprocessor(
+        X_train_processed, X_val_processed, pre = fit_preprocessor(
             preprocessing, X_train_selected, X_val_selected
         )
         model = train_classifier(
@@ -2084,7 +2090,7 @@ def objective_simple(
         fold_sizes.append(size_bytes)
         fold_selected_indices.append(selected_indices.astype(int).tolist())
 
-        del X_train_processed, X_val_processed, model, probability, prediction
+        del X_train_processed, X_val_processed, probability, prediction
 
         if (
             PRUNE_ALL_ZERO_F1_AFTER_FOLDS > 0
@@ -2106,6 +2112,11 @@ def objective_simple(
                 f"Compact payload {size_bytes} exceeds MAX_MODEL_SIZE_BYTES={MAX_MODEL_SIZE_BYTES}."
             )
 
+        if event_search is not None:
+            fold_id = validation_folds[fold_index]
+            replay[fold_id] = event_search.evaluate(fold_id, model, pre, selected_indices)
+        del model, pre
+
     mean_score = float(np.mean(fold_scores))
     mean_size = float(np.mean(fold_sizes))
     trial.set_user_attr("fold_f1", fold_scores)
@@ -2117,7 +2128,10 @@ def objective_simple(
     trial.set_user_attr("preprocessing", preprocessing)
     trial.set_user_attr("model_type", model_type)
     _periodic_gc(trial_number)
-    return mean_score, normalized_model_size(mean_size)
+    values = (mean_score, normalized_model_size(mean_size))
+    if event_search is not None:
+        values += event_search.finish(trial, replay)
+    return values
 
 
 # =================================================================================================
@@ -2309,9 +2323,12 @@ def optimize_tree_simple(
     permutation_top_ranks: int = PERMUTATION_TOP_RANKS,
     permutation_max_rows: int = PERMUTATION_MAX_ROWS,
     trial_callback=None,
+    event_search=None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Path]:
     """Load once, then optimize XGBoost and LightGBM in independent sequential studies."""
 
+    if event_search is not None and (resume or OBJECTIVE != "f1" or DEFAULT_THRESHOLD != .85):
+        raise ValueError("Event CV needs a fresh binary F1 study at threshold 0.85")
     normalized_models = tuple(model_types)
     if not normalized_models:
         raise ValueError("At least one model family must be selected.")
@@ -2420,6 +2437,18 @@ def optimize_tree_simple(
     if family_failure_report.exists():
         family_failure_report.unlink()
 
+    completed = {}
+    databases = {}
+    if event_search is not None:
+        event_search.bind(feature_names, cv_validation_folds)
+
+    def failure(exc):
+        message = f"{group_name}/{model_type}: {type(exc).__name__}: {exc}"
+        family_failures.append(message)
+        error_path = output_dir / f"{group_name}_{model_key}_study_error.txt"
+        error_path.write_text(message + "\n\n" + traceback.format_exc(), encoding="utf-8")
+        print(f"❌ {message}")
+
     for model_type in normalized_models:
         model_key = MODEL_KEY_BY_TYPE[model_type]
         family_trials = int((trials_by_model or {}).get(model_type, n_trials))
@@ -2439,6 +2468,8 @@ def optimize_tree_simple(
         print(f"{'=' * 96}")
         try:
             objective_tag = "" if OBJECTIVE == "f1" else f"_{OBJECTIVE}"
+            if event_search is not None:
+                objective_tag += "_events"
             db_path = output_dir / (
                 f"{group_name}_{model_key}_testfold{TEST_FOLD_ID}_optimization_v{STUDY_SCHEMA_VERSION}"
                 f"{objective_tag}.db"
@@ -2448,7 +2479,7 @@ def optimize_tree_simple(
             storage = _make_storage(db_path)
             study = optuna.create_study(
                 study_name=f"{group_name}_{model_key}_fold{TEST_FOLD_ID}_{STUDY_NAME_SUFFIX}{objective_tag}",
-                directions=["maximize", "minimize"],
+                directions=event_search.directions if event_search is not None else ["maximize", "minimize"],
                 sampler=make_optuna_sampler(family_optuna_jobs, family_trials),
                 pruner=optuna.pruners.NopPruner(),
                 storage=storage,
@@ -2463,48 +2494,71 @@ def optimize_tree_simple(
                 observed_classes=split_summary.classes,
                 effective_folds=len(prepared_folds),
             )
+            objectives = OBJECTIVE_LABEL + " + size"
+            queued = 0
+            if event_search is not None:
+                queued = event_search.enqueue(study, model_type, family_trials)
+                objectives += " + event recall + false clicks"
             print(
-                f"Running {family_trials} {model_type} multivariate-TPE trials ({OBJECTIVE_LABEL} + size) with "
+                f"Running {family_trials} {model_type} multivariate-TPE trials ({objectives}) with "
                 f"{family_optuna_jobs} concurrent trials x {runtime_model_threads} model threads "
                 f"(startup<= {TPE_STARTUP_TRIALS}, EI candidates={TPE_N_EI_CANDIDATES})..."
             )
-            study.optimize(
-                lambda trial, fixed_model_type=model_type: objective_simple(
-                    trial,
-                    fixed_model_type,
-                    X_full_mm,
-                    prepared_folds,
-                    feature_names,
-                    runtime_model_threads,
-                ),
-                n_trials=family_trials,
-                n_jobs=family_optuna_jobs,
-                callbacks=[lambda study, trial: trial_callback(model_type, trial)] if trial_callback else None,
-                gc_after_trial=False,
-                show_progress_bar=False,
-            )
+            def objective(trial):
+                return objective_simple(
+                    trial, model_type, X_full_mm, prepared_folds, feature_names, runtime_model_threads,
+                    event_search=event_search, validation_folds=cv_validation_folds,
+                )
+
+            # SQLite cannot lock individual WAITING rows. Consume each
+            # enqueued configuration once before starting parallel sampling.
+            for count, jobs in ((queued, 1), (family_trials - queued, family_optuna_jobs)):
+                if count:
+                    study.optimize(
+                        objective, n_trials=count, n_jobs=jobs,
+                        callbacks=[lambda study, trial: trial_callback(model_type, trial)] if trial_callback else None,
+                        gc_after_trial=False, show_progress_bar=False,
+                    )
 
             pareto_trials = [
                 trial
-                for trial in study.best_trials
+                for trial in (study.trials if event_search is not None else study.best_trials)
                 if trial.state == optuna.trial.TrialState.COMPLETE
                 and trial.values is not None
                 and trial.user_attrs.get("mean_size_bytes", math.inf) <= MAX_MODEL_SIZE_BYTES
             ]
-            pareto_trials.sort(
-                key=lambda trial: (-float(trial.values[0]), float(trial.values[1]), trial.number)
-            )
-            pareto_trials = pareto_trials[:MAX_EXPORTED_PARETO_MODELS_PER_FAMILY]
             if not pareto_trials:
-                raise RuntimeError(
-                    f"{model_type} produced no complete Pareto trial inside the firmware budget."
+                raise RuntimeError(f"{model_type} produced no complete trial inside the firmware budget.")
+            if event_search is None:
+                pareto_trials.sort(
+                    key=lambda trial: (-float(trial.values[0]), float(trial.values[1]), trial.number)
                 )
+                pareto_trials = pareto_trials[:MAX_EXPORTED_PARETO_MODELS_PER_FAMILY]
+            completed[model_type] = pareto_trials
+            databases[model_type] = db_path
+        except Exception as exc:
+            failure(exc)
 
+    # Freeze the cross-family event ranking before any finalist is evaluated
+    # on the holdout. A per-family F1/size front could drop a safer trial.
+    if event_search is not None:
+        if not completed:
+            raise RuntimeError("No TAP studies completed. " + " ".join(family_failures))
+        ranked = event_search.shortlist(completed, MAX_EXPORTED_PARETO_MODELS)
+        completed = {family: [t for f, t in ranked if f == family] for family in completed}
+
+    for model_type, pareto_trials in completed.items():
+        model_key = MODEL_KEY_BY_TYPE[model_type]
+        db_path = databases[model_type]
+        family_optuna_jobs, runtime_model_threads = resolve_family_cpu(model_type)
+        total_requested_threads = family_optuna_jobs * runtime_model_threads
+        rank_type = "development replay" if event_search is not None else "Pareto"
+        try:
             for family_rank, best_trial in enumerate(pareto_trials, start=1):
                 cv_f1 = float(best_trial.values[0])
                 cv_size = float(best_trial.user_attrs.get("mean_size_bytes", 0.0))
                 print(
-                    f"\n--- {model_type} Pareto rank {family_rank}: CV {OBJECTIVE_LABEL}={cv_f1:.6f}, "
+                    f"\n--- {model_type} {rank_type} rank {family_rank}: CV {OBJECTIVE_LABEL}={cv_f1:.6f}, "
                     f"mean payload={cv_size:.0f} bytes, trial={best_trial.number} ---"
                 )
                 best_params = {"model_type": model_type, **dict(best_trial.params)}
@@ -2619,17 +2673,16 @@ def optimize_tree_simple(
                         "static_data_includes_lut_and_bounds": True,
                     },
                 }
+                if event_search is not None:
+                    info["event_selection"] = event_search.plan[model_type, best_trial.number]
                 exported_models.append(final_model)
                 model_infos.append(info)
         except Exception as exc:
-            message = f"{group_name}/{model_type}: {type(exc).__name__}: {exc}"
-            family_failures.append(message)
-            error_path = output_dir / f"{group_name}_{model_key}_study_error.txt"
-            error_path.write_text(message + "\n\n" + traceback.format_exc(), encoding="utf-8")
-            print(f"❌ {message}")
-            continue
+            failure(exc)
 
     if family_failures:
+        if event_search is not None:
+            event_search.policy["family_failures"] = [v.split(":", 1)[0] for v in family_failures]
         family_failure_report.write_text("\n".join(family_failures), encoding="utf-8")
         print(
             f"[WARNING] {len(family_failures)} family study failure(s): "

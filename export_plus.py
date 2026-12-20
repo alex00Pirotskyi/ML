@@ -466,7 +466,13 @@ def _fold_xgb_strict_less(
 
     def goes_left(raw_key: int) -> bool:
         raw = _ordered_key_to_float32(raw_key)
-        value = scalar_transform(feature_index, raw)
+        # The search deliberately probes +/-FLT_MAX. A positive affine
+        # transform can send those probes to signed infinity. Their ordering
+        # remains defined. Keep real sample validation outside this scope.
+        with np.errstate(over="ignore"):
+            value = scalar_transform(feature_index, raw)
+        if np.isnan(value):
+            raise ValueError("Invalid XGBoost transform during threshold folding")
         return bool(np.float32(value) < t)
 
     low = _float32_to_ordered_key(np.float32(-np.finfo(np.float32).max))

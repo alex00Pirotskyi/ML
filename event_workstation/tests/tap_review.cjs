@@ -60,4 +60,30 @@ assert.equal(saved.models.length,2);
 assert.equal(saved.comparison,null);
 assert.equal(saved.teacher_negative_clicks,null);
 assert.doesNotMatch(JSON.stringify(saved),/private/);
+const proposal='{lo:0,hi:5,left:1,right:3,row:2}';
+assert.match(run('preview('+proposal+',[1100,1104,1108,1112,1116,1120])'),/^TAP keeps 3 samples · 3 excluded at the edges$/);
+assert.match(run('preview('+proposal+',[1100,1104,1108,1120,1124,1128])'),/Sparse log/);
+assert.match(run('preview('+proposal+',[1100,1104,1108,1108,1112,1116])'),/Sparse log/);
+assert.match(run('preview('+proposal+',[0,4,8,12,16,20])'),/warm-up/);
+run(`selectionTable({winner:{}},'nominal')`);
+assert.equal(nodes.selection.hidden,true);
+assert.match(nodes.rankNote.textContent,/Earlier run/);
+const data=run(`
+ const metrics={matched:7,available:10,references:30,recall:.7,by_kind:{},false_clicks:1,
+    observed_minutes:{finger:1},fp:{finger:1},rejected_clicks:0};
+ const first={family:'XGBoost',trial:10,f1:.92,event:{nominal:metrics}};
+ const policy={folds:[1,2,3],reference:{...first,trial:12},tested:7,eligible:2,protected:['finger','fist','hand','band'],
+   f1_margin:.015,recall_margin:.02};
+ const report={winner:{event_selection:first},event_search:policy};
+ let cells;
+ table=(id,header,rows)=>{cells=rows};
+ selectionTable(report,'nominal');
+ auditData({id:'example',report},null,null)
+`);
+assert.equal(nodes.selection.hidden,false);
+assert.match(nodes.selectionNote.textContent,/7 hits on 10 observable contacts out of 30/);
+assert.equal(run('cells.length'),2);
+assert.equal(run('cells[0][8]'),'—');
+assert.equal(data.event_search.reference.trial,12);
+assert.equal(data.models[0].event_selection.trial,10);
 console.log("Binary contact selection, edit boundaries, keyboard and saved report checks passed");

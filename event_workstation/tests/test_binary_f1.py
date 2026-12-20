@@ -50,7 +50,8 @@ def test_binary_labels_preserve_weak_contacts_and_human_override(monkeypatch):
     y,_=BF.binary_labels(df,"FINGER","fist.csv",[human])
     assert np.all(y==0)
 
-def test_f1_adapter_uses_original_builder_and_trainer(tmp_path,monkeypatch):
+@pytest.mark.parametrize("with_replay", [False, True])
+def test_f1_adapter_uses_original_builder_and_trainer(tmp_path,monkeypatch,with_replay):
     T=BF.T
     root=tmp_path/"DATA";root.mkdir()
     transformed=tmp_path/"processed";transformed.mkdir()
@@ -101,11 +102,42 @@ def test_f1_adapter_uses_original_builder_and_trainer(tmp_path,monkeypatch):
         T._roadmap_file_selection(transformed)
     forbidden.unlink()
     out=tmp_path/"models";out.mkdir()
+    search=None
+    if with_replay:
+        from event_workstation import tap_selection as R
+        # Run the first two queued trials followed by two parallel workers.
+        monkeypatch.setattr(T,"TRAINING_CPU_BUDGET",2)
+        monkeypatch.setattr(T,"XGBOOST_OPTUNA_JOBS",2)
+        timelines,banks={},{}
+        for fold in (1,2,3):
+            timeline=R.Timeline()
+            t=1100+np.arange(40)*4.
+            y=np.zeros(len(t),int)
+            y[4:9]=1
+            no=np.zeros_like(y)
+            timeline.add(t,y,dict(kind="TAP",subtype="normal"),[])
+            timeline.add(t,no,dict(kind="FINGER",subtype="finger"),[])
+            timeline.seal()
+            timelines[fold]=timeline
+            col=np.r_[y,no]*100
+            for mode in R.MODES:
+                banks[fold,mode]=np.stack([col+3,col],axis=1).astype(np.float32)
+        search=R.EventSearch(feature_names[::-1],timelines,banks)
     seen=[]
-    models,infos,schema=T.optimize_tree_simple("TAP",1,out,data_folder=transformed,
-        model_types=("XGBoost",),trials_by_model={"XGBoost":1},csv_workers=1,
-        permutation_top_ranks=0,trial_callback=lambda family,trial:seen.append((family,trial.state.name)))
-    assert len(models)==len(infos)==1 and seen==[("XGBoost","COMPLETE")]
+    count=4 if with_replay else 1
+    models,infos,schema=T.optimize_tree_simple("TAP",count,out,data_folder=transformed,
+        model_types=("XGBoost",),csv_workers=1,resume=False,event_search=search,
+        permutation_top_ranks=0,trial_callback=lambda family,trial:seen.append((trial.number,trial.state.name)))
+    assert len(models)==len(infos)==count
+    assert sorted(seen)==[(i,"COMPLETE") for i in range(count)]
+    if with_replay:
+        plan=infos[0]["event_selection"]
+        assert plan["order"]==1 and not plan["guard_failures"]
+        assert plan["event"]["nominal"]["matched"]==3 and plan["event"]["risk"]==0
+        assert plan["event"]["placement"]["recall"]==1 and search.policy["eligible"]==count
+        assert np.array_equal(search.columns, [1,0])
+    else:
+        assert "event_selection" not in infos[0]
     assert infos[0]["roadmap_cv_validation_folds"]==[1,2,3]
     assert infos[0]["roadmap_test_fold"]==4 and infos[0]["cv_objective"]=="f1"
     assert infos[0]["cv_f1_score"]>.95 and infos[0]["decision_threshold"]==.85

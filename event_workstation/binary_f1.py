@@ -400,6 +400,12 @@ def train(st,settings):
             label_snapshot["written_files"]=sum(v.get("status")=="written" for v in build_results)
             label_snapshot["skipped_small_files"]=sum(v.get("status")=="skipped_left_out" for v in build_results)
             label_snapshot["written_trainable_rows_including_validation"]=sum(int(v.get("trained_rows",0)) for v in build_results)
+        event_search=None
+        if contacts:
+            from . import tap_selection
+            development=[(row,summary) for (_,row),summary in zip(records,summaries,strict=True)
+                         if row["fold"] in S.DEV]
+            event_search=tap_selection.prepare(development,label_dir,names,work,stage)
         stage("optuna")
         lock=threading.Lock()
         def callback(family,trial):
@@ -410,17 +416,20 @@ def train(st,settings):
                 row={"family":family,"trial":trial.number,"state":trial.state.name,"params":trial.params,
                      "cv_f1":float(values[0]) if values else None,
                      "bytes":trial.user_attrs.get("mean_size_bytes")}
+                if values and event_search is not None:
+                    event=trial.user_attrs["event_cv"]
+                    row.update(event_score=event["event_score"],risk=event["risk"])
                 reports.append(row)
                 atomic_json(out/"progress.json",reports)
                 atomic_json(out/"optuna_trials.json",reports)
                 good=[v["cv_f1"] for v in reports if v["cv_f1"] is not None]
                 stage("optuna",family=family,best_cv=max(good) if good else None)
-        # This is the original trainer, not a rewritten objective, search,
-        # data loader, feature ranking, preprocessing or final model fit.
+        # Keep the native feature selection, preprocessors and classifier fit.
+        # Contact mode adds two objectives using held-out development streams.
         models,infos,original_schema=T.optimize_tree_simple("TAP",n_trials=trials_per_family,
             output_dir=legacy,data_folder=data,model_types=T.MODEL_FAMILY_ORDER,
             trials_by_model={name:trials_per_family for name in T.MODEL_FAMILY_ORDER},
-            resume=False,csv_workers=workers,trial_callback=callback)
+            resume=False,csv_workers=workers,trial_callback=callback,event_search=event_search)
         # Make the original study databases available in the run browser.
         # SQLite backup includes committed WAL pages and does not copy live
         # journal files. Native reports remain under legacy_f1 as well.
@@ -434,15 +443,18 @@ def train(st,settings):
         atomic_json(schema,schema_doc)
         names=schema_doc["feature_names"]
         if selflearn_run:B.F.assert_no_wl(names)
-        # Preserve the original F1 ordering. Event replay is a diagnostic,
-        # not a caps-first objective that prefers a non-responsive model.
-        candidates=sorted(zip(models,infos),key=lambda x:(-float(x[1]["cv_f1_score"]),int(x[1]["model_size_bytes"])))
+        if event_search is not None:
+            candidates=sorted(zip(models,infos),key=lambda x:x[1]["event_selection"]["order"])
+        else:
+            candidates=sorted(zip(models,infos),key=lambda x:(-float(x[1]["cv_f1_score"]),int(x[1]["model_size_bytes"])))
         if not candidates:raise RuntimeError("Original F1 trainer returned no candidate models")
         stage("validation")
         val=validation_records(st,names,rows=[r for _,r in records if r["fold"]==S.VALID] if selflearn_run else None,wl_free=bool(selflearn_run))
         selected=[];errors=[]
         caps={k:float(settings.get(k,1.0)) for k in ("finger","fist","hand","other")}
         for model,info in candidates[:S.TOP_MODELS]:
+            if event_search is not None and info["event_selection"]["guard_failures"] and not selected:
+                raise RuntimeError("No eligible TAP candidate passed export. "+str(errors[:3]))
             number=len(selected)+1
             stage("export",exported=len(selected),export_total=min(S.TOP_MODELS,len(candidates)))
             path=out/f"rank_{number:02d}";path.mkdir()
@@ -466,6 +478,7 @@ def train(st,settings):
                          passes_caps=bool(S.violation(m,caps)[0]+S.violation(p,caps)[0]<=1e-12),
                          export=export,decision_threshold=S.FIRE,validation_fold=S.VALID,
                          training_info=info)
+                if event_search is not None:row["event_selection"]=info["event_selection"]
                 row["readiness"]=S.readiness(row,model_budget=budget)
                 row["status"]="experimental_pass" if row["readiness"]["passed"] else "experimental_not_ready"
                 atomic_json(path/"report.json",row)
@@ -496,6 +509,9 @@ def train(st,settings):
                          "V10 self-learning labels; original V10 fold 4 validation; physical truth not independently established" if selflearn_run else
                          "Original pressed binary labels with human and independently gated teacher corrections; fold 4 development validation; physical truth not independently established"),
             "firmware":"Native binary TAP header and tap_* functions, not the experimental regression API"}
+        if event_search is not None:
+            report["event_search"]=event_search.policy
+            report["search"]["method"]="Binary F1, payload, event recall and false clicks on folds 1–3"
         atomic_json(out/"report.json",report)
         # Remove suggestions from the superseded regression student. Human
         # answers, current teacher and acceptance gates are not modified.

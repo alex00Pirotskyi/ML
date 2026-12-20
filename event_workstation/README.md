@@ -46,8 +46,8 @@ HTTP 200 confirms the home page responds locally.
    survive downsampling and receive a minimum weight of 3.
 4. RFE uses only folds 1–3 and keeps at most 250 inputs. The feature builder
    includes relative Lean-lite, difference and ratio candidates and excludes
-   absolute WL inputs. The two binary Optuna studies optimize F1 and size with
-   LightGBM and XGBoost. Defaults are 60 trials per family and 14 KiB of static
+   absolute WL inputs. Both binary Optuna studies score row F1, payload size,
+   event recall and false clicks. Defaults are 60 trials per family and 14 KiB of static
    model data. The search and validated export use the same size limit.
    Download `models.zip` for the selected `TAP_EVENT.h`, ranked alternatives,
    feature schema, studies and reports. The label summary lists effective
@@ -75,15 +75,60 @@ renewed rise in either model or in the acceleration trace, and protects separate
 V10 seeds. A gap of 60 ms or more or a timestamp reversal breaks the region.
 The plot uses sample order. No missing firmware samples are synthesized.
 
-A supported seed keeps a connected binary center. Only directly connected
-uncertain rows with both scores above 0.95 (0.98 for motion) can extend that
-center automatically. Other disputed shoulders, including competing
-near-contact negatives, become `-1`. This value means excluded from fitting.
-Unconfirmed contacts are also excluded until resolved. The same saved proposals
-and edits drive the display, subsequent learning and binary training snapshot.
-Human TAP answers protect the excluded shoulders through later rounds. Use
-**Browse recordings** to inspect confident decisions and **Hide scores** to
-judge signals without seeing model votes.
+A supported seed keeps at most nine connected positive samples inside the
+original V10 center. Even two confident model votes cannot widen that center.
+Disputed edges remain `-1` and stay outside RFE, training and row F1.
+A detached model-only impact is a review question. A reviewer can confirm a
+new contact or explicitly move the center. Human answers take precedence.
+Use **Browse recordings** to inspect confident decisions and **Hide scores**
+to judge signals without seeing model votes.
+
+Existing binary sessions use these rules on read. The saved files and edits
+stay intact. Counts may change as old automatic extensions become excluded
+and detached predictions enter the queue. Resume your session and choose
+**Extract features → RFE → Train**. No new learning cycle is required.
+Previously exported models keep their historical scores and ranking.
+
+### How TAP-only training chooses rank 1
+
+The LightGBM and XGBoost studies share a frozen label snapshot. Each starts
+with a budget-limited tree configuration at positive class weight 10. With
+four or more trials per family, the next trial repeats it at weight 4. These
+starting points count toward the requested trial count. Every trial
+that completes replays its three validation folds in both nominal and placement
+conditions with each fold's fitted preprocessor, selected columns and model.
+RFE is shared across development folds, so these scores guide model selection.
+Fold 4 remains a separate validation set. Fold 0 stays reserved.
+
+Replay uses the measured stream before thinning, with uncertain rows as
+timing context only. It starts after the 1.1 s warm-up and resets on a gap or
+duplicate timestamp. The firmware simulator quantizes scores to Q20, checks
+a four-sample mean at 0.85 and applies rearming and the second-tap rule.
+Resolved positive runs supply reference centers, with reviewer peaks taking
+precedence. The matching window runs from 100 ms before to 250 ms after a
+center. Development recall counts only references with a possible four-row
+click endpoint. A click can match only once. A human NOT TAP interval vetoes
+a click there. Unmatched clicks elsewhere in a mixed recording have unknown
+truth and do not become negative labels.
+
+The search rewards mean recall across represented gestures, including both
+taps in observable double pairs. It takes the lower recall and higher false
+click count across conditions for each group. The comparison trial has the
+best row F1 among trials that detect contacts in both conditions.
+
+- Eligible candidates stay within 1.5 percentage points of its F1 and within
+  2 points of its overall, normal, soft, motion and double-pair recall in
+  each condition, where measured.
+- They cannot increase total locked-negative clicks or clicks on reviewed
+  rejections in either condition, or the worst count for any of finger, fist,
+  hand and band.
+- Among eligible models, prefer fewer clicks in those four groups, then
+  fewer overall, stronger event recall, higher F1 and smaller payload.
+  Diagnostic alternatives marked ineligible cannot become rank 1.
+
+The order is frozen before any finalist is scored on fold 4. Only validated
+C exports inside the actual static size limit are retained. These relative
+selection limits do not replace the absolute readiness checks.
 
 Check fold 4 F1, normal and soft recall, double contacts, false activations and
 the placement stress checks before any hardware trial. Row F1 measures agreement
@@ -96,8 +141,9 @@ Open the same TAP workstation and scroll to **Binary model**. The saved
 report supplies the replay metrics for every export, including the number
 of false triggers and the observed time for each negative group on rank 1.
 Use **Replay** to switch both tables between nominal and placement stress.
-Rank 1 is selected by development CV row F1. The readiness checks run
-separately and do not promote an alternative model.
+New runs show the development comparison under **Why rank 1 won**. Older
+runs show their CV row F1 order. The readiness checks run separately and
+do not promote an alternative model.
 
 The four-sample check looks for a complete window between 45 ms before a
 reference tap and 80 ms after it. The conditional rate includes only taps

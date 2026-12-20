@@ -419,11 +419,14 @@ def run(st,rounds=ROUNDS):
                 with np.load(previous_folder/"labels"/(row["sha"]+".npz"),allow_pickle=False) as z:
                     original=z["original"]
                     old_timestamp=z["timestamp"]
+                    automatic=automatic_labels(previous_folder,old,z)
+                    if contacts and row["kind"] in E.POS:
+                        prior=C.project(automatic,[],C.metadata(z))
+                        automatic=prior.state
                     prior_teacher=z["ml_prob_initial"] if "ml_prob_initial" in z else None
                     prior_final=z["ml_prob"] if prior_teacher is not None and "ml_prob" in z else None
                 it=prepare(st,row,names,cache,baseline=original)
                 if not np.array_equal(old_timestamp,it["ts"]):raise RuntimeError("Recording timestamps changed")
-                automatic=automatic_labels(previous_folder,old)
             else:
                 it=prepare(st,row,names,cache)
                 automatic=it["y"].copy()
@@ -438,6 +441,8 @@ def run(st,rounds=ROUNDS):
             it["y"],it["human_mask"]=H.apply(it["auto_input"],it["human"])
             if row["kind"] in E.POS and not contacts:
                 it["y"],it["boundary_ignored"],_=H.refine_boundaries(it["y"],it["human_mask"],prior_teacher,prior_final,strict=row["kind"]=="SWIPE")
+            elif parent and contacts and row["kind"] in E.POS:
+                it["boundary_ignored"]=prior.ignored & ~it["human_mask"]
             else:it["boundary_ignored"]=np.zeros(len(it["y"]),bool)
             if not np.isin(it["y"],[-1,0,1]).all():raise RuntimeError("Invalid carried label state")
             dev[row["fold"]].append(it)
@@ -481,7 +486,7 @@ def run(st,rounds=ROUNDS):
             for i,it in enumerate(dev[fold],1):
                 row=it["row"];sha=row["sha"]
                 state,certainty=resolve(it["y"],previous[sha],predictions[sha],uncertain[sha],row["kind"] in E.NEG,strict=row["kind"]=="SWIPE")
-                # Re-evaluate ignored shoulders using the new pair of scores.
+                # Ignored shoulders cannot turn into binary targets on confidence alone.
                 # They may reappear in the manual queue if the topology changes.
                 state[it["boundary_ignored"]]=-1
                 certainty[it["boundary_ignored"]]=0

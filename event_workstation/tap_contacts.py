@@ -110,7 +110,6 @@ def plan(automatic, original, teacher, learned, t, power, *, strict=False):
     promoted = np.zeros(len(y), bool)
     events = []
     high, low = np.maximum(a, b), np.minimum(a, b)
-    threshold = H.STRICT_AUTO_TAP_THRESHOLD if strict else H.AUTO_TAP_THRESHOLD
     connected = (np.diff(t) >= 0) & (np.diff(t) < GAP_MS)
     active = (high >= .15) | (y != 0) | seed
     # Join an isolated score dropout only through a measured impact.
@@ -139,15 +138,18 @@ def plan(automatic, original, teacher, learned, t, power, *, strict=False):
                 agreement = min(a[s].max(), b[s].max())
                 supported = existing.any() and (agreement >= (.85 if strict else .5)
                                                  or (not strict and high[s].max() >= .85))
-                consensus = low[s] > threshold
-                accept = supported and (seeded or (consensus.any() and not cuts))
+                # Two learners trained on similar labels are not independent
+                # witnesses. Only the surviving V10 core can be accepted.
+                # A separate, model-only impact needs a reviewer.
+                core = existing & seed[s]
+                accept = bool(supported and core.any())
                 strength = .5*(a[s]+b[s]) + .25*seed[s] + .25*existing
                 # Relative ACC is a tie-breaker. Raw motion alone cannot approve a TAP.
                 strength += .35*np.exp(np.minimum(0, power[s]-power[s].max()))
-                choices = existing if accept else ((y[s] != 0) | seed[s] | (high[s] >= .5))
+                choices = core if accept else ((y[s] != 0) | seed[s] | (high[s] >= .5))
                 peak = int(np.argmax(np.where(choices, strength, -np.inf)))
                 if accept:
-                    allowed = existing | ((y[s] < 0) & consensus)
+                    allowed = core
                 else:
                     # A reviewer may confirm a missed soft contact even when the
                     # models disagree. Suggest only its connected high-power center.
@@ -160,7 +162,6 @@ def plan(automatic, original, teacher, learned, t, power, *, strict=False):
                 out[s] = -1
                 if accept:
                     out[left:right+1] = 1
-                    promoted[left:right+1] = y[left:right+1] < 0
                 reason = ("confirmed" if accept else "neighbor" if cuts else
                           "weak_seed" if seeded else "motion" if strict else "missed")
                 # Spend review effort first on a possible second contact or
@@ -186,7 +187,33 @@ class Projection:
 def metadata(data):
     if "contact_events" not in data:
         return None
-    return json.loads(str(data["contact_events"])), data["contact_promoted"]
+    events = json.loads(str(data["contact_events"]))
+    # Older runs could extend a core or auto-accept a detached peak.
+    # Reinterpret these on read, retaining the immutable files and history.
+    return events, data["contact_promoted"], data["original"] if "original" in data else None
+
+
+def conservative_core(automatic, meta):
+    proposals, promoted, original = meta
+    state = automatic.copy()
+    if original is None:
+        return state, proposals
+    keep = (original == 1) & (state == 1) & ~promoted
+    revised = []
+    for e in proposals:
+        if e["label"] == 1:
+            a, b = e["left"], e["right"] + 1
+            valid = np.flatnonzero(keep[a:b]) + a
+            state[a:b] = -1
+            if len(valid):
+                peak = int(valid[np.argmin(abs(valid - e["row"]))])
+                left, right = _core(keep[a:b], peak-a, keep[a:b])
+                state[a+left:a+right+1] = 1
+                e = dict(e, row=peak, left=a+left, right=a+right)
+            else:
+                e = dict(e, label=-1, reason="missed")
+        revised.append(e)
+    return state, revised
 
 
 def split_at(view, lo, hi, at, power):
@@ -219,7 +246,7 @@ def _replace(proposals, lo, hi, parts):
 
 def project(automatic, history, meta):
     """One interpretation for queue, plot, next learning round and F1 snapshot."""
-    proposals, promoted = meta
+    automatic, proposals = conservative_core(automatic, meta)
     state, human = H.apply(automatic, history)
     separators = []
     for edit in history:
@@ -248,7 +275,12 @@ def project(automatic, history, meta):
             if len(after):
                 hi = k+int(after[0])
             event = dict(event, lo=lo, hi=hi, left=max(lo, event["left"]), right=min(hi, event["right"]))
-        events.append(dict(event, source="automatic"))
+        # Keep split decisions first, then distinct impacts ahead of weak
+        # seed disputes. Derive priority here for old and new sessions alike.
+        priority = event["priority"]
+        if event["label"] < 0 and event["reason"] in ("missed", "motion"):
+            priority = 2 + min(priority, 2)
+        events.append(dict(event, source="automatic", priority=priority))
         if event["label"] < 0:
             ignored[event["lo"]:event["hi"]+1] = False
     seen = np.zeros(len(state), bool)
@@ -276,7 +308,7 @@ def project(automatic, history, meta):
     events.sort(key=lambda e: e["row"])
     pending = sorted((e for e in events if e["label"] < 0 and e["source"] == "automatic"),
                      key=lambda e: (-e["priority"], e["row"]))
-    return Projection(state, human, ignored, promoted & ~human & (state == 1), events, pending, separators)
+    return Projection(state, human, ignored, np.zeros_like(human), events, pending, separators)
 
 
 def adjacent_tap(view, event, t):

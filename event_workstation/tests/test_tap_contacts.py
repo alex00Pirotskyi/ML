@@ -69,7 +69,7 @@ def test_gap_breaks_a_contact_even_if_both_models_stay_high():
 
 def test_motion_rule_and_nine_sample_limit():
     v = plan([1, -1, -1], [.99, .97, .96])
-    assert v.state.tolist() == [1, 1, 1]
+    assert v.state.tolist() == [1, -1, -1]
     motion = plan([1, -1, -1], [.99, .97, .96], strict=True)
     assert motion.state.tolist() == [1, -1, -1]
     assert not motion.pending
@@ -238,7 +238,7 @@ def test_same_tap_is_an_exclusion_and_reappears_if_its_anchor_is_rejected(tmp_pa
     proposals.append(dict(lo=8, hi=9, row=8, left=8, right=9, label=1,
                           reason="confirmed", priority=0.))
     data["contact_events"] = np.array(json.dumps(proposals))
-    data["state"][8:] = data["automatic_state"][8:] = 1
+    data["original"][8:] = data["state"][8:] = data["automatic_state"][8:] = 1
     np.savez(path, **data)
     with TestClient(W.create_app(st, "", no_auth=True, tap_only=True)) as c:
         cid = "e"*32
@@ -263,3 +263,50 @@ def test_same_tap_is_an_exclusion_and_reappears_if_its_anchor_is_rejected(tmp_pa
         data["t"][8:] += 200
         np.savez(path, **data)
         assert c.get(url).json()["events"][0]["nearby"] is None
+
+
+def test_confident_repeated_votes_cannot_widen_seed_or_approve_detached_contact():
+    seed = [0, 1, 1, 0, 0, 0, 0, 0]
+    y = [1, 1, 1, 1, 0, 0, 1, 1]
+    score = [.99, .97, .99, .995, 0, 0, .999, .999]
+    v = plan(y, score, seed=seed)
+    assert v.state.tolist() == [-1, 1, 1, -1, 0, 0, -1, -1]
+    assert np.flatnonzero(v.ignored).tolist() == [0, 3]
+    assert len(v.pending) == 1 and v.pending[0]["reason"] == "missed"
+    assert not v.promoted.any()
+    again = plan(v.state, score, seed=seed)
+    assert np.array_equal(again.state, v.state)
+
+
+def test_old_run_is_narrowed_on_read_without_modifying_answers_or_snapshot(tmp_path, monkeypatch):
+    import json
+    st, run, records = fixture_state(tmp_path, monkeypatch)
+    sha = records[1][1]["sha"]
+    path = st.path/"selflearn"/run/"labels"/(sha+".npz")
+    with np.load(path) as z:
+        data = dict(z)
+    data["original"][3:5] = 1
+    data["contact_promoted"][2] = True
+    data["automatic_state"][2:6] = 1
+    data["automatic_state"][8:10] = 1
+    events = [dict(lo=1, hi=6, row=5, left=2, right=5, label=1, reason="confirmed", priority=0.),
+              dict(lo=8, hi=9, row=9, left=8, right=9, label=1, reason="confirmed", priority=0.)]
+    data["contact_events"] = np.array(json.dumps(events))
+    np.savez(path, **data)
+    original = path.read_bytes()
+    plot = W.plot_record(st, run, sha)
+    assert plot["state"] == [0,-1,-1,1,1,-1,-1,0,-1,-1]
+    assert plot["events"][0]["row"] == 4
+    assert plot["pending"] == [9]
+    assert M.review_state(st)["boundary_rows"] == 4
+    out = tmp_path/"labels"
+    M.copy_labels(st, records, out, allow_unresolved=True)
+    assert np.load(out/"TAP"/"2.csv.npy").tolist() == plot["state"]
+    assert path.read_bytes() == original
+    meta = C.metadata(data)
+    yes = dict(lo=1,hi=6,decision=1,positive=[[4,5]],contact_peak=5)
+    no = dict(lo=8,hi=9,decision=0,positive=[],contact_peak=9)
+    view = C.project(data["automatic_state"], [yes, no], meta)
+    assert view.state.tolist() == [0,-1,-1,-1,1,1,-1,0,0,0]
+    assert not view.pending
+    assert C.project(data["automatic_state"], [], meta).state.tolist() == plot["state"]

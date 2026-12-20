@@ -329,7 +329,9 @@ def test_trainer_one_line_drops_unknown_rows(tmp_path):
     assert not T._process_file_worker((2, p, 2, 1), names, tmp_path, tmp_path, 1).success     # 0 is refused
     assert T.active_weights(np.ones(5)) is None and T.active_weights(None) is None           # the legacy fit exactly
     assert list(T.active_weights(np.array([1, 3, 0.5]))) == [1, 3, 0.5]
-    assert T.MAX_MODEL_SIZE_BYTES == 98304 and T.MIN_REALISTIC_SIZE == 5120 and T.DEFAULT_THRESHOLD == 0.85
+    import gesture_constants as G
+    assert T.MAX_MODEL_SIZE_BYTES == G.MAX_MODEL_SIZE_BYTES == 102400
+    assert T.MIN_REALISTIC_SIZE == G.MIN_REALISTIC_SIZE == 6144 and T.DEFAULT_THRESHOLD == 0.85
     assert T.FOLD_ROADMAP_PATH.name == "fold_roadmap_files.json" and T.DATA_FOLDER == "DATA/DATA_TAP_F1/"
     import build_tap_f1_dataset as B
     assert B.TEST_FOLD == T.TEST_FOLD_ID                         # the feature elimination never sees the test fold
