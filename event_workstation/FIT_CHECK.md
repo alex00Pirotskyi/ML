@@ -2,7 +2,7 @@
 
 Start `python -m event_workstation` and open [Fit check](http://127.0.0.1:8765/fit-check).
 Choose **Auto-label**, then **Train model**. The combined workstation keeps fit-check
-results in `state/fit_check/` and shares the login with TAP and muscle activity.
+results in `state/fit_check/`. All three tabs open directly by default.
 
 1. **Auto-label**: reads the four dedicated contact-protocol folders in
    DATA/DATA_LONG_PRESS. Existing contact teacher supplies continuous

@@ -19,7 +19,7 @@ console.log('Sample viewport controls passed');
 // Simulate a browser resetting the DOM select during a new recording.
 // The saved in-memory preference must remain the source of truth.
 const prefStart=html.indexOf('function setViewPreference(');
-const prefEnd=html.indexOf('try{token=sessionStorage',prefStart);
+const prefEnd=html.indexOf('try{token=',prefStart);
 const setStart=html.indexOf('function setView(center)');
 const setEnd=html.indexOf('function clearScore(',setStart);
 assert(prefStart>=0&&prefEnd>prefStart&&setStart>=0&&setEnd>setStart);

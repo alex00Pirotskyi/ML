@@ -133,11 +133,9 @@ def create_app(st,token,autostart=True,*,no_auth=False):
                 docs_url=None,redoc_url=None,openapi_url=None)
     app.add_middleware(GZipMiddleware,minimum_size=1024)
     def auth(authorization:str=Header(default="")):
-        if no_auth:
-            return
         if not hmac.compare_digest(authorization.encode(),("Bearer "+token).encode()):
             raise HTTPException(401,"Invalid access token")
-    protected=[Depends(auth)]
+    protected=[] if no_auth else [Depends(auth)]
     def concurrent_review():
         return (st.get("scan_complete") and st.get("round") and st.get("truth_policy")==TRUTH_POLICY
                 and st.get("active_policy")==ACTIVE_POLICY and st.get("impact_policy")==IMPACT_POLICY and not st.get("final_used")
@@ -534,13 +532,6 @@ def connection_help(host, port):
     local = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
     address = f"[{local}]" if ":" in local else local
     lines = [f"Browser on this machine  http://{address}:{port}/"]
-    if host in ("127.0.0.1", "localhost", "::1", "::", "0.0.0.0"):
-        lines.extend([
-            f"Remote SSH session? Forward port {port} in VS Code or run this in Windows PowerShell.",
-            f"ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{port}:{address}:{port} "
-            "(Read-Host 'Your usual SSH user@host or alias')",
-            f"Keep the tunnel open, then visit http://127.0.0.1:{port}/ on Windows.",
-        ])
     if host == "0.0.0.0":
         import psutil
         try:
@@ -554,8 +545,15 @@ def connection_help(host, port):
                 if entry.family != socket.AF_INET:
                     continue
                 ip = ipaddress.ip_address(entry.address)
-                if ip.is_private and not (ip.is_loopback or ip.is_link_local or ip.is_unspecified):
-                    lines.append(f"Trusted LAN only ({name})  http://{ip}:{port}/")
+                if not (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast):
+                    lines.append(f"Network address ({name})  http://{ip}:{port}/")
+    if host in ("127.0.0.1", "localhost", "::1", "::", "0.0.0.0"):
+        lines.extend([
+            f"Remote SSH session? Forward port {port} in VS Code or run this in Windows PowerShell.",
+            f"ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{port}:{address}:{port} "
+            "(Read-Host 'Your usual SSH user@host or alias')",
+            f"Keep the tunnel open, then visit http://127.0.0.1:{port}/ on Windows.",
+        ])
     return "\n".join(lines)
 
 
@@ -578,8 +576,11 @@ def main():
     modes.add_argument("--tap-only",action="store_true",help="Serve only binary TAP review on port 8768")
     modes.add_argument("--selflearn-ui",action="store_true",help="Previous row review and TAP Score V2 workstation")
     modes.add_argument("--legacy-ui",action="store_true",help=argparse.SUPPRESS)
-    p.add_argument("--host",default="127.0.0.1",help="Use 0.0.0.0 for direct network access")
-    p.add_argument("--no-auth",action="store_true",help="Skip login on a trusted, firewall-restricted network")
+    p.add_argument("--host",default="0.0.0.0",help="Listen on all IPv4 interfaces by default. Use 127.0.0.1 for local access only.")
+    access=p.add_mutually_exclusive_group()
+    access.add_argument("--auth",action="store_false",dest="no_auth",help="Require a server access token")
+    access.add_argument("--no-auth",action="store_true",help="Open access without a login (default)")
+    p.set_defaults(no_auth=True)
     p.add_argument("--no-init",action="store_true")
     args=p.parse_args()
     combined=not (args.tap_only or args.selflearn_ui or args.legacy_ui)
@@ -606,10 +607,8 @@ def main():
     if combined:
         print(f"TAP reviews and models  {st.path}\nMuscle activity and fit check  {directory}",flush=True)
     print(connection_help(args.host,args.port),flush=True)
-    if args.host in ("0.0.0.0","::"):
-        print("Restrict this HTTP port to trusted clients. For SSH only, omit --host.",flush=True)
     if args.no_auth:
-        print("WARNING: No login. Anyone who can reach this port can read data, edit labels and run training.",flush=True)
+        print("Open access. Anyone who can reach this port can read data, edit labels and run training.",flush=True)
     else:
         print("Access token (keep private): "+tok,flush=True)
     if args.legacy_ui:

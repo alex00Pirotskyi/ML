@@ -55,7 +55,7 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
  <div class="bar"><h1 class="grow">Muscle activity</h1><span class="limit">20 KiB model limit</span></div>
  <p>Each electrode gets a score from 0 at rest to 1 for strong activity relative to its baseline. Both labels and predictions use only EMG power spectra (PSD).</p>
 </header>
-<section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" aria-label="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
+<!-- workstation-login -->
 <div class="error" id="error" role="alert"></div><div class="error" id="connectionError" role="alert"></div><p id="pipelineNotice" role="status"></p>
 <section class="card">
  <div class="bar" id="actions">
@@ -114,16 +114,16 @@ const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
 const PIPELINE='lp-activity-v3';
 const trialKey=PIPELINE+'-trials';
-let token='',connected=OPEN_ACCESS,waiting=false,polling=null,latest=null,labelRun=null,records=[];
+const access=window.workstationLogin;
+let connected=OPEN_ACCESS,waiting=false,polling=null,latest=null,labelRun=null,records=[];
 let state=null,trialConfigLoaded=false;
-try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
-connected=connected||!!token;$('auth').hidden=connected;
+if(access)connected=access.connect(()=>{connected=true;error(null);poll()});
 if(!connected)$('stage').textContent='Connect to start';
 function error(e){$('error').textContent=e?(e.message||String(e)):''}
 async function request(path,opt={}){
- const headers={Authorization:'Bearer '+token,...(opt.body?{'Content-Type':'application/json'}:{})};
+ const headers={...access?.headers(),...(opt.body?{'Content-Type':'application/json'}:{})};
  const r=await fetch('/api/muscle-activity/'+path,{...opt,cache:'no-store',headers});
- if(r.status===401){connected=false;$('auth').hidden=false;controls();throw Error('Enter the server access token')}
+ if(r.status===401&&access){connected=false;controls();access.required()}
  if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.detail||r.statusText)}
  return r
 }
@@ -300,7 +300,6 @@ async function download(name){
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }catch(e){error(e)}
 }
-$('login').onsubmit=e=>{e.preventDefault();token=$('token').value;connected=true;try{sessionStorage.setItem('v10-token',token)}catch(e){}$('auth').hidden=true;poll()};
 $('trialCount').oninput=controls;
 $('run').onclick=()=>start('run');$('label').onclick=()=>start('label');$('train').onclick=()=>start('train');$('recording').onchange=inspect;
 $('header').onclick=()=>download('LP_ACTIVITY.h');$('report').onclick=()=>download('report.json');$('modelFile').onclick=()=>download('model.pkl');$('rfeFile').onclick=()=>download('rfe_report.json');$('schemaFile').onclick=()=>download('feature_schema.json');$('infoFile').onclick=()=>download('model_info.json');

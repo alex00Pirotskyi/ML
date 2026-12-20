@@ -150,7 +150,7 @@ const goldMode=()=>$('mode').value==='smart';
 const goldPath=()=> 'gold/'+encodeURIComponent(sessionId);
 const planPath=()=>goldPath()+'/plan/'+encodeURIComponent(goldPlan.id);
 const nonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
-async function api(path,body){const opt={headers:{Authorization:'Bearer '+token}};if((path==='session'||path.endsWith('/checkpoint'))&&body!==undefined)opt.keepalive=true;if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const res=await fetch('/api/'+path,opt);if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());return res.json()}
+async function api(path,body){const opt={headers:OPEN_ACCESS?{}:{Authorization:'Bearer '+token}};if((path==='session'||path.endsWith('/checkpoint'))&&body!==undefined)opt.keepalive=true;if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const res=await fetch('/api/'+path,opt);if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());return res.json()}
 function error(e){$('error').textContent=e?String(e.message||e):''}
 function sessionSnapshot(){
  const pending=!event&&resumePending?.event_id?resumePending:null;
@@ -893,7 +893,7 @@ function artifactURL(run,name){
  return '/api/student-runs/'+encodeURIComponent(run)+'/files/'+name.split('/').map(encodeURIComponent).join('/')
 }
 async function getArtifact(run,name){
- const res=await fetch(artifactURL(run,name),{headers:{Authorization:'Bearer '+token}});
+ const res=await fetch(artifactURL(run,name),{headers:OPEN_ACCESS?{}:{Authorization:'Bearer '+token}});
  if(!res.ok)throw new Error('Unable to read '+name+' (HTTP '+res.status+')');return res
 }
 async function downloadArtifact(run,name){
@@ -1097,7 +1097,7 @@ $('train').onclick=()=>{
  startJob('train',{confirm:true}).then(()=>refreshStudentRuns())
 };
 $('final').onclick=()=>{if(confirm('Open final fold 0 exactly once? This permanently freezes review and training in this state.'))startJob('final',{confirm:true})};
-$('download').onclick=async()=>{try{const res=await fetch('/api/header',{headers:{Authorization:'Bearer '+token}});if(!res.ok)throw new Error(await res.text());const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download='TAP_EVENT.h';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(e){error(e)}};
+$('download').onclick=async()=>{try{const res=await fetch('/api/header',{headers:OPEN_ACCESS?{}:{Authorization:'Bearer '+token}});if(!res.ok)throw new Error(await res.text());const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download='TAP_EVENT.h';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(e){error(e)}};
 function tab(train){
  const zone=train==='zone',training=train===true;
  zonePage=zone;

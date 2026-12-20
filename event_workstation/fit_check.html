@@ -23,7 +23,7 @@ details{margin-top:10px}summary{cursor:pointer}
  <div class="bar"><h1 class="grow">FIT CHECK training</h1><span class="limit">4 KiB model limit</span></div>
  <p>Estimate contact quality on each electrode with a relaxed, stationary hand. Auto-label the recordings, then train a three-output regression model with feature selection.</p>
 </header>
-<section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" aria-label="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
+<!-- workstation-login -->
 <div class="error" id="error" role="alert"></div><p id="pipelineNotice" role="status"></p>
 <section class="card"><div class="bar"><button id="label" class="primary" disabled>Auto-label</button><button id="train" class="primary" disabled>Train model</button><span id="stage" class="grow">Ready</span></div>
 <progress hidden id="progress" max="1" value="0"></progress><p id="jobInfo"></p><details><summary class="small">Server log</summary><pre id="log"></pre></details></section>
@@ -36,13 +36,13 @@ details{margin-top:10px}summary{cursor:pointer}
 'use strict';
 const OPEN_ACCESS = false;
 const $=id=>document.getElementById(id);
-let token='',connected=OPEN_ACCESS,waiting=false,latest=null,labelRun=null,records=[];
-try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
-connected=connected||!!token;$('auth').hidden=connected;
+const access=window.workstationLogin;
+let connected=OPEN_ACCESS,waiting=false,latest=null,labelRun=null,records=[];
+if(access)connected=access.connect(()=>{connected=true;error(null);poll()});
 function error(e){$('error').textContent=e?(e.message||String(e)):''}
 async function request(path,opt={}){
- const r=await fetch('/api/fit-check/'+path,{...opt,cache:'no-store',headers:{Authorization:'Bearer '+token}});
- if(r.status===401){connected=false;$('auth').hidden=false;throw Error('Enter the server access token')}
+ const r=await fetch('/api/fit-check/'+path,{...opt,cache:'no-store',headers:access?.headers()||{}});
+ if(r.status===401&&access){connected=false;access.required()}
  if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.detail||r.statusText)}
  return r
 }
@@ -107,7 +107,6 @@ async function download(name){
  if(!latest)return;
  try{const r=await request('export-plus/'+latest.run+'/'+name);if(r.headers.get('X-Fit-Check-Pipeline')!=='export_plus-v2')throw Error('Unexpected exporter version. Restart the server.');const blob=await r.blob();if(name==='FIT_3CH.h'&&!(await blob.text()).includes('Task: MULTI_OUTPUT_REGRESSOR'))throw Error('Legacy header blocked. Train a new export_plus model.');const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){error(e)}
 }
-$('login').onsubmit=e=>{e.preventDefault();token=$('token').value;connected=true;try{sessionStorage.setItem('v10-token',token)}catch(e){}$('auth').hidden=true;poll()};
 $('label').onclick=()=>start('label');$('train').onclick=()=>start('train');$('recording').onchange=inspect;
 $('header').onclick=()=>download('FIT_3CH.h');$('report').onclick=()=>download('report.json');$('modelFile').onclick=()=>download('model.pkl');$('rfeFile').onclick=()=>download('rfe_report.json');$('schemaFile').onclick=()=>download('feature_schema.json');$('infoFile').onclick=()=>download('model_info.json');
 poll();setInterval(poll,2000);

@@ -88,14 +88,14 @@ function syncViewControls(){
  $('showChannels').checked=individualChannels;
  $('detail').classList.toggle('channels',individualChannels)
 }
-try{token=sessionStorage.getItem('v10-token')||''}catch(e){}
+try{token=OPEN_ACCESS?'':sessionStorage.getItem('v10-token')||''}catch(e){}
 setViewPreference(readStored('v10-visible-samples'),readStored('v10-individual-channels')==='1');
 connected=connected||!!token;$('auth').hidden=connected;
 const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
 const num=v=>v==null?'—':Number(v).toLocaleString();
 function err(e){const message=e?e.message||String(e):'';$('error').textContent=message;$('reviewError').textContent=message}
 async function api(path,body){
- const opt={headers:{Authorization:'Bearer '+token}};
+ const opt={headers:OPEN_ACCESS?{}:{Authorization:'Bearer '+token}};
  if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
  const r=await fetch('/api/'+path,opt);
  if(r.status===401){connected=false;$('auth').hidden=false;$('start').disabled=true;throw Error('Enter the server access token')}
@@ -312,7 +312,7 @@ function renderFinal(result){
 $('download').onclick=async()=>{
  if(!finalResult)return;
  try{
-  const response=await fetch('/api/models/'+encodeURIComponent(finalResult.id),{headers:{Authorization:'Bearer '+token}});
+  const response=await fetch('/api/models/'+encodeURIComponent(finalResult.id),{headers:OPEN_ACCESS?{}:{Authorization:'Bearer '+token}});
   if(!response.ok)throw Error('Model bundle unavailable');
   const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download='models.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }catch(e){err(e)}

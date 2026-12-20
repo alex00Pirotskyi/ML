@@ -1,0 +1,29 @@
+<section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" aria-label="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
+<script>
+// Included only when the server was started with --auth.
+window.workstationLogin=(()=>{
+ const panel=document.getElementById('auth');
+ const input=document.getElementById('token');
+ let token='';
+ try{token=sessionStorage.getItem('v10-token')||''}catch{}
+ return {
+  connect(ready){
+   panel.hidden=!!token;
+   document.getElementById('login').onsubmit=e=>{
+    e.preventDefault();
+    token=input.value.trim();
+    input.value='';
+    try{sessionStorage.setItem('v10-token',token)}catch{}
+    panel.hidden=true;
+    ready();
+   };
+   return !!token;
+  },
+  headers(){return {Authorization:'Bearer '+token}},
+  required(){
+   panel.hidden=false;
+   throw Error('Enter the server access token');
+  }
+ };
+})();
+</script>

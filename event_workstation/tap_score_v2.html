@@ -82,7 +82,7 @@ let busy=false,saving=false,requestSeq=0,sessionRows=[],resumeIndex=null,student
 let activeJob=null,stopPending=false,stopRequested=null;
 let candidateStats={autoPositiveEvents:0,autoNegativeRows:0,reviewPositiveEvents:0,reviewModelEvents:0};
 try{
- token=sessionStorage.getItem('v10-token')||'';
+ token=OPEN_ACCESS?'':sessionStorage.getItem('v10-token')||'';
  const z=localStorage.getItem('tap-score-v2-zoom');if(z)$('zoom').value=z;
  const tr=localStorage.getItem('tap-score-v2-regression-trials');if(tr&&Number(tr)>=1&&Number(tr)<=200)$('trials').value=tr;
  sessionId=localStorage.getItem('tap-score-v2-session')||null;
@@ -93,7 +93,7 @@ const num=x=>Number(x||0).toLocaleString();
 const pct=x=>x==null?'—':(100*Number(x)).toFixed(2)+'%';
 function remember(){try{if(sessionId)localStorage.setItem('tap-score-v2-session',sessionId);else localStorage.removeItem('tap-score-v2-session')}catch(e){}}
 async function api(path,body,raw=false){
- const opt={cache:'no-store',headers:{Authorization:'Bearer '+token}};
+ const opt={cache:'no-store',headers:OPEN_ACCESS?{}:{Authorization:'Bearer '+token}};
  if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
  const r=await fetch('/api/tap-score-v2/'+path,opt);
  if(r.status===401){connected=false;$('auth').hidden=false;throw Error('Enter the server access token')}

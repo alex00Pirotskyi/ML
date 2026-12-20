@@ -211,9 +211,9 @@ def create_app(st,token,*,no_auth=False,tap_only=False,models_dir:Path|None=None
         if not report.get("selflearn_run") or report.get("pipeline")!=M.POLICY:return None
         return dict(id=run,folder=str(st.path/"students"/run),report=report)
     def auth(authorization:str=Header(default="")):
-        if not no_auth and not hmac.compare_digest(authorization.encode(),("Bearer "+token).encode()):
+        if not hmac.compare_digest(authorization.encode(),("Bearer "+token).encode()):
             raise HTTPException(401,"Invalid access token")
-    protected=[Depends(auth)]
+    protected=[] if no_auth else [Depends(auth)]
 
     if binary:
         previous=M.status(st)["latest"]

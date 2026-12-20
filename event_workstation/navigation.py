@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse
 
 
 NAV_CSS = Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
+LOGIN = Path(__file__).with_name("login.html")
 PAGES = (("/", "TAP"), ("/muscle-activity", "MUSCLE ACTIVITY"), ("/fit-check", "FIT CHECK"))
 
 
@@ -12,6 +13,8 @@ def render_page(template: Path, current: str | None, no_auth: bool, *, show_v2=F
     html = template.read_text(encoding="utf-8")
     if no_auth:
         html = html.replace("const OPEN_ACCESS = false;", "const OPEN_ACCESS = true;")
+    elif "<!-- workstation-login -->" in html:
+        html = html.replace("<!-- workstation-login -->", LOGIN.read_text(encoding="utf-8"))
     nav = ""
     if current is not None:
         html = html.replace("/* workstation-nav */", NAV_CSS)

@@ -87,7 +87,7 @@ main{padding-top:8px}header{margin-bottom:5px}.card{margin:6px 0;padding:10px 14
  <h1>TAP <span style="color:var(--green)">/</span> V10</h1><span class="small grow" id="sessionInfo">Choose a review session</span>
  <span class="tag">250 features max</span><span class="tag">Binary · event replay</span>
 </header>
-<section class="card" id="auth" hidden><form id="login" class="bar"><input id="token" type="password" placeholder="Server access token" aria-label="Server access token" required class="grow"><button type="submit">Connect</button></form></section>
+<!-- workstation-login -->
 <div id="error" role="alert"></div>
 <section class="card" id="setup">
  <details open id="sessionTools"><summary class="small">Review sessions</summary>
@@ -187,13 +187,12 @@ function read(name){try{return localStorage.getItem(key(name))}catch{return null
 function remember(name,value){try{localStorage.setItem(key(name),String(value))}catch{}}
 let clientId=randomId();
 try{clientId=sessionStorage.getItem(key('client'))||clientId;sessionStorage.setItem(key('client'),clientId)}catch{}
-let token='',connected=OPEN_ACCESS,session=null,statusData=null,gate={},run=null,reserved=null;
+const access=window.workstationLogin;
+let connected=OPEN_ACCESS,session=null,statusData=null,gate={},run=null,reserved=null;
 let working=false,polling=false,active=false,files=[],wave=null,target=null,lo=0,hi=0;
 let awaiting=false,skipped=new Set(),drag=null,generation=0;
 let comparison=null,comparing=false,reportKey=null;
-try{token=sessionStorage.getItem('v10-token')||''}catch{}
-connected=connected||!!token;
-$('auth').hidden=connected;
+if(access)connected=access.connect(()=>{connected=true;error(null);poll()});
 for(const id of ['zoom','budget','trials'])if(read(id))$(id).value=read(id);
 function error(e){
  const msg=e?(e.message||String(e)):'';
@@ -201,10 +200,10 @@ function error(e){
  $('reviewError').textContent=$('review').hidden?'':msg;
 }
 async function api(path,body,raw=false){
- const opt={cache:'no-store',headers:{Authorization:'Bearer '+token}};
+ const opt={cache:'no-store',headers:access?.headers()||{}};
  if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
  const r=await fetch('/api/'+path,opt);
- if(r.status===401){connected=false;$('auth').hidden=false;throw Error('Enter the server access token')}
+ if(r.status===401&&access){connected=false;access.required()}
  if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d.detail==='string'?d.detail:d.detail?.[0]?.msg||r.statusText)}
  return raw?r:r.json();
 }
@@ -755,11 +754,6 @@ $('queueMode').onchange=()=>action(async()=>{
 $('zoom').onchange=()=>{remember('zoom',$('zoom').value);if(target)select(target)};
 $('blind').onchange=()=>{if(target)select(target);else draw()};
 for(const id of ['budget','trials'])$(id).oninput=()=>{if($(id).checkValidity())remember(id,$(id).value);controls()};
-$('login').onsubmit=e=>{
- e.preventDefault();token=$('token').value;connected=true;
- try{sessionStorage.setItem('v10-token',token)}catch{}
- $('auth').hidden=true;error(null);poll();
-};
 $('createSession').onclick=()=>action(()=>start(null));
 $('sessionSelect').onchange=controls;
 $('resumeSession').onclick=()=>action(()=>start($('sessionSelect').value));

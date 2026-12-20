@@ -5,7 +5,17 @@ Run from the repository root in your Linux Python environment.
     python -m pip install -r event_workstation/requirements.txt
     python -m event_workstation
 
-Open [the workstation](http://127.0.0.1:8765/) and enter the printed token once per browser tab.
+Open [the workstation](http://127.0.0.1:8765/) on the server. From another computer,
+open the **Network address** printed in the terminal for the shared network.
+The server listens on all IPv4 interfaces by default. There is no login.
+Anyone who can reach the port can read recordings, change labels, start training
+and download models. The workstation leaves firewall and router settings unchanged.
+
+The default launch ignores previously saved access tokens. Existing commands with
+`--no-auth` still work. For local access only, add `--host 127.0.0.1`. To require
+a token explicitly, add `--auth`.
+
+
 Switch trainers with the top bar. The page finishes saving a submitted TAP decision
 and releases the recording before leaving. Choose **Resume** when you return.
 Training starts only when requested.
@@ -29,7 +39,7 @@ Stop other workstation processes using the same directories. In the original
 checkout the combined server uses these existing paths automatically.
 
 - `event_workstation/tap_v10_state/` holds TAP sessions, corrections and models.
-- `event_workstation/state/` holds the shared access token and the separate
+- `event_workstation/state/` holds the separate
   `lp_activity/` and `fit_check/` directories. The previous row review database stays separate.
 
 When switching checkouts, point the server at the original directories. Paths
@@ -41,7 +51,7 @@ are printed at startup. Check them before starting a new round.
 
 With only a custom `--state DIR`, the combined server keeps binary reviews in
 `DIR/tap_v10_state/`. With `--tap-only`, `--state DIR` still names the TAP directory itself.
-For remote access, forward the selected port over SSH as shown below.
+If direct access is unavailable, you can forward the selected port over SSH as shown below.
 Use `--port 8768` to keep an existing TAP tunnel.
 
 ## Binary TAP review
@@ -51,16 +61,14 @@ model selection and exports. To run **only** TAP on port 8768, use
 
     python -m event_workstation --tap-only
 
-Open http://127.0.0.1:8768 and enter the token printed by the server. For a trusted,
-firewalled LAN you can use `--host 0.0.0.0 --no-auth`. Anyone with access to that
-port can inspect recordings, edit labels and start jobs. Keep one server per
-state directory. This mode has its own `event_workstation/tap_v10_state/`
+Open http://127.0.0.1:8768 locally or use a printed network address.
+Keep one server per state directory. This mode has its own `event_workstation/tap_v10_state/`
 and serves only the TAP workflow. Use `--state <fresh-directory>` to start a
 separate label set. A named session tracks one reviewer and a resume position.
 Reviewers share corrections and reserve different recordings.
 
-For a remote Ubuntu server, run the workstation with its default loopback
-address. In VS Code Remote SSH, forward port 8768 in the Ports panel.
+For SSH-only access to a remote Ubuntu server, start the workstation with
+`--host 127.0.0.1`. In VS Code Remote SSH, forward port 8768 in the Ports panel.
 Alternatively, run this in Windows PowerShell and enter the same SSH destination
 you normally use. Keep the PowerShell window open.
 
@@ -256,30 +264,10 @@ From the repo root on Ubuntu, in your existing Python venv:
     python -m pip install -r event_workstation/requirements.txt
     python -m event_workstation --legacy-ui
 
-Python serves the browser UI and an authenticated API on 127.0.0.1:8765.
-On first startup, the web server immediately launches a background inventory,
-contact screening, candidate generation and initial teacher job. Use the
-printed access token. It is persisted in event_workstation/state/access-token
-(mode 600), so no need to regenerate it at every restart. Do not share it.
-
-On your own Mac or Windows, open a second local terminal and forward the port
-through the same SSH hostname and username you already use:
-
-    ssh -N -L 8765:127.0.0.1:8765 root@YOUR_SERVER
-
-Then open http://127.0.0.1:8765 in Chrome.
-
-For direct access on a trusted network with port 8765 restricted to your own
-client by the server firewall, skip SSH forwarding and use:
-
-    python -m event_workstation --legacy-ui --host 0.0.0.0 --no-auth
-
-Open http://YOUR_SERVER_IP:8765/ in Chrome. No token or login in this mode.
-Anyone who can reach the port can read recordings, alter labels and start
-training; never expose this mode to the public internet. Omit --no-auth to
-keep token authentication. Bare HTTP is not encrypted. No Flutter, Node, separate web hosting,
-Cloudflare or GitHub Pages is required. Use HTTPS if exposing remotely through
-a managed proxy instead; never expose the bare HTTP service publicly.
+The legacy mode uses the same open access settings on port 8765. On first
+startup it launches a background inventory, contact screening, candidate
+generation and an initial teacher job. Open the local or network link printed
+in the terminal. Use `--host 127.0.0.1` if you connect through an SSH tunnel.
 
 If port 8765 is occupied by the old V1 process, Ctrl+C that old process first,
 or use --port 8767 and forward 8767 instead. Use --state to create separate
@@ -350,7 +338,7 @@ production-ready without independent physical events and real device testing.
 
 ## State
 
-event_workstation/state is gitignored; it contains database, token, logs,
+The ignored `event_workstation/state` directory contains the database, logs,
 teacher rounds, immutable student event snapshots, model and C exports.
 Back up SQLite consistently and preserve manifest/roadmap. A changed source
 manifest or roadmap requires a new state (never silently remap decisions).
@@ -629,7 +617,7 @@ worker log and compare ranked model metrics. Select an earlier run, copy its
 server path, copy a C header, open a JSON report, download individual artifacts
 or download models.zip. File access is read-only and limited to known run IDs
 and allowed artifact names; temporary training matrices and symbolic links
-are excluded. The existing authentication/no-auth server mode applies.
+are excluded. The same server access settings apply.
 
 ### Investigating poor device recall
 Run `python -m event_workstation.diagnose > tap_diagnosis.json` from the

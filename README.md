@@ -11,7 +11,9 @@ python -m pip install -r event_workstation/requirements.txt
 python -m event_workstation
 ```
 
-Open [the workstation](http://127.0.0.1:8765/) and enter the printed token once.
+Open [the workstation](http://127.0.0.1:8765/) on the server or use the network
+address printed at startup from another machine. Access is open by default.
+Anyone who can reach the port can view recordings, edit labels and run training.
 Choose **TAP** for binary contact review and training, **Muscle activity** for
 three-channel PSD regression or **Fit check** for electrode contact quality.
 See [setup, existing reviews and remote access](event_workstation/README.md).

@@ -14,7 +14,7 @@ python -m event_workstation
 ```
 
 Open [Muscle activity](http://127.0.0.1:8765/muscle-activity) in the combined workstation.
-Enter the printed token if prompted. See [remote access and storage](README.md).
+On another machine use the printed network address. See [access and storage](README.md).
 The isolated `--tap-only` mode serves just the TAP page.
 
 1. Choose **Auto-label & train** after upgrading. V1/V2 caches stay on disk. The workstation rejects them for PSD training and download. The default run uses 40 Optuna trials.
