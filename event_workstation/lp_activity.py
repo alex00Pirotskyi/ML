@@ -299,11 +299,16 @@ def train(state,trials=TRIALS,progress=lambda **kw:None,*,replay_data=None):
         feature_policy="PSD only. Per-channel causal dB changes and relative levels. Fold-local RFE.",
         targets="Smoothed PSD dB over each channel floor, mapped to a continuous 0..1 index",
         db_knots=teacher.DB_KNOTS,levels=teacher.LEVELS,
-        note="Agreement with offline EMG estimates. No force sensor or independent muscle-strength labels.")
+        note="Sample metrics compare the base model with offline PSD estimates. Streaming replay includes contact checks and sustained level calibration. No force reference.")
     if replay_data is not None:
         from .activity_replay import evaluate
+        from .activity_contact_replay import evaluate_contact
         progress(stage="Replay compiled firmware on held-out recordings", current=0, total=1)
         report["replay"] = evaluate(header, replay_data, records=manifest["recordings"], stress=True)
+        # Contact protocols are optional in small custom training sets.
+        if all(manifest["groups"].get(k) for k in ("CONNECTED", "DISCONNECTED")):
+            progress(stage="Check simulated loss of contact", current=0, total=1)
+            report["contact_replay"] = evaluate_contact(header, replay_data)
     atomic_json(out/"report.json",report)
     atomic_json(state/"latest_model.json",report)
     return report

@@ -12,8 +12,16 @@ typedef struct {
     float last, older, fast, slow, anchor, zone[4];
 } lp_psd_channel_t;
 
+/* Only the streaming API supplies contact decisions. Training and the
+ * feature-array API operate on the underlying ungated regression. */
+typedef struct {
+    float previous_db, previous_low, level, variation, low, middle, noise;
+    uint8_t seen, blocked, recovery, fit_bad, latched;
+} lp_activity_contact_t;
+
 typedef struct {
     lp_psd_channel_t channel[3];
+    lp_activity_contact_t contact[3];
     uint16_t previous[3][5];
     uint8_t initialized;
     float cache[3][LP_PSD_COUNT];
@@ -133,7 +141,7 @@ static inline void lp_psd_step(lp_activity_state_t *s, const uint16_t raw[3][5],
         }
     s->initialized = 1;
     for (unsigned c = 0; c < 3; ++c) {
-        if (fresh) lp_psd_update(&s->channel[c], raw[c], s->cache[c]);
+        if (fresh && !s->contact[c].blocked) lp_psd_update(&s->channel[c], raw[c], s->cache[c]);
         for (unsigned j = 0; j < LP_PSD_COUNT; ++j) features[c][j] = s->cache[c][j];
     }
 }

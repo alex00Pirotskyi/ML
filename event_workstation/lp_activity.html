@@ -51,9 +51,9 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 <!-- workstation-nav -->
 <main>
 <header>
- <div class="source">PSD ONLY · 3 CHANNELS · V3</div>
+ <div class="source">PSD ONLY · 3 CHANNELS · FIRMWARE V4</div>
  <div class="bar"><h1 class="grow">Muscle activity</h1><span class="limit">20 KiB model limit</span></div>
- <p>Each electrode gets a score from 0 at rest to 1 for strong activity relative to its baseline. Both labels and predictions use only EMG power spectra (PSD).</p>
+ <p>Each electrode gets a score from 0 at rest to 1 for strong activity relative to its baseline. The model uses EMG power spectra (PSD). The firmware can also use FIT CHECK to suppress disconnected electrodes.</p>
 </header>
 <!-- workstation-login -->
 <div class="error" id="error" role="alert"></div><div class="error" id="connectionError" role="alert"></div><p id="pipelineNotice" role="status"></p>
@@ -73,10 +73,10 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 </section>
 <section id="model" class="card" hidden>
  <div class="bar"><h2 class="grow">Held-out results</h2><button id="header" class="primary">Download LP_ACTIVITY.h</button></div>
- <p class="firmware small"><strong>Firmware setup</strong> · Call <code>lp_activity_reset()</code> at stream start and after refitting the band. From the same C file, run <code>lp_activity_predict_probabilities(&amp;m_feat_core, out)</code> once per new EMG frame before PSD mean subtraction. Stay relaxed for the first second to establish a baseline.</p>
+ <p class="firmware small"><strong>Firmware setup</strong> · Call <code>lp_activity_reset()</code> at stream start and after refitting. Stay relaxed for the first second. Use raw log PSD codes before any averaging over FFT bins. If FIT CHECK is available, compute it first and pass its unscaled 0–1 outputs to <code>lp_activity_predict_with_fit(&amp;m_feat_core, fit, out)</code>. Otherwise use <code>lp_activity_predict_probabilities(&amp;m_feat_core, out)</code>. Call one predictor per fresh frame from the same C file as reset.</p>
  <p id="evaluation"></p>
  <div class="metrics" id="focusMetrics"></div>
- <p class="small">Recall measures how often predictions reach 0.15 on active channel samples. Soft press recall uses labels of at least 0.15 in soft recordings. Weak activity spans 0.15 to below 0.40 across all recordings. Rest labels are at most 0.08.</p>
+ <p class="small">These sample metrics measure the base model before contact checks and sustained level adjustment. Recall counts predictions reaching 0.15 on active samples. Soft press recall uses labels of at least 0.15 in soft recordings. Weak activity spans 0.15 to below 0.40 across all recordings. Rest labels are at most 0.08.</p>
  <details>
   <summary>Activity by group</summary>
   <div class="scroll"><table>
@@ -86,10 +86,17 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
  </details>
  <section id="replay" hidden>
   <h2>Firmware replay</h2>
-  <p class="small">Responses in 800 ms windows on reserved recordings, with no contact mask. Two consecutive frames on the same electrode must reach 0.15 within 65 ms of each other.</p>
+  <p class="small">Responses in 800 ms windows with the built-in PSD contact checks and sustained level adjustment. External FIT CHECK is off in replay. Two consecutive frames on the same electrode must reach 0.15 within 65 ms of each other.</p>
   <div class="metrics" id="responses"></div>
   <p class="small" id="timing"></p>
   <p class="small" id="stress"></p>
+  <div class="metrics" id="holdLevels"></div>
+  <p class="small">Each hold value is the median two-frame peak across windows 1 to 1.8 seconds into a press. Levels depend on band placement and wearer.</p>
+  <div id="contactReport" hidden>
+   <h2>Loss of contact</h2>
+   <div class="metrics" id="contactRates"></div>
+   <p class="small">Share of frames reaching 0.80 on any electrode after the first second. These tests join separate recordings at a simulated disconnect. The table test has no wearer. The disconnected test may have some electrodes still touching skin.</p>
+  </div>
  </section>
  <div class="metrics" id="metrics"></div>
  <div class="metrics compact" id="channelMetrics"></div>
@@ -189,6 +196,17 @@ function showModel(m){
   $('timing').textContent='Onset spans 300 ms before to 500 ms after pointer down. Soft press recordings cover '+
    count(soft?.participant_groups)+' participant groups. A held finger can be electrically quiet.'+
    (replay.skipped_sources?' Skipped '+count(replay.skipped_sources)+' missing, changed or untimed recordings.':'');
+  const late=replay.late_groups||{};
+  $('holdLevels').replaceChildren(...['SOFT','MID','STRONG'].map(k=>
+   metric(k[0]+k.slice(1).toLowerCase()+' hold level',fixed(late[k+'_LONG_PRESS']?.median_peak))));
+  const contact=m.contact_replay?.groups;
+  $('contactReport').hidden=!contact;
+  if(contact){
+   const high=k=>{const x=contact[k]?.after_1s?.pct_at_least_080;return x==null?'—':x.toFixed(1)+'%'};
+   $('contactRates').replaceChildren(
+    metric('Disconnected · high activity',high('DISCONNECTED')),metric('On table · high activity',high('TABLE'))
+   );
+  }
   const stress=replay.gain_stress;
   $('stress').textContent=stress?'Mean score change under simulated gain · half power '+
    fixed(stress['0.5']?.mean_absolute_change)+' · double power '+fixed(stress['2.0']?.mean_absolute_change)+
@@ -209,7 +227,7 @@ function showModel(m){
  const parity=m.c_parity||{};
  $('validation').textContent=[
   'One model runs separately on each channel. Training keeps valid channels from '+count(m.partial_development_rows)+' partially labeled rows.',
-  'C parity '+(parity.status||'unavailable')+(parity.max_abs_error!=null?' (max error '+Number(parity.max_abs_error).toPrecision(3)+')':'')+'.',
+  'Base C parity '+(parity.status||'unavailable')+(parity.max_abs_error!=null?' (max error '+Number(parity.max_abs_error).toPrecision(3)+')':'')+'.',
   'Budget '+count(m.budget_bytes)+' B.',
   parity.cortex_m4f_bytes!=null?'Cortex-M4F object estimate '+count(parity.cortex_m4f_bytes)+' B.':'Cortex-M4F size unavailable.',
   parity.cortex_m4f_bss_bytes!=null?'Static RAM '+count(parity.cortex_m4f_bss_bytes)+' B.':'',
@@ -294,7 +312,7 @@ async function download(name){
   const blob=await r.blob();
   if(name==='LP_ACTIVITY.h'){
    const text=await blob.text();
-   if(!text.includes('Task: MULTI_OUTPUT_REGRESSOR')||!text.includes('lp_activity_predict_activity(')||!text.includes('lp_activity_reset('))throw Error('Invalid PSD activity header');
+   if(!text.includes('Task: MULTI_OUTPUT_REGRESSOR')||!text.includes('lp_activity_predict_activity(')||!text.includes('lp_activity_reset(')||!text.includes('LP_ACTIVITY_RUNTIME_VERSION 4'))throw Error('Invalid PSD activity header');
    const url=URL.createObjectURL(new Blob([text],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return
   }
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)

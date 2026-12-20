@@ -21,9 +21,12 @@ def _case(path, family="lgbm"):
     (path / "feature_schema.json").write_text(json.dumps({"feature_map": mapping}))
     rng = np.random.default_rng(815)
     raw = rng.integers(150, 480, size=(300, 3, 5), dtype=np.uint16)
-    raw[70:115, 0] *= 10
-    raw[130:175, 1] *= 4
-    raw[235:280, 2] *= 18
+    # Ramps reflect a physiological rise. Abrupt >11 dB steps are tested
+    # separately as contact changes.
+    for i, peak in enumerate((10, 4, 18)):
+        start = (70, 130, 235)[i]
+        power = np.interp(np.arange(45), [0, 10, 34, 44], [1, peak, peak, 1])
+        raw[start:start+45, i] = (raw[start:start+45, i] * power[:, None]).astype(np.uint16)
     raw[164] = raw[163]
     frame = pd.DataFrame(raw.reshape(len(raw), -1), columns=psd.RAW)
     x = psd.extract(frame)[:, :, slots]
@@ -62,9 +65,17 @@ def test_activity_shared_tree_and_compiled_firmware_api(tmp_path, family):
     build.mkdir()
     replay = compile_replay(header, build)
     out = np.empty((len(raw), 3), np.float32)
+    # Independent calculation of the streaming calibration. The array API
+    # exposes the original regressor and is checked separately during export.
+    context = psd.extract(pd.DataFrame(raw.reshape(len(raw), -1), columns=psd.RAW))
+    u = np.minimum(context[:, :, 11], context[:, :, 5] + context[:, :, 10] - context[:, :, 0])
+    mapped = np.interp(u, [6.25, 9, 12, 16, 21], [.15, .40, .75, .93, 1.])
+    base = args[-1]
+    expected = base + np.clip((base-.15)/.15, 0., 1.)*np.maximum(0., mapped-base)
+    expected[:45] = 0
     for _ in range(2):
         replay(len(raw), raw, out)
-        np.testing.assert_allclose(out, args[-1], atol=7.5e-5)
+        np.testing.assert_allclose(out, expected, atol=7.5e-5)
     assert np.ptp(out, axis=1).max() > 0.5
     assert np.all((out >= 0) & (out <= 1))
 
@@ -164,12 +175,14 @@ def test_packaged_psd_model_matches_its_validation_and_orders_known_power_levels
     assert report["c_parity"]["cortex_m4f_bytes"] <= activity.MAX_BYTES
     assert report["teacher_version"] == activity.teacher.VERSION
     assert Path(psd.__file__).with_suffix(".h").read_text() in header.read_text()
+    assert Path(psd.__file__).with_name("activity_runtime.h").read_text() in header.read_text()
     assert "p_core->wl" not in header.read_text() and "cload_lite" not in header.read_text()
     run = compile_replay(header, tmp_path)
     rng = np.random.default_rng(123)
     raw = rng.integers(180, 220, size=(240, 3, 5), dtype=np.uint16)
-    raw[100:150, 1] *= 7
-    raw[100:150, 2] *= 45
+    for c, limit in [(1, 7), (2, 45)]:
+        ramp = np.interp(np.arange(50), [0, 10, 39, 49], [0, 1, 1, 0])
+        raw[100:150, c, 1:] = (raw[100:150, c, 1:] * limit**ramp[:, None]).astype(np.uint16)
     scores = np.empty((len(raw), 3), np.float32)
     run(len(raw), raw, scores)
     quiet, soft, strong = np.median(scores[110:145], axis=0)

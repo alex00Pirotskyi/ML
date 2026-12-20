@@ -158,7 +158,7 @@ def evaluate(header, data=activity.DATA, *, stress=False, records=None):
                   protocol="Fold 0. Two consecutive frames on the same electrode, at most 65 ms apart. "
                            "From -300 to +500 ms around pointer down, or 800 ms at connected rest. "
                            "Late windows cover +1000 to +1800 ms on presses lasting at least 1800 ms. "
-                           "First second excluded. No contact mask. Pointer timing is a proxy only.",
+                           "First second excluded. Embedded contact checks only. Pointer timing is a proxy.",
                   groups=_summarize(KINDS, onset), late_groups=_summarize(KINDS[1:], late))
     if stress and shifts:
         report["gain_stress"] = {}

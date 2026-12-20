@@ -26,6 +26,7 @@ def _adapter(selected, size):
             raise ValueError(f"Invalid per-channel PSD feature: {name}")
         loads.append(f"        features[{j}] = context[channel][{int(match[1])}];")
     kernel = Path(__file__).with_name("activity_psd.h").read_text()
+    runtime = Path(__file__).with_name("activity_runtime.h").read_text()
     return f"""
 /* Task: MULTI_OUTPUT_REGRESSOR. The same scalar ensemble is reused three times.
  * LP_ACTIVITY_SCALAR_INPUTS is per channel. Array input is CH1, then CH2, then CH3,
@@ -75,11 +76,13 @@ LP_ACTIVITY_FORCE_INLINE int lp_activity_predict_probabilities_array(
 #error "LP activity requires the five original EMG PSD zones"
 #endif
 {kernel}
+{runtime}
 
 /* Supply one reset state per sensor stream. Update once per fresh EMG
  * spectrum, with the original log codes before PSD mean subtraction. */
-LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_state(
-    lp_activity_state_t *state, const t_core* p_core, float out[LP_ACTIVITY_NUM_OUTPUTS])
+LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_state_and_fit(
+    lp_activity_state_t *state, const t_core* p_core, const float *fit,
+    float out[LP_ACTIVITY_NUM_OUTPUTS])
 {{
     if (out == 0) return;
     if (state == 0 || p_core == 0) {{
@@ -90,16 +93,38 @@ LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_state(
     uint16_t raw[3][5];
     for (unsigned c = 0; c < 3; ++c)
         for (unsigned z = 0; z < 5; ++z) raw[c][z] = p_core->emg_psd[0][c][z];
+    int fresh = !state->initialized;
+    for (unsigned c = 0; c < 3; ++c)
+        for (unsigned z = 0; z < 5; ++z)
+            fresh |= state->previous[c][z] != raw[c][z];
+    if (fresh)
+        for (unsigned c = 0; c < 3; ++c)
+            lp_activity_contact_step(state, c, raw[c], fit);
+    unsigned lost = 0;
+    for (unsigned c = 0; c < 3; ++c)
+        lost += state->contact[c].blocked || (fit && !(fit[c] > .20f && fit[c] <= 1.f));
     float context[3][LP_PSD_COUNT];
     lp_psd_step(state, raw, context);
     float features[LP_ACTIVITY_SCALAR_INPUTS];
     for (unsigned channel = 0; channel < LP_ACTIVITY_NUM_OUTPUTS; ++channel) {{
+        if (lost >= 2 || state->contact[channel].blocked || state->channel[channel].count < 46 ||
+            (fit && !(fit[channel] > .20f && fit[channel] <= 1.f))) {{
+            out[channel] = 0.f;
+            continue;
+        }}
 {chr(10).join(loads)}
         if (!lp_activity_channel(features, out + channel)) {{
             lp_activity_invalid(out);
             return;
         }}
+        out[channel] = lp_activity_level(out[channel], context[channel]);
     }}
+}}
+
+LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_state(
+    lp_activity_state_t *state, const t_core* p_core, float out[LP_ACTIVITY_NUM_OUTPUTS])
+{{
+    lp_activity_predict_with_state_and_fit(state, p_core, 0, out);
 }}
 
 /* Single-stream convenience API. Call both functions from the same C file.
@@ -109,6 +134,13 @@ static lp_activity_state_t lp_activity_default_state;
 LP_ACTIVITY_FORCE_INLINE void lp_activity_reset(void)
 {{
     lp_psd_reset(&lp_activity_default_state);
+}}
+
+/* fit[c] is FIT_3CH in [0,1], high means connected. Call only one API per frame. */
+LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_fit(
+    const t_core* p_core, const float fit[3], float out[LP_ACTIVITY_NUM_OUTPUTS])
+{{
+    lp_activity_predict_with_state_and_fit(&lp_activity_default_state, p_core, fit, out);
 }}
 
 LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_probabilities(
@@ -172,7 +204,7 @@ def _core_size(build, selected):
         '#define isfinite(x) __builtin_isfinite(x)\n#endif\n'
         '#include "LP_ACTIVITY.h"\n'
         'void reset(void){lp_activity_reset();}\n'
-        'void check(const t_core *p, float *out){lp_activity_predict_activity(p, out);}\n')
+        'void check(const t_core *p, const float *fit, float *out){lp_activity_predict_with_fit(p, fit, out);}\n')
     _compile(build, ["-DLEAN_LITE_HOST", "-c", "firmware_tu.c", "-o", "core.o"])
     size = shutil.which("size") or shutil.which("llvm-size")
     host = host_bss = None
@@ -238,7 +270,8 @@ def export_activity(artifact, info, out, selected, validation_x, expected, budge
                   core_adapter_feature_array_bytes=4 * len(selected),
                   core_adapter_psd_arrays_bytes=3 * (5 * 2 + psd.COUNT * 4),
                   core_input="Original emg_psd[0] log codes (3 channels x 5 zones), once per new EMG frame",
-                  core_reset_function="lp_activity_reset",
+                  core_reset_function="lp_activity_reset", core_fit_function="lp_activity_predict_with_fit",
+                  runtime_version=4, array_scope="Base regression before contact and sustained level processing",
                   core_state_function="lp_activity_predict_with_state",
                   array_function="lp_activity_predict_probabilities_array",
                   core_function="lp_activity_predict_probabilities",

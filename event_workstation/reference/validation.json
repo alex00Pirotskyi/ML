@@ -196,20 +196,14 @@
     "samples": 2048,
     "max_abs_error": 4.7618132903437527e-07,
     "nonfinite_rejected": true,
-    "object_bytes": 16739,
-    "object_bss_bytes": 1016,
-    "cortex_m4f_bytes": 16258,
-    "cortex_m4f_bss_bytes": 1016,
+    "object_bytes": 18372,
+    "object_bss_bytes": 1124,
+    "cortex_m4f_bytes": 17786,
+    "cortex_m4f_bss_bytes": 1124,
     "cross_compile_error": null,
     "object_scope": "Standalone -Os t_core predictor and reset, code and constants before linking. BSS reported separately. Excludes stack and caller-owned t_core.",
-    "raw_frame_parity": {
-      "frames": 47436,
-      "recordings": 33,
-      "max_abs_error": 5.886666413212893e-07,
-      "mean_abs_error": 4.1742499021298585e-08,
-      "samples_over_75ppm": 0
-    },
-    "standalone_arm_stack_bytes": 340
+    "scope": "Array parity is for base regression. Firmware replay includes contact checks and sustained-level mapping.",
+    "standalone_arm_stack_bytes": 416
   },
   "export": {
     "output_path": "LP_ACTIVITY.h",
@@ -305,14 +299,17 @@
     "core_adapter_psd_arrays_bytes": 222,
     "core_input": "Original emg_psd[0] log codes (3 channels x 5 zones), once per new EMG frame",
     "core_reset_function": "lp_activity_reset",
+    "core_fit_function": "lp_activity_predict_with_fit",
+    "runtime_version": 4,
+    "array_scope": "Base regression before contact and sustained level processing",
     "core_state_function": "lp_activity_predict_with_state",
     "array_function": "lp_activity_predict_probabilities_array",
     "core_function": "lp_activity_predict_probabilities",
     "array_only_macro": "LP_ACTIVITY_ARRAY_ONLY",
     "finite_input_policy": "failure_status_and_all_nan_outputs"
   },
-  "run": "20261220-115308-6c361205e9af",
-  "label_run": "20261220-115154-5f7d723c1fa8",
+  "run": "20261220-160431-8a0efc20196b",
+  "label_run": "20261220-160411-830d35a18c96",
   "label_version": 3,
   "teacher_version": "psd-weighted-db-v3",
   "pipeline": "lp-activity-v3",
@@ -323,7 +320,7 @@
   ],
   "budget_bytes": 20480,
   "trials": 40,
-  "header_sha256": "42c8a9145da33d9ad0f741b0fd2dd94885ac84cbe27429d47ef04c73df327f62",
+  "header_sha256": "d59b65143eb0f15d02eb7509c6735379430a3067ecadaf1b373b9608624eccce",
   "complete_development_rows": 220883,
   "partial_development_rows": 8881,
   "fold_policy": "LP research participant groups, fold 0 reserved for final evaluation",
@@ -343,12 +340,12 @@
     0.6,
     1.0
   ],
-  "note": "Agreement with offline EMG estimates. No force sensor or independent muscle-strength labels.",
+  "note": "Sample metrics compare the base model with offline PSD estimates. Streaming replay includes contact checks and sustained level calibration. No force reference.",
   "replay": {
     "skipped_sources": 0,
-    "header_sha256": "42c8a9145da33d9ad0f741b0fd2dd94885ac84cbe27429d47ef04c73df327f62",
+    "header_sha256": "d59b65143eb0f15d02eb7509c6735379430a3067ecadaf1b373b9608624eccce",
     "threshold": 0.15,
-    "protocol": "Fold 0. Two consecutive frames on the same electrode, at most 65 ms apart. From -300 to +500 ms around pointer down, or 800 ms at connected rest. Late windows cover +1000 to +1800 ms on presses lasting at least 1800 ms. First second excluded. No contact mask. Pointer timing is a proxy only.",
+    "protocol": "Fold 0. Two consecutive frames on the same electrode, at most 65 ms apart. From -300 to +500 ms around pointer down, or 800 ms at connected rest. Late windows cover +1000 to +1800 ms on presses lasting at least 1800 ms. First second excluded. Embedded contact checks only. Pointer timing is a proxy.",
     "groups": {
       "CONNECTED": {
         "recordings": 12,
@@ -365,7 +362,7 @@
         "windows": 49,
         "skipped": 0,
         "responses": 47,
-        "median_peak": 0.4943523108959198,
+        "median_peak": 0.6056147813796997,
         "fraction": 0.9591836734693877
       },
       "MID_LONG_PRESS": {
@@ -373,18 +370,18 @@
         "participant_groups": 2,
         "windows": 54,
         "skipped": 0,
-        "responses": 54,
-        "median_peak": 0.8027679920196533,
-        "fraction": 1.0
+        "responses": 53,
+        "median_peak": 0.9437602162361145,
+        "fraction": 0.9814814814814815
       },
       "STRONG_LONG_PRESS": {
         "recordings": 7,
         "participant_groups": 2,
         "windows": 49,
         "skipped": 0,
-        "responses": 49,
-        "median_peak": 0.658616304397583,
-        "fraction": 1.0
+        "responses": 48,
+        "median_peak": 0.9361840486526489,
+        "fraction": 0.9795918367346939
       }
     },
     "late_groups": {
@@ -393,18 +390,18 @@
         "participant_groups": 2,
         "windows": 49,
         "skipped": 0,
-        "responses": 29,
+        "responses": 28,
         "median_peak": 0.19059574604034424,
-        "fraction": 0.5918367346938775
+        "fraction": 0.5714285714285714
       },
       "MID_LONG_PRESS": {
         "recordings": 7,
         "participant_groups": 2,
         "windows": 53,
         "skipped": 0,
-        "responses": 51,
-        "median_peak": 0.5148827433586121,
-        "fraction": 0.9622641509433962
+        "responses": 43,
+        "median_peak": 0.9456864595413208,
+        "fraction": 0.8113207547169812
       },
       "STRONG_LONG_PRESS": {
         "recordings": 7,
@@ -412,23 +409,74 @@
         "windows": 48,
         "skipped": 0,
         "responses": 35,
-        "median_peak": 0.513007402420044,
+        "median_peak": 0.9463072121143341,
         "fraction": 0.7291666666666666
       }
     },
     "gain_stress": {
       "0.5": {
         "channels": 137649,
-        "mean_absolute_change": 0.0029627345502376556,
-        "p95_absolute_change": 0.018302559852600098
+        "mean_absolute_change": 0.007904661819338799,
+        "p95_absolute_change": 0.0263921320438385
       },
       "2.0": {
         "channels": 137649,
-        "mean_absolute_change": 0.0018121316097676754,
-        "p95_absolute_change": 0.013112664222717285
+        "mean_absolute_change": 0.00566289434209466,
+        "p95_absolute_change": 0.014972218312323093
       }
     },
     "channel_permutation_exact": true
+  },
+  "contact_replay": {
+    "header_sha256": "d59b65143eb0f15d02eb7509c6735379430a3067ecadaf1b373b9608624eccce",
+    "split": "reserved",
+    "protocol": "Synthetic splice from CONNECTED to a separate recording without reset. Split applies to DISCONNECTED only, where at least one channel is off. TABLE uses all fully off recordings. Percentages pool frame maxima over three channels. Hot pairs require the same electrode at or above 0.80 twice within 65 ms.",
+    "groups": {
+      "DISCONNECTED": {
+        "recordings": 12,
+        "participant_groups": 4,
+        "matched_person_orientation": 12,
+        "matched_person_only": 0,
+        "unmatched_person": 0,
+        "worst_first_250ms": 0.412579745054245,
+        "after_250ms": {
+          "frames": 5383,
+          "two_frame_hot_recordings": 0,
+          "median_max": 0.0,
+          "pct_at_least_080": 0.0,
+          "pct_at_least_015": 8.099572728961546
+        },
+        "after_1s": {
+          "frames": 4960,
+          "two_frame_hot_recordings": 0,
+          "median_max": 0.0,
+          "pct_at_least_080": 0.0,
+          "pct_at_least_015": 7.983870967741935
+        }
+      },
+      "TABLE": {
+        "recordings": 9,
+        "participant_groups": 1,
+        "matched_person_orientation": 9,
+        "matched_person_only": 0,
+        "unmatched_person": 0,
+        "worst_first_250ms": 0.0,
+        "after_250ms": {
+          "frames": 4019,
+          "two_frame_hot_recordings": 0,
+          "median_max": 0.0,
+          "pct_at_least_080": 0.0,
+          "pct_at_least_015": 0.0
+        },
+        "after_1s": {
+          "frames": 3712,
+          "two_frame_hot_recordings": 0,
+          "median_max": 0.0,
+          "pct_at_least_080": 0.0,
+          "pct_at_least_015": 0.0
+        }
+      }
+    }
   },
   "search_parameters": {
     "width": 12,
@@ -600,7 +648,7 @@
     "conflicts": 0,
     "failed": 0,
     "recordings": 2313,
-    "base_commit": "1baa92999f0f7dba4b84da4dd9f7fefdebd110cc"
+    "base_commit": "4d3409df06cc600f600c85513d012fea1c77bbad"
   },
   "environment": {
     "Python": "3.12",
@@ -610,26 +658,29 @@
     "clang": "19.1.7",
     "LP_ACTIVITY_THREADS": 2
   },
-  "v2_replay": {
-    "header_sha256": "3efdf90c75c99b416e4af5a5749f8c715a45517d3542dfe39253bc0f13151210",
+  "v3_replay": {
+    "skipped_sources": 0,
+    "header_sha256": "42c8a9145da33d9ad0f741b0fd2dd94885ac84cbe27429d47ef04c73df327f62",
     "threshold": 0.15,
-    "protocol": "Fold 0. Two consecutive frames on the same electrode, at most 65 ms apart. From -300 to +500 ms around pointer down, or 800 ms at connected rest. Late windows +1000 to +1800 ms for holds >=1800 ms. Press starts >=1300 ms. First second excluded. No contact mask. Pointer timing is a proxy only.",
+    "protocol": "Fold 0. Two consecutive frames on the same electrode, at most 65 ms apart. From -300 to +500 ms around pointer down, or 800 ms at connected rest. Late windows cover +1000 to +1800 ms on presses lasting at least 1800 ms. First second excluded. No contact mask. Pointer timing is a proxy only.",
     "groups": {
       "CONNECTED": {
         "recordings": 12,
         "participant_groups": 4,
         "windows": 132,
         "skipped": 0,
-        "responses": 6,
-        "fraction": 0.045454545454545456
+        "responses": 10,
+        "median_peak": 0.02252293936908245,
+        "fraction": 0.07575757575757576
       },
       "SOFT_LONG_PRESS": {
         "recordings": 7,
         "participant_groups": 2,
         "windows": 49,
         "skipped": 0,
-        "responses": 49,
-        "fraction": 1.0
+        "responses": 47,
+        "median_peak": 0.4943523108959198,
+        "fraction": 0.9591836734693877
       },
       "MID_LONG_PRESS": {
         "recordings": 7,
@@ -637,6 +688,7 @@
         "windows": 54,
         "skipped": 0,
         "responses": 54,
+        "median_peak": 0.8027679920196533,
         "fraction": 1.0
       },
       "STRONG_LONG_PRESS": {
@@ -645,406 +697,213 @@
         "windows": 49,
         "skipped": 0,
         "responses": 49,
+        "median_peak": 0.658616304397583,
         "fraction": 1.0
-      },
-      "SOFT_LONG_PRESS_LATE": {
+      }
+    },
+    "late_groups": {
+      "SOFT_LONG_PRESS": {
         "recordings": 7,
         "participant_groups": 2,
         "windows": 49,
         "skipped": 0,
-        "responses": 35,
-        "fraction": 0.7142857142857143
+        "responses": 29,
+        "median_peak": 0.19059574604034424,
+        "fraction": 0.5918367346938775
       },
-      "MID_LONG_PRESS_LATE": {
+      "MID_LONG_PRESS": {
         "recordings": 7,
         "participant_groups": 2,
         "windows": 53,
         "skipped": 0,
-        "responses": 48,
-        "fraction": 0.9056603773584906
+        "responses": 51,
+        "median_peak": 0.5148827433586121,
+        "fraction": 0.9622641509433962
       },
-      "STRONG_LONG_PRESS_LATE": {
+      "STRONG_LONG_PRESS": {
         "recordings": 7,
         "participant_groups": 2,
         "windows": 48,
         "skipped": 0,
-        "responses": 45,
-        "fraction": 0.9375
+        "responses": 35,
+        "median_peak": 0.513007402420044,
+        "fraction": 0.7291666666666666
       }
     },
-    "commit": "1baa92999f0f7dba4b84da4dd9f7fefdebd110cc"
+    "gain_stress": {
+      "0.5": {
+        "channels": 137649,
+        "mean_absolute_change": 0.0029627345502376556,
+        "p95_absolute_change": 0.018302559852600098
+      },
+      "2.0": {
+        "channels": 137649,
+        "mean_absolute_change": 0.0018121316097676754,
+        "p95_absolute_change": 0.013112664222717285
+      }
+    },
+    "channel_permutation_exact": true
   },
-  "development_comparison": {
-    "protocol": "Out-of-fold development replay, folds 1 through 4, fold 0 excluded. Hyperparameters selected on these development folds, so exploratory. No contact mask. Each response requires 2 adjacent frames on the same electrode at most 65 ms apart, scoring >=0.15. Peak is max over electrodes and frame pairs of minimum score in pair. Connected windows every 800 ms after 1s. Press onset -300 to +500 ms, min 400 ms press. Late +1000 to +1800 ms, min 1800 ms press. Press starts >=1300 ms. Matched windows use PSD timestamps for both versions.",
-    "threshold": 0.15,
-    "v2": {
-      "sampling": "all known training electrodes outside fold 0 and the validation fold",
-      "params": {
-        "n_estimators": 94,
-        "num_leaves": 14,
-        "learning_rate": 0.05128232960032094,
-        "min_child_samples": 42,
-        "reg_lambda": 1.2245746612967856,
-        "colsample_bytree": 0.6937204660998925
-      },
-      "search_params": {
-        "width": 24,
-        "num_leaves": 14,
-        "capacity": 0.8653184879459721,
-        "learning_rate": 0.05128232960032094,
-        "min_child_samples": 42,
-        "reg_lambda": 1.2245746612967856,
-        "colsample_bytree": 0.6937204660998925,
-        "weak_boost": 2.416519521350276
-      },
-      "folds": {
-        "1": {
-          "fit_electrodes": 441684,
-          "fit_groups": 33,
-          "feature_indices": [
-            0,
-            2,
-            3,
-            5,
-            6,
-            10,
-            11,
-            12,
-            13,
-            14,
-            15,
-            16,
-            17,
-            33,
-            34,
-            35,
-            45,
-            46,
-            47,
-            52,
-            55,
-            58,
-            64,
-            66
-          ]
+  "v3_contact_replay": {
+    "header_sha256": "42c8a9145da33d9ad0f741b0fd2dd94885ac84cbe27429d47ef04c73df327f62",
+    "split": "reserved",
+    "protocol": "Synthetic splice from CONNECTED to a separate recording without reset. Split applies to DISCONNECTED only, where at least one channel is off. TABLE uses all fully off recordings. Percentages pool frame maxima over three channels. Hot pairs require the same electrode at or above 0.80 twice within 65 ms.",
+    "groups": {
+      "DISCONNECTED": {
+        "recordings": 12,
+        "participant_groups": 4,
+        "matched_person_orientation": 12,
+        "matched_person_only": 0,
+        "unmatched_person": 0,
+        "worst_first_250ms": 0.9878838062286377,
+        "after_250ms": {
+          "frames": 5383,
+          "two_frame_hot_recordings": 7,
+          "median_max": 0.9164479970932007,
+          "pct_at_least_080": 58.49897826490804,
+          "pct_at_least_015": 99.73992197659298
         },
-        "2": {
-          "fit_electrodes": 504550,
-          "fit_groups": 33,
-          "feature_indices": [
-            0,
-            1,
-            2,
-            4,
-            5,
-            7,
-            8,
-            9,
-            10,
-            11,
-            12,
-            13,
-            14,
-            15,
-            16,
-            17,
-            20,
-            24,
-            35,
-            46,
-            47,
-            50,
-            52,
-            64
-          ]
-        },
-        "3": {
-          "fit_electrodes": 582044,
-          "fit_groups": 33,
-          "feature_indices": [
-            0,
-            2,
-            3,
-            4,
-            5,
-            7,
-            9,
-            10,
-            11,
-            12,
-            13,
-            14,
-            15,
-            16,
-            17,
-            20,
-            24,
-            35,
-            44,
-            45,
-            47,
-            50,
-            52,
-            64
-          ]
-        },
-        "4": {
-          "fit_electrodes": 551757,
-          "fit_groups": 33,
-          "feature_indices": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            8,
-            9,
-            10,
-            12,
-            13,
-            14,
-            15,
-            16,
-            17,
-            20,
-            24,
-            27,
-            35,
-            40,
-            46,
-            47,
-            52,
-            64
-          ]
+        "after_1s": {
+          "frames": 4960,
+          "two_frame_hot_recordings": 7,
+          "median_max": 0.9201550483703613,
+          "pct_at_least_080": 58.48790322580645,
+          "pct_at_least_015": 99.71774193548387
         }
       },
-      "groups": {
-        "CONNECTED": {
-          "recordings": 27,
-          "participant_groups": 9,
-          "windows": 297,
-          "skipped": 0,
-          "responses": 23,
-          "fraction": 0.07744107744107744,
-          "median_peak": 0.04397228086210987
+      "TABLE": {
+        "recordings": 9,
+        "participant_groups": 1,
+        "matched_person_orientation": 9,
+        "matched_person_only": 0,
+        "unmatched_person": 0,
+        "worst_first_250ms": 0.9897834062576294,
+        "after_250ms": {
+          "frames": 4019,
+          "two_frame_hot_recordings": 8,
+          "median_max": 0.951134443283081,
+          "pct_at_least_080": 88.82806668325453,
+          "pct_at_least_015": 100.0
         },
-        "MID_LONG_PRESS": {
-          "recordings": 31,
-          "participant_groups": 12,
-          "windows": 253,
-          "skipped": 0,
-          "responses": 253,
-          "fraction": 1.0,
-          "median_peak": 0.6293365689712416
-        },
-        "MID_LONG_PRESS_LATE": {
-          "recordings": 31,
-          "participant_groups": 12,
-          "windows": 243,
-          "skipped": 0,
-          "responses": 199,
-          "fraction": 0.8189300411522634,
-          "median_peak": 0.31542296338213716
-        },
-        "SOFT_LONG_PRESS": {
-          "recordings": 26,
-          "participant_groups": 10,
-          "windows": 206,
-          "skipped": 0,
-          "responses": 193,
-          "fraction": 0.9368932038834952,
-          "median_peak": 0.41711189141993743
-        },
-        "SOFT_LONG_PRESS_LATE": {
-          "recordings": 26,
-          "participant_groups": 10,
-          "windows": 190,
-          "skipped": 0,
-          "responses": 86,
-          "fraction": 0.45263157894736844,
-          "median_peak": 0.12860256925503394
-        },
-        "STRONG_LONG_PRESS": {
-          "recordings": 13,
-          "participant_groups": 5,
-          "windows": 102,
-          "skipped": 0,
-          "responses": 102,
-          "fraction": 1.0,
-          "median_peak": 0.9116239950538789
-        },
-        "STRONG_LONG_PRESS_LATE": {
-          "recordings": 13,
-          "participant_groups": 5,
-          "windows": 102,
-          "skipped": 0,
-          "responses": 101,
-          "fraction": 0.9901960784313726,
-          "median_peak": 0.4818986952243498
-        }
-      }
-    },
-    "v3": {
-      "sampling": "all known training electrodes outside fold 0 and the validation fold",
-      "params": {
-        "n_estimators": 158,
-        "num_leaves": 8,
-        "learning_rate": 0.13028046131453444,
-        "min_child_samples": 40,
-        "reg_lambda": 5.091556915723191,
-        "colsample_bytree": 0.8131908631066136
-      },
-      "search_params": {
-        "width": 12,
-        "num_leaves": 8,
-        "capacity": 0.8897644598445642,
-        "learning_rate": 0.13028046131453444,
-        "min_child_samples": 40,
-        "reg_lambda": 5.091556915723191,
-        "colsample_bytree": 0.8131908631066136,
-        "weak_boost": 2.42499439449505
-      },
-      "folds": {
-        "1": {
-          "fit_electrodes": 435276,
-          "fit_groups": 33,
-          "feature_indices": [
-            0,
-            2,
-            3,
-            4,
-            5,
-            6,
-            7,
-            8,
-            9,
-            10,
-            11,
-            15
-          ]
-        },
-        "2": {
-          "fit_electrodes": 493876,
-          "fit_groups": 33,
-          "feature_indices": [
-            0,
-            2,
-            4,
-            5,
-            6,
-            7,
-            8,
-            9,
-            10,
-            13,
-            14,
-            15
-          ]
-        },
-        "3": {
-          "fit_electrodes": 571879,
-          "fit_groups": 33,
-          "feature_indices": [
-            0,
-            2,
-            3,
-            4,
-            5,
-            6,
-            7,
-            8,
-            9,
-            10,
-            11,
-            15
-          ]
-        },
-        "4": {
-          "fit_electrodes": 538666,
-          "fit_groups": 33,
-          "feature_indices": [
-            0,
-            1,
-            2,
-            4,
-            5,
-            6,
-            7,
-            8,
-            9,
-            10,
-            11,
-            15
-          ]
-        }
-      },
-      "groups": {
-        "CONNECTED": {
-          "recordings": 27,
-          "participant_groups": 9,
-          "windows": 297,
-          "skipped": 0,
-          "responses": 25,
-          "fraction": 0.08417508417508418,
-          "median_peak": 0.036718437322226474
-        },
-        "MID_LONG_PRESS": {
-          "recordings": 31,
-          "participant_groups": 12,
-          "windows": 253,
-          "skipped": 0,
-          "responses": 252,
-          "fraction": 0.9960474308300395,
-          "median_peak": 0.6977092703841123
-        },
-        "MID_LONG_PRESS_LATE": {
-          "recordings": 31,
-          "participant_groups": 12,
-          "windows": 243,
-          "skipped": 0,
-          "responses": 214,
-          "fraction": 0.8806584362139918,
-          "median_peak": 0.34040428006060597
-        },
-        "SOFT_LONG_PRESS": {
-          "recordings": 26,
-          "participant_groups": 10,
-          "windows": 206,
-          "skipped": 0,
-          "responses": 200,
-          "fraction": 0.970873786407767,
-          "median_peak": 0.5728721241691022
-        },
-        "SOFT_LONG_PRESS_LATE": {
-          "recordings": 26,
-          "participant_groups": 10,
-          "windows": 190,
-          "skipped": 0,
-          "responses": 105,
-          "fraction": 0.5526315789473685,
-          "median_peak": 0.16390489081124743
-        },
-        "STRONG_LONG_PRESS": {
-          "recordings": 13,
-          "participant_groups": 5,
-          "windows": 102,
-          "skipped": 0,
-          "responses": 102,
-          "fraction": 1.0,
-          "median_peak": 0.922635221369964
-        },
-        "STRONG_LONG_PRESS_LATE": {
-          "recordings": 13,
-          "participant_groups": 5,
-          "windows": 102,
-          "skipped": 0,
-          "responses": 101,
-          "fraction": 0.9901960784313726,
-          "median_peak": 0.4154159360821209
+        "after_1s": {
+          "frames": 3712,
+          "two_frame_hot_recordings": 8,
+          "median_max": 0.9502928256988525,
+          "pct_at_least_080": 88.79310344827587,
+          "pct_at_least_015": 100.0
         }
       }
     }
   },
-  "validation_limits": "Development hyperparameters and spectral weighting used development data. Fold 0 was inspected across iterations. The pointer windows are a timing proxy. Skin contact, force and sustained tension were not independently measured."
+  "development_replay": {
+    "scope": "Both compiled headers replayed on all development recordings, in sample. For each pair the first value is V3, second V4. Peak is the highest two-frame minimum in the window.",
+    "groups": {
+      "CONNECTED_rest": {
+        "windows": 297,
+        "v3_v4_median_peak": [
+          0.025712652131915092,
+          0.025712652131915092
+        ],
+        "v3_v4_responses": [
+          25,
+          25
+        ],
+        "v3_v4_peaks_over_080": [
+          0,
+          0
+        ]
+      },
+      "MID_on": {
+        "windows": 253,
+        "v3_v4_median_peak": [
+          0.7025362849235535,
+          0.8133302927017212
+        ],
+        "v3_v4_responses": [
+          252,
+          251
+        ],
+        "v3_v4_peaks_over_080": [
+          97,
+          132
+        ]
+      },
+      "MID_late": {
+        "windows": 243,
+        "v3_v4_median_peak": [
+          0.3416050672531128,
+          0.6495080590248108
+        ],
+        "v3_v4_responses": [
+          214,
+          214
+        ],
+        "v3_v4_peaks_over_080": [
+          4,
+          90
+        ]
+      },
+      "SOFT_on": {
+        "windows": 206,
+        "v3_v4_median_peak": [
+          0.5706269443035126,
+          0.6245616674423218
+        ],
+        "v3_v4_responses": [
+          200,
+          200
+        ],
+        "v3_v4_peaks_over_080": [
+          34,
+          59
+        ]
+      },
+      "SOFT_late": {
+        "windows": 190,
+        "v3_v4_median_peak": [
+          0.16903331875801086,
+          0.1714201271533966
+        ],
+        "v3_v4_responses": [
+          107,
+          106
+        ],
+        "v3_v4_peaks_over_080": [
+          8,
+          26
+        ]
+      },
+      "STRONG_on": {
+        "windows": 102,
+        "v3_v4_median_peak": [
+          0.9142998158931732,
+          0.968264251947403
+        ],
+        "v3_v4_responses": [
+          102,
+          101
+        ],
+        "v3_v4_peaks_over_080": [
+          88,
+          99
+        ]
+      },
+      "STRONG_late": {
+        "windows": 102,
+        "v3_v4_median_peak": [
+          0.42313380539417267,
+          0.8270020186901093
+        ],
+        "v3_v4_responses": [
+          101,
+          100
+        ],
+        "v3_v4_peaks_over_080": [
+          11,
+          58
+        ]
+      }
+    }
+  },
+  "validation_limits": "The same reserved groups were inspected during development. Activity is relative to each channel. Pointer timing is a proxy. Contact transitions are simulated with recordings from matching participants and orientations. Abrupt changes are more detectable than gradual ones. No independent force measurement or hardware FIT CHECK in the replay."
 }
