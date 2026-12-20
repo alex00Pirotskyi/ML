@@ -87,3 +87,35 @@ assert.equal(run('cells[0][8]'),'—');
 assert.equal(data.event_search.reference.trial,12);
 assert.equal(data.models[0].event_selection.trial,10);
 console.log("Binary contact selection, edit boundaries, keyboard and saved report checks passed");
+
+// Navigation must never turn a focused link into a skip or cancel an in-flight edit.
+const beforeNavigation=clicks.length;
+hit("Enter","A");
+assert.equal(clicks.length,beforeNavigation);
+async function checkNavigation(){
+  const calls=[];
+  ctx.window.location={assign:href=>calls.push(href)};
+  ctx.logRequest=path=>calls.push(path);
+  run(`reserved={sha:'first'};api=async path=>logRequest(path)`);
+  let intercepted=0;
+  const link={target:{closest:()=>({href:"/fit-check"})},button:0,preventDefault(){intercepted++}};
+  hooks.click({...link,ctrlKey:true});
+  assert.equal(intercepted,0);
+  const save=run(`action(async()=>{await Promise.resolve();logRequest('saved')})`);
+  hooks.click(link);
+  assert.equal(intercepted,1);
+  assert.deepEqual(calls,[]);
+  await save;
+  assert.deepEqual(calls,["saved","release","/fit-check"]);
+  assert.equal(run("reserved"),null);
+  calls.length=0;
+  run("reserved={sha:'second'}");
+  const failure=run("action(async()=>{throw Error('Save failed')})");
+  hooks.click(link);
+  await failure;
+  assert.deepEqual(calls,[]);
+  assert.equal(run("reserved.sha"),"second");
+  assert.equal(run("requestedPage"),null);
+  console.log("Trainer navigation waits for saves and releases the TAP recording");
+}
+checkNavigation().catch(error=>{console.error(error);process.exitCode=1});

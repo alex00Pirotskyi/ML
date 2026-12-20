@@ -6,7 +6,9 @@ Run from the repository root in your Linux Python environment.
     python -m event_workstation
 
 Open [the workstation](http://127.0.0.1:8765/) and enter the printed token once per browser tab.
-Use the top bar to switch trainers. Training starts only when requested.
+Switch trainers with the top bar. The page finishes saving a submitted TAP decision
+and releases the recording before leaving. Choose **Resume** when you return.
+Training starts only when requested.
 Each trainer has its own labels, results and firmware download.
 
 | Page | Start here | Export | Default model data budget |

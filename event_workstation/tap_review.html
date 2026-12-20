@@ -393,16 +393,36 @@ async function poll(){
   }
  }catch(e){error(e)}finally{polling=false;controls()}
 }
+// A trainer switch waits for the current review request. Keep the page open on a failed save.
+let requestedPage=null;
 async function action(fn){
  if(working)return;
  working=true;generation++;controls();error(null);
- try{await fn()}catch(e){error(e)}finally{working=false;controls()}
+ try{
+  if(fn)await fn();
+  if(requestedPage){
+   await release();
+   window.location.assign(requestedPage);
+  }
+ }catch(e){error(e)}finally{requestedPage=null;working=false;controls()}
 }
+document.addEventListener('click',e=>{
+ if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.shiftKey||e.metaKey||e.altKey)return;
+ const link=e.target.closest('nav[aria-label="Workstation"] a');
+ if(!link||(!reserved&&!working))return;
+ e.preventDefault();
+ requestedPage=link.href;
+ if(!working)action();
+});
+window.addEventListener('pageshow',e=>{
+ if(e.persisted&&session)window.location.reload();
+});
 function context(){return {session_id:session.id,client_id:clientId,run}}
 async function release(){
  if(!reserved)return;
- const body=reserved;reserved=null;
+ const body=reserved;
  await api('release',body);
+ if(reserved===body)reserved=null;
 }
 async function start(id,retrain=false){
  await release();
@@ -814,7 +834,7 @@ $('fullscreen').onclick=async()=>{
 };
 document.addEventListener('keydown',e=>{
  if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||working||active||$('review').hidden||
-    /SELECT|TEXTAREA/.test(e.target.tagName)||(e.target.tagName==='INPUT'&&e.target.type!=='checkbox'))return;
+    /^(A|SELECT|TEXTAREA)$/.test(e.target.tagName)||(e.target.tagName==='INPUT'&&e.target.type!=='checkbox'))return;
  const id=({'1':'tap','2':'notTap','3':'unsure','4':'sameTap',z:'undo',s:'split',Enter:'skip',f:'fullscreen'})[e.key.length===1?e.key.toLowerCase():e.key];
  if(id){e.preventDefault();$(id).click()}
  if(target&&['ArrowLeft','ArrowRight'].includes(e.key)){
