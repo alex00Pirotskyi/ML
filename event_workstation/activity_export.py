@@ -105,10 +105,20 @@ LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_state_and_fit(
         lost += state->contact[c].blocked || (fit && !(fit[c] > .20f && fit[c] <= 1.f));
     float context[3][LP_PSD_COUNT];
     lp_psd_step(state, raw, context);
+    float rise[3];
+    for (unsigned c = 0; c < 3; ++c) rise[c] = lp_activity_rise(context[c]);
+    float median_rise = lp_activity_median(rise[0], rise[1], rise[2]);
+    float median_db = lp_activity_median(state->contact[0].level, state->contact[1].level,
+                                         state->contact[2].level);
     float features[LP_ACTIVITY_SCALAR_INPUTS];
     for (unsigned channel = 0; channel < LP_ACTIVITY_NUM_OUTPUTS; ++channel) {{
         if (lost >= 2 || state->contact[channel].blocked || state->channel[channel].count < 46 ||
             (fit && !(fit[channel] > .20f && fit[channel] <= 1.f))) {{
+            if (fresh) {{
+                state->contact[channel].filtered = 0.f;
+                state->contact[channel].active = 0;
+                state->contact[channel].held = 0;
+            }}
             out[channel] = 0.f;
             continue;
         }}
@@ -117,7 +127,8 @@ LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_state_and_fit(
             lp_activity_invalid(out);
             return;
         }}
-        out[channel] = lp_activity_level(out[channel], context[channel]);
+        out[channel] = lp_activity_level(&state->contact[channel], fresh, out[channel],
+                                         rise[channel], median_rise, median_db, lost);
     }}
 }}
 
@@ -271,7 +282,7 @@ def export_activity(artifact, info, out, selected, validation_x, expected, budge
                   core_adapter_psd_arrays_bytes=3 * (5 * 2 + psd.COUNT * 4),
                   core_input="Original emg_psd[0] log codes (3 channels x 5 zones), once per new EMG frame",
                   core_reset_function="lp_activity_reset", core_fit_function="lp_activity_predict_with_fit",
-                  runtime_version=4, array_scope="Base regression before contact and sustained level processing",
+                  runtime_version=5, array_scope="Base regression before contact and sustained level processing",
                   core_state_function="lp_activity_predict_with_state",
                   array_function="lp_activity_predict_probabilities_array",
                   core_function="lp_activity_predict_probabilities",

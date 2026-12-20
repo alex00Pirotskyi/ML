@@ -24,14 +24,13 @@ Each trainer has its own labels, results and firmware download.
 | Page | Start here | Export | Default model data budget |
 | --- | --- | --- | --- |
 | [TAP](http://127.0.0.1:8765/) | Resume a session or start V10 binary contact review. Uncertain edges stay out of fitting. | `TAP_EVENT.h` in `models.zip` | 14 KiB, adjustable |
-| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Choose **Auto-label & train** to learn three independent scores from EMG power spectra. | `LP_ACTIVITY.h` | 20 KiB |
+| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Choose **Auto-label & train** to learn a score per electrode from EMG power spectra. | `LP_ACTIVITY.h` | 20 KiB |
 | [Fit check](http://127.0.0.1:8765/fit-check) | Choose **Auto-label**, then **Train model** for three-channel electrode contact regression. | `FIT_3CH.h` | 4 KiB |
 
-The V4 activity header adds contact checks and sustained level calibration.
-Existing V3 PSD labels support **Train from saved labels**. Rebuild older
-waveform-length labels once. Call `lp_activity_reset()` at stream start.
-Start with `lp_activity_predict_probabilities()` and log FIT CHECK separately.
-Low FIT scores during a hard hold can suppress real activity with the optional external gate. See the
+The V5 activity header protects the baseline during long contractions and reports three continuous levels.
+Choose **Train from saved labels** for V3 or V4 PSD labels. Rebuild older waveform-length labels once.
+Call `lp_activity_reset()` at stream start. Use `lp_activity_predict_probabilities()` on each new spectrum.
+Keep the optional one-time relaxed fit check separate. See the
 [training guide](LP_ACTIVITY.md), [reference header](reference/LP_ACTIVITY.h) and
 [fit-check pipeline](FIT_CHECK.md). Muscle activity and fit check share a worker
 lock. Finish one job before starting the other.

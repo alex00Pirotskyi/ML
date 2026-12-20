@@ -68,11 +68,35 @@ def test_activity_shared_tree_and_compiled_firmware_api(tmp_path, family):
     # Independent calculation of the streaming calibration. The array API
     # exposes the original regressor and is checked separately during export.
     context = psd.extract(pd.DataFrame(raw.reshape(len(raw), -1), columns=psd.RAW))
-    u = np.minimum(context[:, :, 11], context[:, :, 5] + context[:, :, 10] - context[:, :, 0])
-    mapped = np.interp(u, [6.25, 9, 12, 16, 21], [.15, .40, .75, .93, 1.])
+    # All ramps here are shorter than the two-second baseline lock.
+    rise = np.minimum(context[:, :, 11], context[:, :, 5] + context[:, :, 10] - context[:, :, 0])
+    # Evaluate the absolute slow envelope independently using the embedded
+    # piecewise dB interpolation, before taking a median over electrodes.
+    knots = [0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512,
+             768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65535]
+    db = 10 * np.log10(np.expm1(np.asarray(knots) * (np.log(10.) / 10000)) + .001)
+    signal = np.average(np.interp(raw[:, :, 1:], knots, db), weights=[1, 2, 2, 1], axis=2)
+    slow = signal.copy()
     base = args[-1]
-    expected = base + np.clip((base-.15)/.15, 0., 1.)*np.maximum(0., mapped-base)
-    expected[:45] = 0
+    expected = np.zeros_like(base)
+    active = np.zeros(3, bool)
+    filtered = np.zeros(3)
+    for i in range(1, len(raw)):
+        if np.array_equal(raw[i], raw[i-1]):
+            slow[i] = slow[i-1]
+            expected[i] = expected[i-1]
+            continue
+        slow[i] = .9 * slow[i-1] + .1 * signal[i]
+        if i < 45:
+            continue
+        filtered = .5 * (filtered + base[i])
+        active = (filtered >= .15) | (active & (filtered > .06))
+        shared = .5 * (rise[i] + np.median(rise[i]))
+        adjusted = np.clip(shared + .4 * np.clip(np.median(slow[i]) + 14 - shared, -4, 4),
+                           rise[i] - 4, rise[i] + 2)
+        mapped = np.interp(adjusted, [2, 4, 7, 11, 15, 24], [.01, .15, .38, .78, .91, 1.])
+        blend = active * np.clip((rise[i] - 3) / 2, 0, 1) * np.clip((filtered - .06) / .09, 0, 1)
+        expected[i] = filtered + blend * np.maximum(0., mapped - filtered)
     for _ in range(2):
         replay(len(raw), raw, out)
         np.testing.assert_allclose(out, expected, atol=7.5e-5)
@@ -173,6 +197,9 @@ def test_packaged_psd_model_matches_its_validation_and_orders_known_power_levels
     digest = hashlib.sha256(header.read_bytes()).hexdigest()
     assert digest == report["header_sha256"] == report["replay"]["header_sha256"]
     assert report["c_parity"]["cortex_m4f_bytes"] <= activity.MAX_BYTES
+    assert report["export"]["runtime_version"] == 5
+    assert "#define LP_ACTIVITY_RUNTIME_VERSION 5" in header.read_text()
+    assert report["replay"]["late_groups"]["SOFT_LONG_PRESS"]["sustained_windows"] > 0
     assert report["teacher_version"] == activity.teacher.VERSION
     assert Path(psd.__file__).with_suffix(".h").read_text() in header.read_text()
     assert Path(psd.__file__).with_name("activity_runtime.h").read_text() in header.read_text()

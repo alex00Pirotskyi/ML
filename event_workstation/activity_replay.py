@@ -68,6 +68,25 @@ def response(t, pred, start):
     return None if value is None else value >= THRESHOLD
 
 
+def sustained_level(t, pred, start):
+    """Median strongest electrode per frame in a well-covered 800 ms window."""
+    inside = (t >= start) & (t < start + 800)
+    times = t[inside]
+    if len(times) < 2 or times[0] > start + 150 or times[-1] < start + 650:
+        return None
+    gaps = np.diff(times)
+    if np.any(gaps > 100) or not np.any(gaps <= 65):
+        return None
+    return float(np.median(pred[inside].max(axis=1)))
+
+
+def _summarize_levels(levels):
+    valid = [v for v in levels if v is not None]
+    return dict(sustained_windows=len(valid), sustained_skipped=len(levels) - len(valid),
+                sustained_responses=sum(v >= THRESHOLD for v in valid),
+                median_level=float(np.median(valid)) if valid else None)
+
+
 def scale_power(raw, gain):
     """Apply a constant gain in linear power, then re-encode the five bands."""
     power = np.expm1(np.asarray(raw, dtype=float) * (np.log(10.) / 10000.))
@@ -95,6 +114,7 @@ def evaluate(header, data=activity.DATA, *, stress=False, records=None):
         r["path"]: r for r in records if r["fold"] == 0 and r["kind"] in KINDS}
     skipped_sources = 0
     onset, late = defaultdict(list), defaultdict(list)
+    levels = defaultdict(list)
     seen = set()
     shifts = defaultdict(list)
     with TemporaryDirectory() as tmp:
@@ -144,22 +164,32 @@ def evaluate(header, data=activity.DATA, *, stress=False, records=None):
                 run(len(ix), np.ascontiguousarray(inputs[:, order]), changed)
                 if not np.array_equal(changed, scores[:, order]):
                     raise ValueError("Electrode permutation changed the relative predictions")
+            times = t[ix]
             if kind == "CONNECTED":
                 starts = np.arange(1000, t[-1]-800+1, 800)
+                holds = starts
             else:
                 presses = list(labels.lp.presses(df["PointerState"].to_numpy(), t))
                 starts = [u-300 for u, d in presses if d-u >= 400 and u >= 1300 and u+500 <= t[-1]]
                 holds = [u+1000 for u, d in presses if d-u >= 1800 and u >= 1300 and u+1800 <= t[-1]]
                 if holds:
-                    late[kind].append((person, [peak(t[ix], scores, start) for start in holds]))
-            onset[kind].append((person, [peak(t[ix], scores, start) for start in starts]))
+                    late[kind].append((person, [peak(times, scores, start) for start in holds]))
+            onset[kind].append((person, [peak(times, scores, start) for start in starts]))
+            levels[kind].extend(sustained_level(times, scores, start) for start in holds)
     report = dict(skipped_sources=skipped_sources + len(wanted or {}),
                   header_sha256=hashlib.sha256(header.read_bytes()).hexdigest(), threshold=THRESHOLD,
                   protocol="Fold 0. Two consecutive frames on the same electrode, at most 65 ms apart. "
                            "From -300 to +500 ms around pointer down, or 800 ms at connected rest. "
                            "Late windows cover +1000 to +1800 ms on presses lasting at least 1800 ms. "
+                           "For late and rest windows, sustained level is the median of the strongest "
+                           "electrode on each frame. Sustained responses meet the threshold on this median. "
+                           "Require a pair within 65 ms, samples within 150 ms of both edges and no gap "
+                           "over 100 ms. Median level summarizes these window medians. "
                            "First second excluded. Embedded contact checks only. Pointer timing is a proxy.",
                   groups=_summarize(KINDS, onset), late_groups=_summarize(KINDS[1:], late))
+    report["groups"]["CONNECTED"].update(_summarize_levels(levels["CONNECTED"]))
+    for kind, group in report["late_groups"].items():
+        group.update(_summarize_levels(levels[kind]))
     if stress and shifts:
         report["gain_stress"] = {}
         for key, parts in shifts.items():

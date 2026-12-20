@@ -1,8 +1,8 @@
 # Muscle activity · three-channel PSD
 
-[Trained C header](reference/LP_ACTIVITY.h) · [Validation results](reference/validation.json) · [Previous PSD firmware](https://github.com/alex00Pirotskyi/ML/tree/4d3409df06cc600f600c85513d012fea1c77bbad/event_workstation)
+[Trained C header](reference/LP_ACTIVITY.h) · [Validation results](reference/validation.json) · [Previous PSD firmware](https://github.com/alex00Pirotskyi/ML/tree/545a95a2008cd93951d3fa638ddcce6fa6ffd235/event_workstation)
 
-V4 estimates relative EMG activity from 0 to 1 on each electrode. It uses raw log PSD codes throughout labeling, training and firmware inference. No waveform length (WL), Lean-lite, stored PSD mean or pointer input is required. It adds a PSD contact check and raises the score for sustained contractions. FIT CHECK can supply independent contact scores. Keep TAP and the long-press state machine separate. A finger can remain down while muscle activity falls back toward rest.
+V5 reports a continuous relative EMG level from 0 to 1 for each electrode. It uses only raw log power spectra (PSD). Use FIT CHECK once while the hand is relaxed if the application requires a fitting check. It has no role in the activity estimate. TAP and long-press state remain separate. A finger can stay down as muscle activity returns to rest.
 
 ## Start training
 
@@ -17,7 +17,7 @@ Open [Muscle activity](http://127.0.0.1:8765/muscle-activity) in the combined wo
 On another machine use the printed network address. See [access and storage](README.md).
 The isolated `--tap-only` mode serves just the TAP page.
 
-1. The [bundled header](reference/LP_ACTIVITY.h) is ready to use. To retrain, choose **Train from saved labels** for V3 PSD labels or **Auto-label & train** for a new dataset. The training pipeline ID remains lp-activity-v3 because features and targets are compatible. The workstation rejects old firmware downloads and requires LP_ACTIVITY_RUNTIME_VERSION 4. The default search uses 40 Optuna trials.
+1. The [bundled header](reference/LP_ACTIVITY.h) is ready to use. To retrain, choose **Train from saved labels** for saved V3 or V4 PSD labels or **Auto-label & train** for a new dataset. The training pipeline ID remains lp-activity-v3 because features and targets are compatible. The workstation rejects old firmware downloads and requires LP_ACTIVITY_RUNTIME_VERSION 5. The default search uses 40 Optuna trials.
 2. Check **Held-out results** against automatic PSD targets, then **Firmware replay** for independent pointer timing and quiet-window checks. Use **Train from saved labels** to repeat a search on the current PSD cache.
 3. Download **LP_ACTIVITY.h**. The report, feature schema, RFE report, metadata and Python model are available separately. Results live in the state directory under `lp_activity/`. Closing the browser leaves the job running.
 
@@ -25,11 +25,11 @@ FIT CHECK and activity training share a job lock. LP_ACTIVITY_WORKERS controls l
 
 ## Firmware
 
-Check the header included in the device build. Both V3 and V4 use `lp_activity_predict_probabilities`. V4 includes `#define LP_ACTIVITY_RUNTIME_VERSION 4`. If the macro is missing, replace that header with the [V4 reference](reference/LP_ACTIVITY.h) or export a new one from the updated workstation and rebuild the firmware. Updating the workstation alone leaves the device unchanged.
+Check the header used in the device build for `#define LP_ACTIVITY_RUNTIME_VERSION 5`. Earlier versions share the same function name. Replace the old header with the [trained V5 header](reference/LP_ACTIVITY.h) or export a new one, then rebuild and flash the firmware.
 
 Use the original five log power codes for each electrode from `p_core->emg_psd[0]` in [t_core](../firmware_templates/core_type_def.h). Check that `EMG_PSD_MEAN=0` if your firmware supports that option. Dividing by FFT bin counts compresses the level. Run **one** prediction per new EMG spectrum, before scaling any scores for BLE. The model expects about 46–50 EMG frames per second. Repeated IMU rows do not advance the history.
 
-Start with the built-in PSD checks. Keep FIT CHECK separate for logging, even when FIT_3CH is available. Its training masks active samples and a hard squeeze can produce very low FIT scores. The default call below matches the firmware replay.
+The following call sequence matches the workstation replay.
 
 ```c
 #include "LP_ACTIVITY.h"
@@ -45,14 +45,13 @@ void activity_on_emg(t_core *core, float out[3])
 }
 ```
 
-For a device check, log all three activity and FIT scores during rest, soft and hard holds, release and a separate removal. Mark when contact actually changes. Compare the median of each channel during each hold as well as its onset peak. A three-channel mean can hide a strong local signal. A probability log can reveal a potential FIT veto, but only the original PSD frames can reproduce the streaming predictions.
-
-The optional `lp_activity_predict_with_fit(core, fit, out)` adds an external veto. Use it only after checking that FIT stays reliable during hard holds and detects actual removal. Compute `fit_3ch_predict_probabilities(core, fit)` first and pass the three unscaled floats in [0, 1], where 1 means good contact. Choose one activity call per frame. Both modes use the same PSD checks and sustained level adjustment.
+For a device test, record all three activity scores through rest, soft, medium and hard holds, and release. Mark the timing of each hold. Compare sustained levels separately from onset peaks. An average across electrodes can obscure strong local activity. Only raw PSD frames and their history allow replay of another model.
 
 - Reset at stream start, after refitting the band or after a wearer change. Feed a second of relaxed EMG. The first 45 fresh frames on each electrode give zero. Keep reset and prediction in the same C file because the default state is local to the translation unit. For multiple streams use one `lp_activity_state_t` per stream, initialize with `lp_psd_reset(&state)`, then use `lp_activity_predict_with_state_and_fit(&state, core, fit, out)` or `lp_activity_predict_with_state(&state, core, out)`.
-- With the optional veto, a fit score at or below 0.20, above 1 or nonfinite suppresses the electrode immediately. Three consecutive bad fit frames latch the fault. Two invalid electrodes suppress the entire band. A zero can mean a rejected reading, so keep the separate contact display.
-- The [streaming code](activity_runtime.h) detects clipping, implausibly quiet signals, abrupt changes above 11 dB and steady interference with suspicious low or middle band energy. It freezes the affected baseline. A fault blocks for about one second. A latched fault also requires ten consecutive near-rest readings with fit at least 0.55 when provided. Reset after reattachment if the new baseline differs from the old one.
-- At or below 0.15, a valid score is unchanged. Above 0.15 the firmware blends in a sustained level based on the lower of the trailing three-frame median and slow exponential average relative to the anchored floor. The blend reaches full strength at a base score of 0.30. Sustained rises of 6.25, 9, 12, 16 and 21 dB correspond to 0.15, 0.40, 0.75, 0.93 and 1. A rising level alone cannot turn a subthreshold base score into a response.
+- Each new spectrum updates the filtered local regression score halfway toward its current prediction. The sustained adjustment starts when the filtered score reaches 0.15. It fades as the score drops and ends at 0.06. A quiet electrode cannot be activated by its neighbors.
+- The rise is the lower of a trailing three-frame median and a slow exponential average, relative to the anchored floor. After 92 consecutive active frames with more than 3 dB of rise, the live estimator pauses the resting histogram and anchor. The envelopes keep updating. On release the histogram resumes. Base feature extraction for training runs without this prediction-dependent pause.
+- While all three channels are available, the firmware averages the local rise and the median rise. A bounded correction uses the median slow power relative to −14 dB and contributes at most 1.6 dB. The combined change stays within −4 to +2 dB of the local rise. The adjusted rises of 4, 7, 11, 15 and 24 dB map to 0.15, 0.38, 0.78, 0.91 and 1. The boost fades in from 3 to 5 dB of local rise.
+- The [streaming code](activity_runtime.h) blocks clipped signals, implausible silence, suspicious interference and abrupt changes. A return to within 5 dB of the floor can pass the 11 dB jump check up to a jump of 14 dB. A blocked electrode cannot contribute to the shared correction. Two blocked electrodes mute all outputs. A zero can indicate signal rejection. The optional legacy fit-aware entry point remains available for compatibility.
 - The host-only `LP_ACTIVITY_ARRAY_ONLY` API returns **base regression** scores from selected features in channel-major order. Streaming checks need all five raw bands and history. Use the core API to reproduce the on-device scores. Compile without fast-math and with `-ffp-contract=off`.
 
 ## Training
@@ -66,7 +65,7 @@ The optional `lp_activity_predict_with_fit(core, fit, out)` adds an external vet
 
 ## Reference run
 
-The 40-trial search read 2,431 files, removed 118 duplicates and used 679,899 development channel samples from 1,922 recordings. Ten of the 11 reserved groups supplied usable targets in 296 recordings. One shared 158-tree regressor uses 12 of 16 features per electrode. The Cortex-M4F object measured 17,786 bytes of code and constants including the 14,536-byte tree data. Clang 19 reported 1,124 bytes of static state and 416 bytes of stack for the standalone fit-aware wrapper. FIT_3CH itself is a separate optional model. This excludes the existing sensor core and calling application.
+The 40-trial search read 2,431 files, removed 118 duplicates and used 679,899 development channel samples from 1,922 recordings. Ten of the 11 reserved groups supplied usable targets in 296 recordings. One shared 158-tree regressor uses 12 of 16 features per electrode. The default PSD-only Cortex-M4F wrapper used 18,362 bytes of code and constants including the 14,536-byte tree data. Clang 19 reported 1,136 bytes of static state and 432 bytes of stack. The separate export budget check compiles the larger compatibility wrapper at 18,582 bytes. This excludes the existing sensor core and calling application.
 
 | Base regression against automatic PSD targets | Held-out result |
 | --- | ---: |
@@ -78,40 +77,30 @@ The 40-trial search read 2,431 files, removed 118 duplicates and used 679,899 de
 | Recall for active samples in soft recordings | 86.0% |
 | Response on reference rest at or below 0.08 | 3.1% |
 
-The V3 and V4 base regression trees are identical. Their prediction errors describe agreement with the offline reference before streaming adjustments. The same sensors supply both inputs and labels. The measured levels do not give physical grip force.
+V5 uses the same 158 base trees as V4. The sample metrics above measure the base regression before streaming adjustments. The same sensors supply both inputs and targets. The activity score does not measure grip force.
 
-### Compiled header replay
+### Compiled firmware replay
 
-A response requires two adjacent EMG frames at or above 0.15 on the same electrode, at most 65 ms apart. The 800 ms onset window starts 300 ms before pointer down. The late window spans 1.0–1.8 seconds into a press lasting at least 1.8 seconds. For each window the peak is the largest of those two-frame minimums, including windows below threshold. These replays use the built-in PSD checks without an external FIT model.
+The onset test requires two adjacent frames at or above 0.15 on one electrode, at most 65 ms apart, from 300 ms before to 500 ms after pointer down. A hold spans 1.0 to 1.8 seconds after pointer down. Its level is the median over time of the strongest electrode at each frame. A sustained response requires that level to reach 0.15. We report the median of those levels over all eligible holds, including misses. Windows need a pair within 65 ms, samples within 150 ms of both edges and no gap exceeding 100 ms. This excluded five quiet windows and no late holds.
 
-| Reserved recordings | V3 responses | V4 responses | V3 median peak | V4 median peak |
-| --- | ---: | ---: | ---: | ---: |
-| Soft onset | 47/49 | 47/49 | 0.49 | 0.61 |
-| Soft late | 29/49 | 28/49 | 0.19 | 0.19 |
-| Mid onset | 54/54 | 53/54 | 0.80 | 0.94 |
-| Mid late | 51/53 | 43/53 | 0.51 | 0.95 |
-| Strong onset | 49/49 | 48/49 | 0.66 | 0.94 |
-| Strong late | 35/48 | 35/48 | 0.51 | 0.95 |
-| Quiet | 10/132 | 10/132 | 0.02 | 0.02 |
+| Reserved protocol | V4 sustained | V5 sustained | V4 typical level | V5 typical level | V5 onset response |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Soft | 19/49 | 20/49 | 0.056 | 0.067 | 47/49 |
+| Medium | 41/53 | 41/53 | 0.897 | 0.838 | 53/54 |
+| Strong | 33/48 | 36/48 | 0.904 | 0.887 | 48/49 |
+| Quiet | 2/127 | 2/127 | 0.006 | 0.006 | — |
 
-The tighter contact checks can suppress true activity. Medium and strong peaks overlap in this small set with only two participant groups for each press protocol. Development recordings gave median late peaks of 0.17, 0.65 and 0.83 for soft, mid and strong presses. These are in-sample results. The reserved set was also inspected during development, so the comparison is exploratory.
+Only two participant groups contributed to each press protocol. Fold 0 was excluded from model fitting, but we inspected these results when comparing streaming adjustments. Medium and strong still overlap. Soft onsets are much easier to detect than sustained soft activity. In a separate synthetic test, a 15 dB rise across all electrodes lasted about 76 seconds. V4 fell to approximately 0.03 as the histogram adapted. V5 remained near 0.91, then fell below 0.15 after release.
 
-### Loss of contact
+### Signal loss and gain
 
-We joined separate CONNECTED and off recordings for the same participant and orientation without resetting the firmware. DISCONNECTED means at least one electrode lost contact. TABLE has no wearer. The table reports the highest output among three channels after the first second.
+With simulated abrupt changes from CONNECTED to a separate recording, no frame reached 0.80 after the first second on 12 DISCONNECTED recordings from four groups or nine TABLE recordings from one group. Scores reached 0.15 on 8.1% of DISCONNECTED frames and zero TABLE frames. DISCONNECTED may mean only one electrode lost contact. These tests cannot establish robustness to gradual changes in contact.
 
-| Simulated change | Files | Groups | V3 median | V4 median | V3 frames ≥0.80 | V4 frames ≥0.80 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| DISCONNECTED | 12 | 4 | 0.92 | 0.00 | 58.5% | 0.0% |
-| TABLE | 9 | 1 | 0.95 | 0.00 | 88.8% | 0.0% |
+Permuting the electrodes preserved scores exactly. Halving and doubling linear power changed mean absolute output by 0.0210 and 0.0159 respectively. V4 changed by 0.0079 and 0.0057. The shared calibration in V5 is more sensitive to gain. Verify representative placements on hardware.
 
-After one second, 8.0% of DISCONNECTED frames still reached 0.15, compared with zero on TABLE. The tests simulate abrupt changes. Gradual lifting, shifting or poor skin contact can still cause false readings. Check a physical removal and reattachment, including during a hold, before deployment.
-
-Run the checks from the repository root with the bundled header.
+Run the checks from the repository root.
 
 ```bash
 python -m event_workstation.activity_replay event_workstation/reference/LP_ACTIVITY.h --stress
 python -m event_workstation.activity_contact_replay event_workstation/reference/LP_ACTIVITY.h
 ```
-
-Channel permutation preserved the outputs exactly. Half and double linear power changed the mean absolute output by 0.0079 and 0.0057 respectively. The gain simulation does not model every placement change.

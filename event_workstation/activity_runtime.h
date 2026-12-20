@@ -1,6 +1,6 @@
 /* Streaming-only contact and level processing. All PSD values are log codes.
  * The feature-array interface returns just the base regression, without state. */
-#define LP_ACTIVITY_RUNTIME_VERSION 4
+#define LP_ACTIVITY_RUNTIME_VERSION 5
 
 static inline float lp_activity_abs(float x) { return x < 0.f ? -x : x; }
 
@@ -38,8 +38,10 @@ static inline void lp_activity_contact_step(
         if (q->fit_bad < 3) ++q->fit_bad;
     } else q->fit_bad = 0;
 
-    int fault = clipped || q->level < -22.f || (h->count >= 12 && jump > 11.f) ||
-                q->fit_bad >= 3;
+    /* A quick release can land back at the known resting floor. */
+    int step = h->count >= 12 && jump > 11.f &&
+               (jump > 14.f || lp_activity_abs(db - h->anchor) > 5.f);
+    int fault = clipped || q->level < -22.f || step || q->fit_bad >= 3;
     if (fault) q->latched = 1;
     if (fault || (q->level > 6.f && q->noise > .65f)) {
         q->blocked = 46;
@@ -58,20 +60,60 @@ static inline void lp_activity_contact_step(
     }
 }
 
-/* A short peak keeps its original score. A maintained rise also uses the
- * slower envelope, with a continuous fade-in above the activity threshold. */
-static inline float lp_activity_level(float score, const float f[LP_PSD_COUNT])
+static inline float lp_activity_median(float a, float b, float c)
 {
-    if (score <= .15f) return score;
-    float rise = f[5] + f[10] - f[0]; /* slow dB relative to the anchored floor */
-    if (f[11] < rise) rise = f[11];   /* stop on release */
-    if (rise <= 6.25f) return score;
+    lp_psd_order(&a, &b);
+    lp_psd_order(&b, &c);
+    lp_psd_order(&a, &b);
+    return b;
+}
+
+/* A fast return to baseline must end a response even while the slow
+ * envelope is high. Both rises use the same causal anchor. */
+static inline float lp_activity_rise(const float f[LP_PSD_COUNT])
+{
+    float slow = f[5] + f[10] - f[0];
+    return f[11] < slow ? f[11] : slow;
+}
+
+/* Use the other electrodes only to adjust the size of a local response.
+ * The absolute power term has at most 1.6 dB of influence. Limit the full
+ * adjustment so that a strong local contraction remains visible. */
+static inline float lp_activity_adjust(float rise, float median_rise, float median_db)
+{
+    float shared = rise + .5f * (median_rise - rise);
+    float diff = median_db + 14.f - shared;
+    if (diff < -4.f) diff = -4.f;
+    if (diff > 4.f) diff = 4.f;
+    float adjusted = shared + .4f * diff;
+    if (adjusted < rise - 4.f) return rise - 4.f;
+    if (adjusted > rise + 2.f) return rise + 2.f;
+    return adjusted;
+}
+
+static inline float lp_activity_level(lp_activity_contact_t *q, int fresh, float score,
+                                      float rise, float median_rise, float median_db, int lost)
+{
+    if (fresh) {
+        q->filtered += .5f * (score - q->filtered);
+        q->active = q->filtered >= .15f || (q->active && q->filtered > .06f);
+        /* Two seconds of sustained evidence at ~46 Hz. The first falling
+         * frame still updates the live envelopes and unlocks the floor. */
+        if (!q->active || rise <= 3.f) q->held = 0;
+        else if (q->held < 92) ++q->held;
+    }
+    score = q->filtered;
+    if (!q->active || rise <= 3.f || (lost && score < .15f)) return score;
+    float u = lost ? rise : lp_activity_adjust(rise, median_rise, median_db);
     float level;
-    if (rise < 9.f) level = .15f + (rise - 6.25f) * (.25f / 2.75f);
-    else if (rise < 12.f) level = .40f + (rise - 9.f) * (.35f / 3.f);
-    else if (rise < 16.f) level = .75f + (rise - 12.f) * (.18f / 4.f);
-    else if (rise < 21.f) level = .93f + (rise - 16.f) * (.07f / 5.f);
+    if (u < 4.f) level = .15f + (u - 4.f) * .07f;
+    else if (u < 7.f) level = .15f + (u - 4.f) * (.23f / 3.f);
+    else if (u < 11.f) level = .38f + (u - 7.f) * (.40f / 4.f);
+    else if (u < 15.f) level = .78f + (u - 11.f) * (.13f / 4.f);
+    else if (u < 24.f) level = .91f + (u - 15.f) * (.09f / 9.f);
     else level = 1.f;
     if (level <= score) return score;
-    return score >= .30f ? level : score + (level - score) * ((score - .15f) / .15f);
+    float alpha = rise >= 5.f ? 1.f : (rise - 3.f) * .5f;
+    if (score < .15f) alpha *= (score - .06f) / .09f;
+    return score + alpha * (level - score);
 }

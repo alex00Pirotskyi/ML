@@ -51,9 +51,9 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 <!-- workstation-nav -->
 <main>
 <header>
- <div class="source">PSD ONLY · 3 CHANNELS · FIRMWARE V4</div>
+ <div class="source">PSD ONLY · 3 CHANNELS · FIRMWARE V5</div>
  <div class="bar"><h1 class="grow">Muscle activity</h1><span class="limit">20 KiB model limit</span></div>
- <p>Each electrode gets a score from 0 at rest to 1 for strong activity relative to its baseline. The model uses EMG power spectra (PSD). The firmware can also use FIT CHECK to suppress disconnected electrodes.</p>
+ <p>Each electrode gets a score from 0 at rest to 1 for strong activity relative to its baseline. The model uses EMG power spectra (PSD) and tracks the strength of a contraction as you hold and release.</p>
 </header>
 <!-- workstation-login -->
 <div class="error" id="error" role="alert"></div><div class="error" id="connectionError" role="alert"></div><p id="pipelineNotice" role="status"></p>
@@ -73,8 +73,7 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 </section>
 <section id="model" class="card" hidden>
  <div class="bar"><h2 class="grow">Held-out results</h2><button id="header" class="primary">Download LP_ACTIVITY.h</button></div>
- <p class="firmware small"><strong>Firmware setup</strong> · Check for <code>#define LP_ACTIVITY_RUNTIME_VERSION 4</code> in the header used to build the device. Call <code>lp_activity_reset()</code> at stream start and after refitting. Stay relaxed for the first second. Use raw log PSD codes before any averaging over FFT bins. Call <code>lp_activity_predict_probabilities(&amp;m_feat_core, out)</code> once per fresh frame from the same C file as reset. This uses the built-in PSD checks shown in replay.<br>
- <strong>Log FIT CHECK separately.</strong> A hard squeeze can lower FIT and mute real activity with <code>lp_activity_predict_with_fit()</code>. Test hard holds and actual removal separately before enabling that optional gate.</p>
+ <p class="firmware small"><strong>Firmware setup</strong> · Check for <code>#define LP_ACTIVITY_RUNTIME_VERSION 5</code> in the header used to build the device. Call <code>lp_activity_reset()</code> at stream start and after refitting. Stay relaxed for the first second. Use raw log PSD codes before any averaging over FFT bins. Call <code>lp_activity_predict_probabilities(&amp;m_feat_core, out)</code> once per fresh frame from the same C file as reset. Use FIT CHECK only for a separate, relaxed fit check before recording.</p>
  <p id="evaluation"></p>
  <div class="metrics" id="focusMetrics"></div>
  <p class="small">These sample metrics measure the base model before contact checks and sustained level adjustment. Recall counts predictions reaching 0.15 on active samples. Soft press recall uses labels of at least 0.15 in soft recordings. Weak activity spans 0.15 to below 0.40 across all recordings. Rest labels are at most 0.08.</p>
@@ -87,12 +86,16 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
  </details>
  <section id="replay" hidden>
   <h2>Firmware replay</h2>
-  <p class="small">Responses in 800 ms windows with the built-in PSD contact checks and sustained level adjustment. External FIT CHECK is off in replay. Two consecutive frames on the same electrode must reach 0.15 within 65 ms of each other.</p>
+  <p class="small">The exported C code runs on reserved recordings. A brief response needs two consecutive scores of at least 0.15 on the same electrode, at most 65 ms apart.</p>
   <div class="metrics" id="responses"></div>
   <p class="small" id="timing"></p>
   <p class="small" id="stress"></p>
-  <div class="metrics" id="holdLevels"></div>
-  <p class="small">Each hold value is the median two-frame peak across windows 1 to 1.8 seconds into a press. Levels depend on band placement and wearer.</p>
+  <h2>Sustained activity</h2>
+  <div class="scroll"><table>
+   <thead><tr><th>Protocol</th><th>Typical level</th><th>Brief peak</th><th>Sustained ≥ 0.15</th><th>Skipped</th></tr></thead>
+   <tbody id="holdLevels"></tbody>
+  </table></div>
+  <p class="small">Each hold spans 1.0 to 1.8 seconds after pointer down. The typical level is the median of the strongest electrode over time. The peak uses the strongest adjacent pair. Both columns show medians across windows. Sustained counts use the typical level. Gaps over 100 ms or missing edges exclude a window from sustained metrics.</p>
   <div id="contactReport" hidden>
    <h2>Loss of contact</h2>
    <div class="metrics" id="contactRates"></div>
@@ -191,15 +194,23 @@ function showModel(m){
  if(replay){
   const rate=r=>r?.windows?count(r.responses)+' / '+count(r.windows):'—';
   $('responses').replaceChildren(
-   metric('Soft onset',rate(soft)),metric('Soft hold · 1 to 1.8 s',rate(replay.late_groups?.SOFT_LONG_PRESS)),
-   metric('Quiet windows',rate(groups?.CONNECTED))
+   metric('Soft onset',rate(soft)),metric('Soft hold · brief response',rate(replay.late_groups?.SOFT_LONG_PRESS)),
+   metric('Quiet · brief response',rate(groups?.CONNECTED))
   );
   $('timing').textContent='Onset spans 300 ms before to 500 ms after pointer down. Soft press recordings cover '+
    count(soft?.participant_groups)+' participant groups. A held finger can be electrically quiet.'+
    (replay.skipped_sources?' Skipped '+count(replay.skipped_sources)+' missing, changed or untimed recordings.':'');
   const late=replay.late_groups||{};
-  $('holdLevels').replaceChildren(...['SOFT','MID','STRONG'].map(k=>
-   metric(k[0]+k.slice(1).toLowerCase()+' hold level',fixed(late[k+'_LONG_PRESS']?.median_peak))));
+  $('holdLevels').replaceChildren();
+  for(const [label,row] of [['Soft',late.SOFT_LONG_PRESS],['Medium',late.MID_LONG_PRESS],
+                           ['Strong',late.STRONG_LONG_PRESS],['Quiet',groups?.CONNECTED]]){
+   const tr=document.createElement('tr');
+   const sustained=row?.sustained_windows?count(row.sustained_responses)+' / '+count(row.sustained_windows):'—';
+   for(const value of [label,fixed(row?.median_level),fixed(row?.median_peak),sustained,count(row?.sustained_skipped)]){
+    const td=document.createElement('td');td.textContent=value;tr.append(td);
+   }
+   $('holdLevels').append(tr);
+  }
   const contact=m.contact_replay?.groups;
   $('contactReport').hidden=!contact;
   if(contact){
@@ -313,7 +324,7 @@ async function download(name){
   const blob=await r.blob();
   if(name==='LP_ACTIVITY.h'){
    const text=await blob.text();
-   if(!text.includes('Task: MULTI_OUTPUT_REGRESSOR')||!text.includes('lp_activity_predict_activity(')||!text.includes('lp_activity_reset(')||!text.includes('LP_ACTIVITY_RUNTIME_VERSION 4'))throw Error('Invalid PSD activity header');
+   if(!text.includes('Task: MULTI_OUTPUT_REGRESSOR')||!text.includes('lp_activity_predict_activity(')||!text.includes('lp_activity_reset(')||!text.includes('LP_ACTIVITY_RUNTIME_VERSION 5'))throw Error('Invalid PSD activity header');
    const url=URL.createObjectURL(new Blob([text],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return
   }
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)

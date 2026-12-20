@@ -142,8 +142,8 @@ class LPActivityJobs:
         if any(not (path/name).is_file() for name in A.ARTIFACTS):raise ValueError(error)
         report=A.read_json(path/"report.json",{})
         export=report.get("export") or {}
-        if export.get("runtime_version") != 4:
-            raise ValueError("This model predates the contact checks. Choose Train from saved labels to export V4.")
+        if export.get("runtime_version") != 5:
+            raise ValueError("A previous activity header is saved. Choose Train from saved labels to export V5.")
         size=export.get("total_static_data_bytes")
         features=report.get("features")
         if (report.get("run")!=run or report.get("label_run")!=labels.get("run")
@@ -165,7 +165,7 @@ class LPActivityJobs:
         if ("Task: MULTI_OUTPUT_REGRESSOR" not in header
                 or not re.search(r"(?m)^#define LP_ACTIVITY_STATIC_MODEL_BYTES\s+"+str(size)+r"u?\s*$",header)
                 or not re.search(r"(?m)^#define LP_ACTIVITY_NUM_OUTPUTS\s+3u?\s*$",header)
-                or "#define LP_ACTIVITY_RUNTIME_VERSION 4" not in header
+                or "#define LP_ACTIVITY_RUNTIME_VERSION 5" not in header
                 or "lp_activity_predict_with_fit(" not in header
                 or "lp_activity_reset(" not in header
                 or "lp_activity_predict_with_state(" not in header

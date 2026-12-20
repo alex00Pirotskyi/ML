@@ -29,6 +29,9 @@ def test_psd_routes_reject_old_teacher_even_with_new_pipeline_tag(tmp_path, vers
         assert status["pipeline"] == "lp-activity-v3" and activity.LABEL_VERSION == 3
         assert "const PIPELINE='lp-activity-v3'" in page.text
         assert "lp_activity_reset()" in page.text
+        assert "LP_ACTIVITY_RUNTIME_VERSION 5" in page.text
+        assert "lp_activity_predict_probabilities(" in page.text
+        assert "sustained_responses" in page.text and "median_level" in page.text
         assert status["job"] == {"status": "idle"}
         assert status["model"] is None and status["labels"] is None
         assert "PSD" in status["notice"]

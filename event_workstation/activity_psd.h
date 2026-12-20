@@ -15,8 +15,8 @@ typedef struct {
 /* Only the streaming API supplies contact decisions. Training and the
  * feature-array API operate on the underlying ungated regression. */
 typedef struct {
-    float previous_db, previous_low, level, variation, low, middle, noise;
-    uint8_t seen, blocked, recovery, fit_bad, latched;
+    float previous_db, previous_low, level, variation, low, middle, noise, filtered;
+    uint8_t seen, blocked, recovery, fit_bad, latched, active, held;
 } lp_activity_contact_t;
 
 typedef struct {
@@ -72,7 +72,7 @@ static inline void lp_psd_order(float *a, float *b)
     }
 }
 
-static inline void lp_psd_update(lp_psd_channel_t *s, const uint16_t raw[5], float *f)
+static inline void lp_psd_update(lp_psd_channel_t *s, const uint16_t raw[5], float *f, int hold)
 {
     /* Drop the lowest zone. Weighted dB differences cancel fixed band
      * offsets. Emphasize zones 2 and 3 over the edges of the spectrum. */
@@ -91,27 +91,29 @@ static inline void lp_psd_update(lp_psd_channel_t *s, const uint16_t raw[5], flo
     s->fast += .5f * (db - s->fast);
     s->slow += .1f * (db - s->slow);
 
-    /* Half-dB histogram of trailing medians. Decay the counts every
-     * ~11 seconds at 46 Hz and keep a slowly rising floor during holds. */
-    if (s->count >= 1024) {
-        s->count = 0;
-        for (unsigned j = 0; j < LP_PSD_BINS; ++j) {
-            s->hist[j] >>= 1;
-            s->count += s->hist[j];
+    /* Stop moving the resting distribution during a sustained contraction.
+     * Continue updating the live spectrum and the fast and slow envelopes. */
+    if (!hold) {
+        if (s->count >= 1024) {
+            s->count = 0;
+            for (unsigned j = 0; j < LP_PSD_BINS; ++j) {
+                s->hist[j] >>= 1;
+                s->count += s->hist[j];
+            }
         }
+        int bin = (int)(2.f * (med + 30.f));
+        if (bin < 0) bin = 0;
+        if (bin >= LP_PSD_BINS) bin = LP_PSD_BINS - 1;
+        ++s->hist[bin];
+        ++s->count;
     }
-    int bin = (int)(2.f * (med + 30.f));
-    if (bin < 0) bin = 0;
-    if (bin >= LP_PSD_BINS) bin = LP_PSD_BINS - 1;
-    ++s->hist[bin];
-    ++s->count;
     unsigned q = 0, cumulative = s->hist[0];
     while (cumulative <= (s->count - 1u)/20u) cumulative += s->hist[++q];
     float floor_db = .5f * q - 29.75f;
     while (cumulative <= (s->count - 1u)/2u) cumulative += s->hist[++q];
     float center = .5f * q - 29.75f;
     if (s->count <= 46 || floor_db < s->anchor) s->anchor = floor_db;
-    else if (floor_db > s->anchor) s->anchor += .002f;
+    else if (!hold && floor_db > s->anchor) s->anchor += .002f;
 
     f[0] = db - floor_db;
     f[1] = med - floor_db;
@@ -141,7 +143,8 @@ static inline void lp_psd_step(lp_activity_state_t *s, const uint16_t raw[3][5],
         }
     s->initialized = 1;
     for (unsigned c = 0; c < 3; ++c) {
-        if (fresh && !s->contact[c].blocked) lp_psd_update(&s->channel[c], raw[c], s->cache[c]);
+        if (fresh && !s->contact[c].blocked)
+            lp_psd_update(&s->channel[c], raw[c], s->cache[c], s->contact[c].held >= 92);
         for (unsigned j = 0; j < LP_PSD_COUNT; ++j) features[c][j] = s->cache[c][j];
     }
 }

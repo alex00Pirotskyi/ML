@@ -103,3 +103,36 @@ void checked(unsigned n, const uint16_t *raw, const float *fit, float *out) {
     run = compile_replay(HEADER, tmp_path)
     run(len(raw), raw, out)
     assert np.min(out[150:235]) > .75
+
+
+def test_sustained_contraction_does_not_become_rest(tmp_path):
+    run = compile_replay(HEADER, tmp_path)
+    prototype = squeeze()
+    for active in (1, 3):
+        # Approximately 76 s at 46 Hz spans several histogram decay cycles.
+        held = np.tile(prototype[100:240], (25, 1, 1))
+        raw = np.concatenate([prototype[:100], held, prototype[240:], prototype])
+        if active == 1:
+            raw[100:3600, :2] = np.tile(prototype[10:80, :2], (50, 1, 1))
+        out = np.empty((len(raw), 3), np.float32)
+        run(len(raw), raw, out)
+        initial = np.median(out[140:220, -active:], axis=0)
+        final = np.median(out[3500:3600, -active:], axis=0)
+        assert np.min(initial) > (.75 if active == 1 else .85)
+        np.testing.assert_allclose(final, initial, atol=.04)
+        if active == 1:
+            # A working electrode must not turn its quiet neighbors on.
+            assert np.max(out[180:3590, :2]) < .15
+        assert np.max(out[3650:3760]) < .15
+        assert np.min(np.median(out[3840:3920], axis=0)) > .8
+
+
+def test_repeated_spectrum_never_advances_filtered_activity(tmp_path):
+    raw = squeeze()
+    repeated = np.repeat(raw, 4, axis=0)
+    run = compile_replay(HEADER, tmp_path)
+    once = np.empty((len(raw), 3), np.float32)
+    replayed = np.empty((len(repeated), 3), np.float32)
+    run(len(raw), raw, once)
+    run(len(repeated), repeated, replayed)
+    np.testing.assert_array_equal(replayed, np.repeat(once, 4, axis=0))

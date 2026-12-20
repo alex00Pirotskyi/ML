@@ -2,7 +2,7 @@
 #define LP_ACTIVITY_MODEL_H
 
 /*
- * Generated: 2026-12-20T14:06:07.879669+00:00
+ * Generated: 2026-12-20T14:37:41.456898+00:00
  * Model platform: LGBM
  * Task: REGRESSOR
  * Binary target class: not specified
@@ -995,8 +995,8 @@ typedef struct {
 /* Only the streaming API supplies contact decisions. Training and the
  * feature-array API operate on the underlying ungated regression. */
 typedef struct {
-    float previous_db, previous_low, level, variation, low, middle, noise;
-    uint8_t seen, blocked, recovery, fit_bad, latched;
+    float previous_db, previous_low, level, variation, low, middle, noise, filtered;
+    uint8_t seen, blocked, recovery, fit_bad, latched, active, held;
 } lp_activity_contact_t;
 
 typedef struct {
@@ -1052,7 +1052,7 @@ static inline void lp_psd_order(float *a, float *b)
     }
 }
 
-static inline void lp_psd_update(lp_psd_channel_t *s, const uint16_t raw[5], float *f)
+static inline void lp_psd_update(lp_psd_channel_t *s, const uint16_t raw[5], float *f, int hold)
 {
     /* Drop the lowest zone. Weighted dB differences cancel fixed band
      * offsets. Emphasize zones 2 and 3 over the edges of the spectrum. */
@@ -1071,27 +1071,29 @@ static inline void lp_psd_update(lp_psd_channel_t *s, const uint16_t raw[5], flo
     s->fast += .5f * (db - s->fast);
     s->slow += .1f * (db - s->slow);
 
-    /* Half-dB histogram of trailing medians. Decay the counts every
-     * ~11 seconds at 46 Hz and keep a slowly rising floor during holds. */
-    if (s->count >= 1024) {
-        s->count = 0;
-        for (unsigned j = 0; j < LP_PSD_BINS; ++j) {
-            s->hist[j] >>= 1;
-            s->count += s->hist[j];
+    /* Stop moving the resting distribution during a sustained contraction.
+     * Continue updating the live spectrum and the fast and slow envelopes. */
+    if (!hold) {
+        if (s->count >= 1024) {
+            s->count = 0;
+            for (unsigned j = 0; j < LP_PSD_BINS; ++j) {
+                s->hist[j] >>= 1;
+                s->count += s->hist[j];
+            }
         }
+        int bin = (int)(2.f * (med + 30.f));
+        if (bin < 0) bin = 0;
+        if (bin >= LP_PSD_BINS) bin = LP_PSD_BINS - 1;
+        ++s->hist[bin];
+        ++s->count;
     }
-    int bin = (int)(2.f * (med + 30.f));
-    if (bin < 0) bin = 0;
-    if (bin >= LP_PSD_BINS) bin = LP_PSD_BINS - 1;
-    ++s->hist[bin];
-    ++s->count;
     unsigned q = 0, cumulative = s->hist[0];
     while (cumulative <= (s->count - 1u)/20u) cumulative += s->hist[++q];
     float floor_db = .5f * q - 29.75f;
     while (cumulative <= (s->count - 1u)/2u) cumulative += s->hist[++q];
     float center = .5f * q - 29.75f;
     if (s->count <= 46 || floor_db < s->anchor) s->anchor = floor_db;
-    else if (floor_db > s->anchor) s->anchor += .002f;
+    else if (!hold && floor_db > s->anchor) s->anchor += .002f;
 
     f[0] = db - floor_db;
     f[1] = med - floor_db;
@@ -1121,7 +1123,8 @@ static inline void lp_psd_step(lp_activity_state_t *s, const uint16_t raw[3][5],
         }
     s->initialized = 1;
     for (unsigned c = 0; c < 3; ++c) {
-        if (fresh && !s->contact[c].blocked) lp_psd_update(&s->channel[c], raw[c], s->cache[c]);
+        if (fresh && !s->contact[c].blocked)
+            lp_psd_update(&s->channel[c], raw[c], s->cache[c], s->contact[c].held >= 92);
         for (unsigned j = 0; j < LP_PSD_COUNT; ++j) features[c][j] = s->cache[c][j];
     }
 }
@@ -1129,7 +1132,7 @@ static inline void lp_psd_step(lp_activity_state_t *s, const uint16_t raw[3][5],
 
 /* Streaming-only contact and level processing. All PSD values are log codes.
  * The feature-array interface returns just the base regression, without state. */
-#define LP_ACTIVITY_RUNTIME_VERSION 4
+#define LP_ACTIVITY_RUNTIME_VERSION 5
 
 static inline float lp_activity_abs(float x) { return x < 0.f ? -x : x; }
 
@@ -1167,8 +1170,10 @@ static inline void lp_activity_contact_step(
         if (q->fit_bad < 3) ++q->fit_bad;
     } else q->fit_bad = 0;
 
-    int fault = clipped || q->level < -22.f || (h->count >= 12 && jump > 11.f) ||
-                q->fit_bad >= 3;
+    /* A quick release can land back at the known resting floor. */
+    int step = h->count >= 12 && jump > 11.f &&
+               (jump > 14.f || lp_activity_abs(db - h->anchor) > 5.f);
+    int fault = clipped || q->level < -22.f || step || q->fit_bad >= 3;
     if (fault) q->latched = 1;
     if (fault || (q->level > 6.f && q->noise > .65f)) {
         q->blocked = 46;
@@ -1187,22 +1192,62 @@ static inline void lp_activity_contact_step(
     }
 }
 
-/* A short peak keeps its original score. A maintained rise also uses the
- * slower envelope, with a continuous fade-in above the activity threshold. */
-static inline float lp_activity_level(float score, const float f[LP_PSD_COUNT])
+static inline float lp_activity_median(float a, float b, float c)
 {
-    if (score <= .15f) return score;
-    float rise = f[5] + f[10] - f[0]; /* slow dB relative to the anchored floor */
-    if (f[11] < rise) rise = f[11];   /* stop on release */
-    if (rise <= 6.25f) return score;
+    lp_psd_order(&a, &b);
+    lp_psd_order(&b, &c);
+    lp_psd_order(&a, &b);
+    return b;
+}
+
+/* A fast return to baseline must end a response even while the slow
+ * envelope is high. Both rises use the same causal anchor. */
+static inline float lp_activity_rise(const float f[LP_PSD_COUNT])
+{
+    float slow = f[5] + f[10] - f[0];
+    return f[11] < slow ? f[11] : slow;
+}
+
+/* Use the other electrodes only to adjust the size of a local response.
+ * The absolute power term has at most 1.6 dB of influence. Limit the full
+ * adjustment so that a strong local contraction remains visible. */
+static inline float lp_activity_adjust(float rise, float median_rise, float median_db)
+{
+    float shared = rise + .5f * (median_rise - rise);
+    float diff = median_db + 14.f - shared;
+    if (diff < -4.f) diff = -4.f;
+    if (diff > 4.f) diff = 4.f;
+    float adjusted = shared + .4f * diff;
+    if (adjusted < rise - 4.f) return rise - 4.f;
+    if (adjusted > rise + 2.f) return rise + 2.f;
+    return adjusted;
+}
+
+static inline float lp_activity_level(lp_activity_contact_t *q, int fresh, float score,
+                                      float rise, float median_rise, float median_db, int lost)
+{
+    if (fresh) {
+        q->filtered += .5f * (score - q->filtered);
+        q->active = q->filtered >= .15f || (q->active && q->filtered > .06f);
+        /* Two seconds of sustained evidence at ~46 Hz. The first falling
+         * frame still updates the live envelopes and unlocks the floor. */
+        if (!q->active || rise <= 3.f) q->held = 0;
+        else if (q->held < 92) ++q->held;
+    }
+    score = q->filtered;
+    if (!q->active || rise <= 3.f || (lost && score < .15f)) return score;
+    float u = lost ? rise : lp_activity_adjust(rise, median_rise, median_db);
     float level;
-    if (rise < 9.f) level = .15f + (rise - 6.25f) * (.25f / 2.75f);
-    else if (rise < 12.f) level = .40f + (rise - 9.f) * (.35f / 3.f);
-    else if (rise < 16.f) level = .75f + (rise - 12.f) * (.18f / 4.f);
-    else if (rise < 21.f) level = .93f + (rise - 16.f) * (.07f / 5.f);
+    if (u < 4.f) level = .15f + (u - 4.f) * .07f;
+    else if (u < 7.f) level = .15f + (u - 4.f) * (.23f / 3.f);
+    else if (u < 11.f) level = .38f + (u - 7.f) * (.40f / 4.f);
+    else if (u < 15.f) level = .78f + (u - 11.f) * (.13f / 4.f);
+    else if (u < 24.f) level = .91f + (u - 15.f) * (.09f / 9.f);
     else level = 1.f;
     if (level <= score) return score;
-    return score >= .30f ? level : score + (level - score) * ((score - .15f) / .15f);
+    float alpha = rise >= 5.f ? 1.f : (rise - 3.f) * .5f;
+    if (score < .15f) alpha *= (score - .06f) / .09f;
+    return score + alpha * (level - score);
 }
 
 
@@ -1233,10 +1278,20 @@ LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_state_and_fit(
         lost += state->contact[c].blocked || (fit && !(fit[c] > .20f && fit[c] <= 1.f));
     float context[3][LP_PSD_COUNT];
     lp_psd_step(state, raw, context);
+    float rise[3];
+    for (unsigned c = 0; c < 3; ++c) rise[c] = lp_activity_rise(context[c]);
+    float median_rise = lp_activity_median(rise[0], rise[1], rise[2]);
+    float median_db = lp_activity_median(state->contact[0].level, state->contact[1].level,
+                                         state->contact[2].level);
     float features[LP_ACTIVITY_SCALAR_INPUTS];
     for (unsigned channel = 0; channel < LP_ACTIVITY_NUM_OUTPUTS; ++channel) {
         if (lost >= 2 || state->contact[channel].blocked || state->channel[channel].count < 46 ||
             (fit && !(fit[channel] > .20f && fit[channel] <= 1.f))) {
+            if (fresh) {
+                state->contact[channel].filtered = 0.f;
+                state->contact[channel].active = 0;
+                state->contact[channel].held = 0;
+            }
             out[channel] = 0.f;
             continue;
         }
@@ -1256,7 +1311,8 @@ LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_state_and_fit(
             lp_activity_invalid(out);
             return;
         }
-        out[channel] = lp_activity_level(out[channel], context[channel]);
+        out[channel] = lp_activity_level(&state->contact[channel], fresh, out[channel],
+                                         rise[channel], median_rise, median_db, lost);
     }
 }
 
