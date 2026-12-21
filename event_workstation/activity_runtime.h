@@ -1,6 +1,6 @@
 /* Streaming-only contact and level processing. All PSD values are log codes.
  * The feature-array interface returns just the base regression, without state. */
-#define LP_ACTIVITY_RUNTIME_VERSION 6
+#define LP_ACTIVITY_RUNTIME_VERSION 7
 
 static inline float lp_activity_abs(float x) { return x < 0.f ? -x : x; }
 
@@ -151,4 +151,59 @@ static inline float lp_activity_level(lp_activity_contact_t *q, int fresh, float
     float alpha = rise >= 5.f ? 1.f : (rise - 3.f) * .5f;
     if (score < .15f) alpha *= (score - .06f) / .09f;
     return score + alpha * (level - score);
+}
+
+/* A weaker electrode can track a real contraction without reaching the
+ * scalar model's activation threshold. Require its own rise and a partner.
+ * Use the uncapped dB envelopes to recognize a decline even at saturation. */
+static inline void lp_activity_pair_step(lp_activity_state_t *state, int fresh,
+                                         unsigned valid, float out[3])
+{
+    float level[3] = {0}, drop[3] = {0}, strongest = 0.f;
+    for (unsigned c = 0; c < 3; ++c) {
+        if (!(valid & (1u << c))) continue;
+        const float *f = state->cache[c];
+        const float fast = f[4] + f[10] - f[0];
+        drop[c] = f[5] - f[4];
+        level[c] = fast + .35f * drop[c];
+        if (fast > strongest) strongest = fast;
+    }
+    const float pair = lp_activity_median(level[0], level[1], level[2]);
+    const float fall = lp_activity_median(drop[0], drop[1], drop[2]);
+    for (unsigned c = 0; c < 3; ++c) {
+        lp_activity_contact_t *q = &state->contact[c];
+        if (!(valid & (1u << c))) {
+            if (fresh) {
+                q->support = 0.f;
+                q->decline = 0;
+            }
+            continue;
+        }
+        if (fresh) {
+            const float local = level[c] < pair ? level[c] : pair;
+            float target = (local - 2.f) * .14f;
+            if (target > .40f) target = .40f;
+            /* Bound the correction by the weaker local prediction. When
+             * both begin falling, stop replenishing support immediately. */
+            if (target > 6.f * q->filtered) target = 6.f * q->filtered;
+            if (target < 0.f || strongest < 8.f ||
+                (drop[c] > 1.f && fall > .5f)) target = 0.f;
+            q->support += (target > q->support ? .8f : .26f) * (target - q->support);
+            if (fall > 1.25f && drop[c] > .75f) {
+                if (q->decline < 2) ++q->decline;
+            } else q->decline = 0;
+        }
+        if (out[c] < q->support) out[c] = q->support;
+        /* Never accelerate on a single fresh observation or on one weak
+         * channel alone. Leave a stable or rising electrode unchanged. */
+        if (q->decline >= 2 && fall > 2.5f && drop[c] > 1.f) {
+            const float factor = 1.f - (fall - 2.5f) * .65f;
+            /* Easing a strong contraction can also cause a large drop.
+             * Retain progressively more of a still-elevated signal. */
+            float retained = (level[c] - 9.f) * .1f;
+            if (retained > 1.f) retained = 1.f;
+            if (retained < 0.f) retained = 0.f;
+            out[c] *= factor > retained ? factor : retained;
+        }
+    }
 }

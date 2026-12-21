@@ -51,13 +51,13 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 <!-- workstation-nav -->
 <main>
 <header>
- <div class="source">PSD ONLY · 3 CHANNELS · FIRMWARE V6</div>
+ <div class="source">PSD ONLY · 3 CHANNELS · FIRMWARE V7</div>
  <div class="bar"><h1 class="grow">Muscle activity</h1><span class="limit">20 KiB flash limit</span></div>
- <p>Each electrode reports a relative level from 0 to 1. V6 gives extra weight to sustained activity and the return to rest during medium and strong presses.</p>
- <div class="bar"><button id="reference" disabled>Download reference V6</button>
- <span class="small">Pretrained LP_ACTIVITY.h · <a href="https://github.com/alex00Pirotskyi/ML/blob/06ef46f184642b2d2c71957448d0e4c7abd48e09/event_workstation/reference/LP_ACTIVITY.h" style="color:var(--blue)">Previous V5 on GitHub</a></span></div>
+ <p>Each electrode reports a relative level from 0 to 1. V7 trains on sustained contractions and release during medium presses, strong presses and drag-and-drop. Test the bundled header now or train your own below.</p>
+ <div class="bar"><button id="reference" disabled>Download reference V7</button>
+ <span class="small">Pretrained LP_ACTIVITY.h · <a href="https://github.com/alex00Pirotskyi/ML/blob/06ef46f184642b2d2c71957448d0e4c7abd48e09/event_workstation/reference/LP_ACTIVITY.h" style="color:var(--blue)">V5</a> · <a href="https://github.com/alex00Pirotskyi/ML/blob/e54a7ce01df238c78e8f597f80a1c6110bdfc19c/event_workstation/reference/LP_ACTIVITY.h" style="color:var(--blue)">V6</a></span></div>
  <details><summary>Firmware setup</summary>
- <p class="firmware small">Check for <code>#define LP_ACTIVITY_RUNTIME_VERSION 6</code> in the header used to build the device. Call <code>lp_activity_reset()</code> at stream start and after refitting. Stay relaxed for the first second. Use raw log PSD codes before any averaging over FFT bins. Call <code>lp_activity_predict_probabilities(&amp;m_feat_core, out)</code> once per fresh frame from the same C file as reset. Use FIT CHECK only for a separate, relaxed fit check before recording.</p>
+ <p class="firmware small">Check for <code>#define LP_ACTIVITY_RUNTIME_VERSION 7</code> in the header used to build the device. Call <code>lp_activity_reset()</code> at stream start and after refitting. Stay relaxed for the first second. Use raw log PSD codes before any averaging over FFT bins. Call <code>lp_activity_predict_probabilities(&amp;m_feat_core, out)</code> once per fresh frame from the same C file as reset. Use FIT CHECK only for a separate, relaxed fit check before recording.</p>
  </details>
 </header>
 <!-- workstation-login -->
@@ -76,6 +76,23 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
  </div>
  <details><summary class="small">Server log</summary><pre id="log"></pre></details>
 </section>
+<section id="events" class="card" hidden>
+ <div class="bar">
+  <h2 class="grow" style="margin:0">Hold and release replay</h2>
+  <select id="replayModel" aria-label="Replay model" style="width:auto;max-width:100%"></select>
+  <label><input type="checkbox" id="cleanTicks" checked> Exclude stale spectra</label>
+ </div>
+ <p class="small" id="replaySource"></p>
+ <div class="scroll"><table id="eventTable">
+  <thead><tr><th>Protocol</th><th>In window</th><th>0–400 ms</th><th>Early</th><th>Late</th><th>Unobserved</th><th>Median</th><th>P90</th><th>Excluded</th></tr></thead>
+  <tbody id="eventRows"></tbody>
+ </table></div>
+ <p class="small">The window spans −300 to +400 ms around pointer-up. The 0–400 ms column counts only releases at or after pointer-up within that window. Early means before −300 ms. Median and P90 exclude early and unobserved releases. A negative time means the release came first.</p>
+ <details><summary class="small">How the workstation tests movement and release</summary>
+  <p class="small">Every eligible pointer-down simulates a confirmed start. The replay truncates scores to percentages and applies the V6 two-electrode release rules at 150 Hz. Unobserved means the next press or file end cut off the trial. The filter excludes trials where a spectrum was over 100 ms old.</p>
+  <p class="small">Drag-and-drop is a movement proxy. Pointer timing cannot measure physical release latency or TAP misses. Reference results use the bundled study split. Your run uses the available held-out recordings from your label cache.</p>
+ </details>
+</section>
 <section id="model" class="card" hidden>
  <div class="bar"><h2 class="grow">Held-out results</h2><button id="header" class="primary">Download LP_ACTIVITY.h</button></div>
  <p id="phaseInfo" class="small"></p>
@@ -90,7 +107,7 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
   </table></div>
  </details>
  <section id="replay" hidden>
-  <h2>Hold and release</h2>
+  <h2>Single-electrode activity and return to quiet</h2>
   <div class="scroll"><table id="sequenceTable">
    <thead><tr><th>Protocol</th><th>Steady holds</th><th>Steady then quiet</th><th>Time to quiet</th><th>Skipped</th><th>Short follow-up</th></tr></thead>
    <tbody id="sequenceRows"></tbody>
@@ -180,10 +197,44 @@ function controls(){
  $('train').disabled=$('run').disabled||!state?.labels;
  $('model').hidden=blocked||!latest;
 }
+function showEvents(){
+ const key=$('replayModel').value;
+ const replay=key==='current'?state.model?.replay?.release_replay:state.reference_replay?.[key];
+ $('events').hidden=!replay;
+ if(!replay)return;
+ const rows=$('eventRows'), clean=$('cleanTicks').checked;
+ const titles=Array.from(document.querySelectorAll('#eventTable thead th'),el=>el.textContent);
+ const ms=value=>value==null?'—':Math.round(value)+' ms';
+ $('replaySource').textContent=key==='current'?'Your trained V7 · held-out recordings':'Reference '+key+' · bundled held-out recordings';
+ rows.replaceChildren();
+ for(const [kind,label] of [['MID_STRONG','Medium + strong'],['MID_LONG_PRESS','Medium'],['STRONG_LONG_PRESS','Strong'],['DRAG_AND_DROP','Drag-and-drop'],['SOFT_LONG_PRESS','Soft']]){
+  const v=(clean?replay.clean:replay.groups)[kind];
+  const total=replay.groups[kind]?.trials||0;
+  if(!total)continue;
+  const tr=document.createElement('tr');
+  const cells=[label,count(v.in_window)+' / '+count(v.trials),count(v.strict),count(v.early),count(v.late),count(v.unobserved),ms(v.median_ms),ms(v.p90_ms),count(total-v.trials)];
+  cells.forEach((value,i)=>{
+   const cell=document.createElement(i?'td':'th');cell.textContent=value;cell.dataset.title=titles[i];tr.append(cell)
+  });
+  rows.append(tr);
+ }
+ if(!rows.children.length)$('replaySource').textContent+=' · No eligible pointer intervals.';
+}
+function replayChoices(){
+ const select=$('replayModel');
+ select.replaceChildren();
+ if(state.model?.replay?.release_replay)select.add(new Option('Your V7','current'));
+ for(const key of ['V7','V6','V5']){
+  if(state.reference_replay?.[key])select.add(new Option('Reference '+key,key));
+ }
+ showEvents();
+}
+$('replayModel').onchange=showEvents;
+$('cleanTicks').onchange=showEvents;
 function showModel(m){
  const slices=m.holdout_slices||{};
  const phase=m.phase_rows;
- $('phaseInfo').textContent=phase?'Extra training weight on '+count(phase.sustained)+' sustained and '+count(phase.returned)+' return-to-rest samples.':'';
+ $('phaseInfo').textContent=phase?'Extra training weight on '+count(phase.sustained)+' sustained and '+count(phase.returned)+' return-to-rest samples, including '+count(phase.drag_sustained)+' and '+count(phase.drag_returned)+' from drag-and-drop.':'';
  $('evaluation').textContent=count(m.heldout_participants)+' participant groups · '+count(m.heldout_recordings)+' recordings · '+count(m.holdout?.samples)+' labeled channel samples';
  $('focusMetrics').replaceChildren(
   metric('Soft press sample recall',pct(slices.soft_active?.above_threshold)),
@@ -191,7 +242,7 @@ function showModel(m){
   metric('False activation rate at rest',pct(slices.rest?.above_threshold))
  );
  $('slices').replaceChildren();
- const titles=document.querySelectorAll('thead th');
+ const titles=$('slices').closest('table').querySelectorAll('thead th');
  for(const [key,title] of [
   ['soft_active','Soft presses · active'],['weak','Weak activity'],['rest','Rest'],['strong','Strong activity (≥ 0.60)'],
   ['connected','Connected recordings'],['soft_recordings','All soft press recordings']
@@ -317,8 +368,11 @@ function draw(d){
   inspect()
  }
  if(m&&latest?.run!==m.run)showModel(m);
+ const changed=!state||m?.run!==latest?.run||!!d.reference_replay!==!!state.reference_replay;
  latest=m;
- state=d;controls();
+ state=d;
+ if(changed)replayChoices();
+ controls();
 }
 async function poll(){
  if(!connected||polling||waiting)return;
@@ -355,7 +409,7 @@ async function download(name,reference=false){
   const blob=await r.blob();
   if(name==='LP_ACTIVITY.h'){
    const text=await blob.text();
-   if(!text.includes('Task: MULTI_OUTPUT_REGRESSOR')||!text.includes('lp_activity_predict_activity(')||!text.includes('lp_activity_reset(')||!text.includes('LP_ACTIVITY_RUNTIME_VERSION 6'))throw Error('Invalid PSD activity header');
+   if(!text.includes('Task: MULTI_OUTPUT_REGRESSOR')||!text.includes('lp_activity_predict_activity(')||!text.includes('lp_activity_reset(')||!text.includes('LP_ACTIVITY_RUNTIME_VERSION 7'))throw Error('Invalid PSD activity header');
    const url=URL.createObjectURL(new Blob([text],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return
   }
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)

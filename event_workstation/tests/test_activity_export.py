@@ -83,6 +83,8 @@ def test_activity_shared_tree_and_compiled_firmware_api(tmp_path, family):
     filtered = np.zeros(3)
     falling = np.zeros(3, int)
     held = np.zeros(3, int)
+    pair_support = np.zeros(3)
+    decline = np.zeros(3, int)
     for i in range(1, len(raw)):
         if np.array_equal(raw[i], raw[i-1]):
             slow[i] = slow[i-1]
@@ -110,6 +112,19 @@ def test_activity_shared_tree_and_compiled_firmware_api(tmp_path, family):
         mapped = np.interp(adjusted, [2, 4, 7, 11, 15, 24], [.01, .15, .38, .78, .91, 1.])
         blend = active * np.clip((rise[i] - 3) / 2, 0, 1) * np.clip((score - .06) / .09, 0, 1)
         expected[i] = score + blend * np.maximum(0., mapped - score)
+        fast = f[:, 4] + f[:, 10] - f[:, 0]
+        drop = f[:, 5] - f[:, 4]
+        fall = np.median(drop)
+        level = fast + .35 * drop
+        target = np.clip(.14 * (np.minimum(level, np.median(level)) - 2), 0., .40)
+        target = np.minimum(target, 6 * filtered)
+        target[(fast.max() < 8) | ((drop > 1) & (fall > .5))] = 0
+        pair_support += np.where(target > pair_support, .8, .26) * (target - pair_support)
+        decline = np.where((fall > 1.25) & (drop > .75), decline + 1, 0)
+        expected[i] = np.maximum(expected[i], pair_support)
+        falling_pair = (decline >= 2) & (fall > 2.5) & (drop > 1)
+        retained = np.clip((level - 9) * .1, 0, 1)
+        expected[i, falling_pair] *= np.maximum(retained[falling_pair], 1 - .65 * (fall - 2.5))
     for _ in range(2):
         replay(len(raw), raw, out)
         np.testing.assert_allclose(out, expected, atol=7.5e-5)
@@ -210,8 +225,8 @@ def test_packaged_psd_model_matches_its_validation_and_orders_known_power_levels
     digest = hashlib.sha256(header.read_bytes()).hexdigest()
     assert digest == report["header_sha256"] == report["replay"]["header_sha256"]
     assert report["c_parity"]["cortex_m4f_bytes"] <= activity.MAX_BYTES
-    assert report["export"]["runtime_version"] == 6
-    assert "#define LP_ACTIVITY_RUNTIME_VERSION 6" in header.read_text()
+    assert report["export"]["runtime_version"] == 7
+    assert "#define LP_ACTIVITY_RUNTIME_VERSION 7" in header.read_text()
     assert report["replay"]["late_groups"]["SOFT_LONG_PRESS"]["sustained_windows"] > 0
     assert report["teacher_version"] == activity.teacher.VERSION
     assert Path(psd.__file__).with_suffix(".h").read_text() in header.read_text()

@@ -97,11 +97,11 @@ def test_train_on_partial_only_and_download_verified_header(tmp_path, monkeypatc
     assert len(jobs.status()["labels"]["development_recordings"]) == 4
     path = jobs.artifact(report["run"], "LP_ACTIVITY.h")
     assert path == Path(report["folder"]) / "LP_ACTIVITY.h"
-    old = dict(report, export=dict(report["export"], runtime_version=5))
+    old = dict(report, export=dict(report["export"], runtime_version=6))
     activity.atomic_json(path.parent / "report.json", old)
     activity.atomic_json(jobs.path / "latest_model.json", old)
-    assert jobs.status()["model"] is None and "export V6" in jobs.status()["notice"]
-    with pytest.raises(ValueError, match="export V6"):
+    assert jobs.status()["model"] is None and "export V7" in jobs.status()["notice"]
+    with pytest.raises(ValueError, match="export V7"):
         jobs.artifact(old["run"], "LP_ACTIVITY.h")
     activity.atomic_json(path.parent / "report.json", report)
     activity.atomic_json(jobs.path / "latest_model.json", report)

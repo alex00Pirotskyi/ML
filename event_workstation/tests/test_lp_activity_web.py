@@ -29,7 +29,7 @@ def test_psd_routes_reject_old_teacher_even_with_new_pipeline_tag(tmp_path, vers
         assert status["pipeline"] == "lp-activity-v3" and activity.LABEL_VERSION == 3
         assert "const PIPELINE='lp-activity-v3'" in page.text
         assert "lp_activity_reset()" in page.text
-        assert "LP_ACTIVITY_RUNTIME_VERSION 6" in page.text
+        assert "LP_ACTIVITY_RUNTIME_VERSION 7" in page.text
         assert "lp_activity_predict_probabilities(" in page.text
         assert "sustained_responses" in page.text and "median_level" in page.text
         assert status["job"] == {"status": "idle"}
@@ -60,9 +60,17 @@ def test_reference_download_without_training_preserves_auth_and_checks_hash(tmp_
     with TestClient(simple_web.create_app(state, "secret")) as client:
         assert client.get(url).status_code == 401
         auth = {"Authorization": "Bearer secret"}
+        status_url = "/api/muscle-activity/status"
+        replay = client.get(status_url, headers=auth).json()["reference_replay"]
+        assert set(replay) == {"V5", "V6", "V7"}
+        for model in replay.values():
+            for group in ("MID_STRONG", "DRAG_AND_DROP"):
+                assert model["groups"][group]["trials"] == replay["V7"]["groups"][group]["trials"]
+                assert 0 < model["clean"][group]["trials"] <= model["groups"][group]["trials"]
         result = client.get(url, headers=auth)
         assert result.status_code == 200
         assert result.content == (source / "LP_ACTIVITY.h").read_bytes()
         assert result.headers["X-LP-Activity-Pipeline"] == activity.PIPELINE
         (root / "reference" / "LP_ACTIVITY.h").write_text("wrong build")
         assert client.get(url, headers=auth).status_code == 409
+        assert client.get(status_url, headers=auth).json()["reference_replay"] is None

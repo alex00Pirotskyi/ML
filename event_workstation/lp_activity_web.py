@@ -142,8 +142,8 @@ class LPActivityJobs:
         if any(not (path/name).is_file() for name in A.ARTIFACTS):raise ValueError(error)
         report=A.read_json(path/"report.json",{})
         export=report.get("export") or {}
-        if export.get("runtime_version") != 6:
-            raise ValueError("A previous activity header is saved. Choose Train from saved labels to export V6.")
+        if export.get("runtime_version") != 7:
+            raise ValueError("A previous activity header is saved. Choose Train from saved labels to export V7.")
         size=export.get("total_static_data_bytes")
         features=report.get("features")
         if (report.get("run")!=run or report.get("label_run")!=labels.get("run")
@@ -165,7 +165,7 @@ class LPActivityJobs:
         if ("Task: MULTI_OUTPUT_REGRESSOR" not in header
                 or not re.search(r"(?m)^#define LP_ACTIVITY_STATIC_MODEL_BYTES\s+"+str(size)+r"u?\s*$",header)
                 or not re.search(r"(?m)^#define LP_ACTIVITY_NUM_OUTPUTS\s+3u?\s*$",header)
-                or not re.search(r"(?m)^#define LP_ACTIVITY_RUNTIME_VERSION 6\s*$",header)
+                or not re.search(r"(?m)^#define LP_ACTIVITY_RUNTIME_VERSION 7\s*$",header)
                 or "lp_activity_predict_with_fit(" not in header
                 or "lp_activity_reset(" not in header
                 or "lp_activity_predict_with_state(" not in header
@@ -191,12 +191,12 @@ def reference_header():
     report = A.read_json(folder / "validation.json", {})
     parity = report.get("c_parity", {})
     flash = parity.get("cortex_m4f_bytes")
-    if (report.get("export", {}).get("runtime_version") != 6
+    if (report.get("export", {}).get("runtime_version") != 7
             or parity.get("status") != "passed" or not isinstance(flash, int)
             or not 0 < flash <= A.MAX_BYTES or not header.is_file()
             or hashlib.sha256(header.read_bytes()).hexdigest() != report.get("header_sha256")
-            or not re.search(r"(?m)^#define LP_ACTIVITY_RUNTIME_VERSION 6\s*$", header.read_text())):
-        raise ValueError("The bundled V6 header does not match its validation report.")
+            or not re.search(r"(?m)^#define LP_ACTIVITY_RUNTIME_VERSION 7\s*$", header.read_text())):
+        raise ValueError("The bundled V7 header does not match its validation report.")
     return header
 
 
@@ -209,7 +209,17 @@ def register(app, directory, protected, no_auth, *, show_v2):
 
     @app.get("/api/muscle-activity/status",dependencies=protected)
     def activity_status():
-        return jobs.status()
+        result = jobs.status()
+        try:
+            reference = reference_header()
+        except (ValueError, OSError):
+            result["reference_replay"] = None
+        else:
+            report = A.read_json(reference.with_name("validation.json"), {})
+            result["reference_replay"] = dict(
+                V7=report.get("replay", {}).get("release_replay"),
+                **report.get("release_baselines", {}))
+        return result
 
     @app.post("/api/muscle-activity/label",dependencies=protected)
     def activity_label():

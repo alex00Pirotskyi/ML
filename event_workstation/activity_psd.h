@@ -18,7 +18,8 @@ typedef struct {
 typedef struct {
     float previous_db, previous_low, level, variation, low, middle, noise, filtered;
     uint8_t seen, blocked, recovery, fit_bad, latched, active, held, falling;
-    float plateau;
+    float plateau, support;
+    uint8_t decline;
 } lp_activity_contact_t;
 
 typedef struct {

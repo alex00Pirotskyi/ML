@@ -161,3 +161,49 @@ def test_single_electrode_brief_dips_do_not_relearn_the_contraction_or_latch(tmp
     raw[1000:1004, 0, 1] = 65535
     run(len(raw), raw, scores)
     assert not scores[1000:1046, 0].any()
+
+
+def test_two_channel_fall_clears_even_with_residual_power(tmp_path):
+    # Synthetic PSD envelopes at 50 Hz. A contraction fades over 200 ms
+    # to a raised floor. No knowledge of the simulated release enters C.
+    from event_workstation.activity_events import first_release
+
+    run = compile_replay(HEADER, tmp_path)
+    t = np.arange(-4000, 1500, 20)
+    raw = np.random.default_rng(4).integers(160, 240, (len(t), 3, 5), dtype=np.uint16)
+    power = np.expm1(raw[:, :, 1:] * (np.log(10.) / 10000.))
+    out = np.empty((len(raw), 3), np.float32)
+    for start, residual in ((15, 7), (20, 16)):
+        db = np.interp(t, [-2150, -1950, -1, 200], [0, start, start, residual])
+        raw[:, :, 1:] = np.rint(10000 * np.log10(1 + power * 10**(db[:, None, None] / 10)))
+        run(len(raw), raw, out)
+        levels = np.sort((100 * out[t >= -1940]).astype(int), axis=1)
+        pair, peak = np.repeat(levels[:, 1:], 3, axis=0).T
+        pos, _ = first_release(pair, peak)
+        if residual == 7:
+            assert pos is not None and 0 <= pos * (1000 / 150) - 1940 <= 300
+        else:
+            # Easing a strong contraction while remaining strongly active.
+            assert pos is None
+
+
+def test_minute_holds_with_unequal_electrodes_and_single_frame_dips(tmp_path):
+    from event_workstation.activity_events import first_release
+
+    run = compile_replay(HEADER, tmp_path)
+    t = np.arange(-1500, 61000, 20)
+    raw = np.random.default_rng(84).integers(160, 240, (len(t), 3, 5), dtype=np.uint16)
+    power = np.expm1(raw[:, :, 1:] * (np.log(10.) / 10000.))
+    out = np.empty((len(raw), 3), np.float32)
+    ramp = np.interp(t, [-300, -100, 60000, 60200], [0, 1, 1, 0])
+    for levels in [(12, 6, 0), (12, 8, 0), (15, 10, 0), (15, 12, 0), (15, 12, 8), (10, 8, 5)]:
+        db = ramp[:, None] * np.array(levels)
+        db[(t >= 1000) & (t < 59900) & (t % 2000 == 0), 1] = 2.
+        raw[:, :, 1:] = np.rint(10000 * np.log10(1 + power * 10**(db[:, :, None] / 10)))
+        run(len(raw), raw, out)
+        if not levels[2]:
+            assert out[:, 2].max() < .15
+        quantized = np.sort((out[t >= 0] * 100).astype(int), axis=1)
+        pair, peak = np.repeat(quantized[:, 1:], 3, axis=0).T
+        pos, _ = first_release(pair, peak)
+        assert pos is not None and 60000 <= pos * (1000 / 150) <= 60300

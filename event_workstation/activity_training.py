@@ -14,9 +14,9 @@ from . import activity_psd as psd
 from .activity_export import export_activity
 
 THRESHOLD = .15  # fixed diagnostic only, never used to binarize the output
-CODE_RESERVE = 5120
+CODE_RESERVE = 6656
 SEED = 137
-HOLD_KINDS = ("MID_LONG_PRESS", "STRONG_LONG_PRESS", "LONG_PRESS")
+HOLD_KINDS = ("MID_LONG_PRESS", "STRONG_LONG_PRESS", "LONG_PRESS", "DRAG_AND_DROP")
 
 
 def candidates(cols):
@@ -101,13 +101,20 @@ def phase_masks(y, w, record, times, kinds):
 
 def phase_score(y, pred, w, users, kinds, held, returned):
     """Penalize missed sustained samples and lingering response alongside sample error."""
-    parts = [(.60, score(y, pred, w, users, kinds))]
-    for mask, target, weight in [(held, True, .22), (returned, False, .18)]:
+    parts = [(.44, score(y, pred, w, users, kinds))]
+    for mask, target, weight in [(held, True, .28), (returned, False, .28)]:
         if mask.any():
             rmse = np.sqrt(np.average((pred[mask]-y[mask])**2, weights=w[mask]))
-            misses = np.mean((pred[mask] >= THRESHOLD) != target)
+            # Penalize a residual above the firmware quiet threshold even
+            # when the usual 0.15 activity diagnostic would call it quiet.
+            misses = np.mean(pred[mask] < THRESHOLD if target else pred[mask] >= .11)
             parts.append((weight, rmse + .15 * misses))
     return float(sum(k*v for k, v in parts) / sum(k for k, _ in parts))
+
+
+def phase_weights(held, returned):
+    # Train against the same emphasis in fold RFE, model search and refit.
+    return 1. + 2. * held + 3. * returned
 
 
 def fit_weights(y, w, users, kinds, weak_boost):
@@ -135,7 +142,9 @@ def score(y, pred, w, users, kinds):
     ]:
         if mask.any():
             rmse = np.sqrt(np.average(error[mask], weights=w[mask]))
-            misses = np.mean((pred[mask] >= THRESHOLD) != target)
+            # Penalize a residual above the firmware quiet threshold even
+            # when the usual 0.15 activity diagnostic would call it quiet.
+            misses = np.mean(pred[mask] < THRESHOLD if target else pred[mask] >= .11)
             parts.append((weight, rmse + .15 * misses))
     return float(sum(k*v for k, v in parts) / sum(k for k, _ in parts))
 
@@ -182,7 +191,7 @@ def _search(x, y, w, users, kinds, folds, budget, trials, threads, progress, hel
     for f in np.unique(folds):
         tr, va = np.flatnonzero(folds != f), np.flatnonzero(folds == f)
         progress(stage="Select features within each training fold", current=len(splits), total=len(np.unique(folds)))
-        wt = fit_weights(y[tr], w[tr] * (1. + held[tr] + returned[tr]), users[tr], kinds[tr], 1.)
+        wt = fit_weights(y[tr], w[tr] * phase_weights(held[tr], returned[tr]), users[tr], kinds[tr], 1.)
         options = eliminate(x[tr], y[tr], wt, sizes, threads)
         fold_rfe[str(f)] = {str(s): v.tolist() for s, v in options.items()}
         splits.append((tr, va, options, wt))
@@ -265,7 +274,7 @@ def train_activity(base, targets, weights, folds, record, cols, records, out,
     held_rows, returned_rows = phase_masks(targets, weights * (folds[:, None] != 0),
                                            record, times, kinds)
     held, returned = held_rows[dev, channel], returned_rows[dev, channel]
-    fit_w = w * (1. + held + returned)
+    fit_w = w * phase_weights(held, returned)
     # Tune on a deterministic, target-independent subsample. Refit the winner
     # on all confident development electrodes, including partial observations.
     sample = search_sample(kind)
@@ -322,7 +331,9 @@ def train_activity(base, targets, weights, folds, record, cols, records, out,
                 development_recordings=len(np.unique(record[dev])), heldout_recordings=len(np.unique(record[test])),
                 heldout_participants=len(per_user), threshold=THRESHOLD, preprocessing="none", parameters=params,
                 cv_phases=trial.user_attrs["phases"], phase_rows=dict(
-                    sustained=int(held.sum()), returned=int(returned.sum())),
+                    sustained=int(held.sum()), returned=int(returned.sum()),
+                    drag_sustained=int((held & (kind == "DRAG_AND_DROP")).sum()),
+                    drag_returned=int((returned & (kind == "DRAG_AND_DROP")).sum())),
                 cv_rmse=trial.user_attrs["rmse"], cv_loss=trial.value, cv_slices=trial.user_attrs["slices"],
                 holdout=metrics(truth, pred, conf), constant_baseline=metrics(truth, baseline, conf),
                 holdout_slices=slices(truth, pred, conf, kinds[record[test]]),

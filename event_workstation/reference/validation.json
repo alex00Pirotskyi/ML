@@ -1,21 +1,41 @@
 {
-  "model_bytes": 14104,
+  "model_bytes": 10880,
   "features": [
     "p_core->activity_psd[CH1][0]",
+    "p_core->activity_psd[CH1][1]",
+    "p_core->activity_psd[CH1][2]",
+    "p_core->activity_psd[CH1][3]",
     "p_core->activity_psd[CH1][4]",
+    "p_core->activity_psd[CH1][5]",
+    "p_core->activity_psd[CH1][6]",
     "p_core->activity_psd[CH1][7]",
     "p_core->activity_psd[CH1][8]",
+    "p_core->activity_psd[CH1][9]",
     "p_core->activity_psd[CH1][10]",
-    "p_core->activity_psd[CH1][11]"
+    "p_core->activity_psd[CH1][11]",
+    "p_core->activity_psd[CH1][12]",
+    "p_core->activity_psd[CH1][13]",
+    "p_core->activity_psd[CH1][14]",
+    "p_core->activity_psd[CH1][15]"
   ],
   "n_candidates": 16,
   "selected_psd_features": [
     "rise",
+    "median3_rise",
+    "lag1_rise",
+    "lag2_rise",
     "fast_rise",
+    "slow_rise",
+    "delta",
     "above_slow",
     "above_center",
+    "center_rise",
     "anchored_rise",
-    "anchored_median3_rise"
+    "anchored_median3_rise",
+    "delta_zone1",
+    "delta_zone2",
+    "delta_zone3",
+    "delta_zone4"
   ],
   "training_rows": 679899,
   "search_rows": 120000,
@@ -26,94 +46,96 @@
   "threshold": 0.15,
   "preprocessing": "none",
   "parameters": {
-    "n_estimators": 86,
-    "num_leaves": 14,
-    "learning_rate": 0.17833531495836563,
-    "min_child_samples": 44,
-    "reg_lambda": 1.4812668200881387,
-    "colsample_bytree": 0.7056649824491659
+    "n_estimators": 34,
+    "num_leaves": 27,
+    "learning_rate": 0.12372295508770303,
+    "min_child_samples": 26,
+    "reg_lambda": 0.24210688670273314,
+    "colsample_bytree": 0.8481593595396587
   },
   "cv_phases": {
     "sustained": {
-      "samples": 1424,
-      "mae": 0.09325383603572845,
-      "rmse": 0.17396590113639832,
-      "mean_prediction": 0.35795584321022034,
-      "mean_target": 0.4450473189353943,
-      "above_threshold": 0.9445224719101124
+      "samples": 1466,
+      "mae": 0.0790579542517662,
+      "rmse": 0.15364965796470642,
+      "mean_prediction": 0.36205244064331055,
+      "mean_target": 0.43490538001060486,
+      "above_threshold": 0.9106412005457026
     },
     "returned": {
-      "samples": 634,
-      "mae": 0.019459165632724762,
-      "rmse": 0.029367195442318916,
-      "mean_prediction": 0.029848720878362656,
-      "mean_target": 0.022948795929551125,
-      "above_threshold": 0.006309148264984227
+      "samples": 762,
+      "mae": 0.02027786709368229,
+      "rmse": 0.03307165205478668,
+      "mean_prediction": 0.032620031386613846,
+      "mean_target": 0.022332606837153435,
+      "above_threshold": 0.009186351706036745
     }
   },
   "phase_rows": {
-    "sustained": 2588,
-    "returned": 1140
+    "sustained": 3430,
+    "returned": 1811,
+    "drag_sustained": 842,
+    "drag_returned": 671
   },
-  "cv_rmse": 0.08149893581867218,
-  "cv_loss": 0.09311463308180325,
+  "cv_rmse": 0.08002059161663055,
+  "cv_loss": 0.09231714298787579,
   "cv_slices": {
     "soft_recordings": {
-      "samples": 21033,
-      "mae": 0.022705543786287308,
-      "rmse": 0.046503640711307526,
-      "mean_prediction": 0.08215796947479248,
-      "mean_target": 0.08516116440296173,
-      "above_threshold": 0.18618361622212715
+      "samples": 16098,
+      "mae": 0.023176316171884537,
+      "rmse": 0.04530786722898483,
+      "mean_prediction": 0.08302925527095795,
+      "mean_target": 0.08586473017930984,
+      "above_threshold": 0.1830662194061374
     },
     "soft_active": {
-      "samples": 4168,
-      "mae": 0.05499422550201416,
-      "rmse": 0.08429004997015,
-      "mean_prediction": 0.3192969262599945,
-      "mean_target": 0.3661409914493561,
-      "above_threshold": 0.8814779270633397
+      "samples": 3218,
+      "mae": 0.05354468524456024,
+      "rmse": 0.08141595125198364,
+      "mean_prediction": 0.3187094032764435,
+      "mean_target": 0.3652953505516052,
+      "above_threshold": 0.8642013673088875
     },
     "weak": {
-      "samples": 22680,
-      "mae": 0.04948101192712784,
-      "rmse": 0.08041723817586899,
-      "mean_prediction": 0.2441040426492691,
-      "mean_target": 0.2508665919303894,
-      "above_threshold": 0.877336860670194
+      "samples": 22570,
+      "mae": 0.05118785426020622,
+      "rmse": 0.08260476589202881,
+      "mean_prediction": 0.24352604150772095,
+      "mean_target": 0.25061914324760437,
+      "above_threshold": 0.8625166149756314
     },
     "rest": {
-      "samples": 70015,
-      "mae": 0.018195517361164093,
-      "rmse": 0.04201003536581993,
-      "mean_prediction": 0.023044439032673836,
-      "mean_target": 0.00719060655683279,
-      "above_threshold": 0.02199528672427337
+      "samples": 70040,
+      "mae": 0.019119085744023323,
+      "rmse": 0.043594665825366974,
+      "mean_prediction": 0.023919006809592247,
+      "mean_target": 0.007141010835766792,
+      "above_threshold": 0.02227298686464877
     },
     "connected": {
-      "samples": 1904,
-      "mae": 0.008767030201852322,
-      "rmse": 0.015316901728510857,
-      "mean_prediction": 0.010899294167757034,
-      "mean_target": 0.0046714660711586475,
-      "above_threshold": 0.007352941176470588
+      "samples": 2050,
+      "mae": 0.009937412105500698,
+      "rmse": 0.016131361946463585,
+      "mean_prediction": 0.01191270723938942,
+      "mean_target": 0.005285524297505617,
+      "above_threshold": 0.008292682926829269
     },
     "strong": {
-      "samples": 10270,
-      "mae": 0.10907911509275436,
-      "rmse": 0.19593726098537445,
-      "mean_prediction": 0.6824230551719666,
-      "mean_target": 0.775056004524231,
-      "above_threshold": 0.9835443037974684
+      "samples": 10273,
+      "mae": 0.09855698049068451,
+      "rmse": 0.18594017624855042,
+      "mean_prediction": 0.6845653057098389,
+      "mean_target": 0.768483579158783,
+      "above_threshold": 0.9788766669911418
     }
   },
   "holdout": {
     "samples": 138432,
-    "mae": 0.057017232986734785,
-    "rmse": 0.11792951640640184,
-    "mean_prediction": 0.18928674109739305,
+    "mae": 0.05513751626458682,
+    "rmse": 0.11523187581830266,
+    "mean_prediction": 0.19220095463665055,
     "mean_target": 0.20725935697555542,
-    "above_threshold": 0.40422734627831713
+    "above_threshold": 0.39914181692094314
   },
   "constant_baseline": {
     "samples": 138432,
@@ -126,90 +148,90 @@
   "holdout_slices": {
     "soft_recordings": {
       "samples": 10413,
-      "mae": 0.037230896526984095,
-      "rmse": 0.06791524952733777,
-      "mean_prediction": 0.10764230347081157,
+      "mae": 0.035624397290957094,
+      "rmse": 0.06302223350592881,
+      "mean_prediction": 0.10955527793337481,
       "mean_target": 0.1306421309709549,
-      "above_threshold": 0.26707000864304237
+      "above_threshold": 0.2605397099779122
     },
     "soft_active": {
       "samples": 3183,
-      "mae": 0.09144189297411949,
-      "rmse": 0.11687125736561234,
-      "mean_prediction": 0.31191142406833117,
+      "mae": 0.08537275113789712,
+      "rmse": 0.10790170951298203,
+      "mean_prediction": 0.31783976454730034,
       "mean_target": 0.39863812923431396,
-      "above_threshold": 0.8504555450832548
+      "above_threshold": 0.8372604461200126
     },
     "weak": {
       "samples": 23118,
-      "mae": 0.06371583188950423,
-      "rmse": 0.1071307884732306,
-      "mean_prediction": 0.25819880518301247,
+      "mae": 0.06736208736549583,
+      "rmse": 0.11287638894504164,
+      "mean_prediction": 0.2578853193917044,
       "mean_target": 0.25351840257644653,
-      "above_threshold": 0.873778008478242
+      "above_threshold": 0.857643394757332
     },
     "rest": {
       "samples": 74903,
-      "mae": 0.01913371940710175,
-      "rmse": 0.051445728492520146,
-      "mean_prediction": 0.023038849480525456,
+      "mae": 0.019438022719243917,
+      "rmse": 0.05145341935212417,
+      "mean_prediction": 0.023289958849022793,
       "mean_target": 0.006067138630896807,
-      "above_threshold": 0.028690439635261605
+      "above_threshold": 0.027635742226613087
     },
     "connected": {
       "samples": 8049,
-      "mae": 0.008233240881669206,
-      "rmse": 0.015996486400828975,
-      "mean_prediction": 0.009824554203334454,
+      "mae": 0.009425008213505004,
+      "rmse": 0.01593739320525269,
+      "mean_prediction": 0.010974801576944904,
       "mean_target": 0.002241954207420349,
       "above_threshold": 0.008820971549260778
     },
     "strong": {
       "samples": 20330,
-      "mae": 0.1597688701220029,
-      "rmse": 0.23676382887007236,
-      "mean_prediction": 0.6092741504565565,
+      "mae": 0.14513609606158995,
+      "rmse": 0.22578689805195587,
+      "mean_prediction": 0.624129118261808,
       "mean_target": 0.7581483125686646,
-      "above_threshold": 0.966945400885391
+      "above_threshold": 0.9662567634038367
     }
   },
-  "heldout_macro_rmse": 0.06651946329729233,
-  "heldout_worst_rmse": 0.14025597274466056,
+  "heldout_macro_rmse": 0.06613987130497495,
+  "heldout_worst_rmse": 0.13301591163673235,
   "heldout_by_channel": {
     "1": {
       "samples": 46233,
-      "mae": 0.05536851191659155,
-      "rmse": 0.10421619489173854,
-      "mean_prediction": 0.19546194926269264,
+      "mae": 0.0536600437901411,
+      "rmse": 0.1019899786615152,
+      "mean_prediction": 0.19848167887348628,
       "mean_target": 0.20276685059070587,
-      "above_threshold": 0.43689572383362535
+      "above_threshold": 0.4325914390154219
     },
     "2": {
       "samples": 45482,
-      "mae": 0.06084338106228028,
-      "rmse": 0.121171922553775,
-      "mean_prediction": 0.20905345895948943,
+      "mae": 0.05868827189802785,
+      "rmse": 0.11886912630459727,
+      "mean_prediction": 0.21237958221235598,
       "mean_target": 0.2313562035560608,
-      "above_threshold": 0.4277956114506838
+      "above_threshold": 0.42196913064509034
     },
     "3": {
       "samples": 46717,
-      "mae": 0.05492435194684227,
-      "rmse": 0.1271436442644646,
-      "mean_prediction": 0.16394458412855706,
+      "mae": 0.05314327701368183,
+      "rmse": 0.12367015830766136,
+      "mean_prediction": 0.16635361321846168,
       "mean_target": 0.18825289607048035,
-      "above_threshold": 0.34895220155403817
+      "above_threshold": 0.34381488537363275
     }
   },
   "c_parity": {
     "status": "passed",
     "samples": 2048,
-    "max_abs_error": 3.592416443209956e-07,
+    "max_abs_error": 3.1975518977045425e-07,
     "nonfinite_rejected": true,
-    "object_bytes": 19104,
-    "object_bss_bytes": 1148,
-    "cortex_m4f_bytes": 18734,
-    "cortex_m4f_bss_bytes": 1148,
+    "object_bytes": 16938,
+    "object_bss_bytes": 1172,
+    "cortex_m4f_bytes": 16038,
+    "cortex_m4f_bss_bytes": 1172,
     "cross_compile_error": null,
     "object_scope": "Standalone -Os t_core predictor and reset, code and constants before linking. BSS reported separately. Excludes stack and caller-owned t_core."
   },
@@ -217,9 +239,9 @@
     "output_path": "LP_ACTIVITY.h",
     "model_type": "lgbm",
     "task": "MULTI_OUTPUT_REGRESSOR",
-    "tree_count": 86,
+    "tree_count": 34,
     "output_count": 3,
-    "selected_feature_count": 6,
+    "selected_feature_count": 16,
     "preprocessing": "none",
     "firmware_preprocessing": "raw features; no preprocessing",
     "decision_threshold": null,
@@ -237,23 +259,23 @@
     "default_left_encoding": "child_bit6",
     "missing_is_zero_encoding": "child_bit7",
     "flag_storage_bytes": 0,
-    "total_nodes": 2322,
-    "max_tree_nodes": 27,
+    "total_nodes": 1802,
+    "max_tree_nodes": 53,
     "child_index_bytes": 1,
     "root_index_bytes": 2,
-    "node_data_bytes": 13932,
-    "root_table_bytes": 172,
-    "tree_payload_bytes": 14104,
-    "legacy_8byte_payload_bytes": 18576,
-    "payload_savings_bytes": 4472,
-    "payload_savings_percent": 24.074074074074073,
+    "node_data_bytes": 10812,
+    "root_table_bytes": 68,
+    "tree_payload_bytes": 10880,
+    "legacy_8byte_payload_bytes": 14416,
+    "payload_savings_bytes": 3536,
+    "payload_savings_percent": 24.528301886792452,
     "binary_fast_path": false,
     "lightgbm_probability_step": null,
     "xgboost_probability_step": null,
     "lightgbm_probability_levels": null,
     "lightgbm_probability_lut_bytes": 0,
     "lightgbm_early_exit_bounds_bytes": 0,
-    "total_static_data_bytes": 14104,
+    "total_static_data_bytes": 10880,
     "lightgbm_exp_runtime": false,
     "lightgbm_early_exit_group_size": 0,
     "lightgbm_early_exit_groups": 0,
@@ -261,9 +283,9 @@
     "xgboost_raw_base_margin": null,
     "boosted_probability_uses_q20": false,
     "validation": {
-      "sample_count": 328,
-      "max_abs_error": 5.072254301019541e-07,
-      "mean_abs_error": 7.827037717373909e-08,
+      "sample_count": 436,
+      "max_abs_error": 3.2146171324853867e-07,
+      "mean_abs_error": 5.722711291328173e-08,
       "decision_disagreements": 0
     },
     "base_task": "REGRESSOR",
@@ -275,28 +297,48 @@
     ],
     "selected_indices": [
       0,
+      1,
+      2,
+      3,
       4,
+      5,
+      6,
       7,
       8,
+      9,
       10,
-      11
+      11,
+      12,
+      13,
+      14,
+      15
     ],
     "selected_feature_names": [
       "p_core->activity_psd[CH1][0]",
+      "p_core->activity_psd[CH1][1]",
+      "p_core->activity_psd[CH1][2]",
+      "p_core->activity_psd[CH1][3]",
       "p_core->activity_psd[CH1][4]",
+      "p_core->activity_psd[CH1][5]",
+      "p_core->activity_psd[CH1][6]",
       "p_core->activity_psd[CH1][7]",
       "p_core->activity_psd[CH1][8]",
+      "p_core->activity_psd[CH1][9]",
       "p_core->activity_psd[CH1][10]",
-      "p_core->activity_psd[CH1][11]"
+      "p_core->activity_psd[CH1][11]",
+      "p_core->activity_psd[CH1][12]",
+      "p_core->activity_psd[CH1][13]",
+      "p_core->activity_psd[CH1][14]",
+      "p_core->activity_psd[CH1][15]"
     ],
     "array_input_order": "channel-major",
-    "array_input_count": 18,
-    "core_adapter_feature_array_bytes": 24,
+    "array_input_count": 48,
+    "core_adapter_feature_array_bytes": 64,
     "core_adapter_psd_arrays_bytes": 222,
     "core_input": "Original emg_psd[0] log codes (3 channels x 5 zones), once per new EMG frame",
     "core_reset_function": "lp_activity_reset",
     "core_fit_function": "lp_activity_predict_with_fit",
-    "runtime_version": 6,
+    "runtime_version": 7,
     "array_scope": "Base regression before contact and sustained level processing",
     "core_state_function": "lp_activity_predict_with_state",
     "array_function": "lp_activity_predict_probabilities_array",
@@ -304,8 +346,8 @@
     "array_only_macro": "LP_ACTIVITY_ARRAY_ONLY",
     "finite_input_policy": "failure_status_and_all_nan_outputs"
   },
-  "run": "20261221-123301-6b5b7fe7abd5",
-  "label_run": "20261221-122114-3d6737da6591",
+  "run": "20261221-211652-732a11393652",
+  "label_run": "20261221-210650-aa5c31d3e12f",
   "label_version": 3,
   "teacher_version": "psd-weighted-db-v3",
   "pipeline": "lp-activity-v3",
@@ -316,7 +358,7 @@
   ],
   "budget_bytes": 20480,
   "trials": 40,
-  "header_sha256": "ec5647e13723afcbce983e2b3056fd7f4f76c664d66f264c3531e54a2bed0694",
+  "header_sha256": "1184f5ec26f8e1509aaeddefe674744b85200e91d50033312bf69687958e7f94",
   "complete_development_rows": 220883,
   "partial_development_rows": 8881,
   "fold_policy": "LP research participant groups, fold 0 reserved for final evaluation",
@@ -339,24 +381,203 @@
   "note": "Sample metrics compare the base model with offline PSD estimates. Streaming replay includes contact checks and sustained level calibration. No force reference.",
   "replay": {
     "skipped_sources": 0,
-    "header_sha256": "ec5647e13723afcbce983e2b3056fd7f4f76c664d66f264c3531e54a2bed0694",
+    "header_sha256": "1184f5ec26f8e1509aaeddefe674744b85200e91d50033312bf69687958e7f94",
     "threshold": 0.15,
     "protocol": "Fold 0. Two consecutive frames on the same electrode, at most 65 ms apart. From -300 to +500 ms around pointer down, or 800 ms at connected rest. Late windows cover +1000 to +1800 ms on presses lasting at least 1800 ms. For late and rest windows, sustained level is the median of the strongest electrode on each frame. Sustained responses meet the threshold on this median. Require a pair within 65 ms, samples within 150 ms of both edges and no gap over 100 ms. Median level summarizes these window medians. First second excluded. Embedded contact checks only. Pointer timing is a proxy.",
     "hold_protocol": "Long pointer intervals (>=1.8 s). Steady requires activity >=0.15 on any electrode for >=90% of fresh frames from +500 ms to 100 ms before pointer-up. Paired trials need 500 ms of follow-up before another press. Quiet requires all three below 0.15 twice within 65 ms. Gaps or missing edges >100 ms excluded. Delays describe observed quiet pairs after steady holds only. This measures PSD response, not physical switch latency.",
+    "release_replay": {
+      "protocol": "One simulated confirmed start per pointer interval >=400 ms, after 1.3 s warmup. Latest recorded PSD at each 150 Hz tick, scores truncated to percent. Fixed V6 release logic. First release relative to pointer-up. Early < -300 ms, late > +400 ms. Strict counts only 0 to +400 ms. Unobserved means no release before next start or recording end. Median and p90 include in-window and late releases only. The clean subset excludes trials with PSD older than 100 ms at any tick. Drag-and-drop is a motion proxy. Actual TAP detection and physical release time are unknown.",
+      "hz": 150,
+      "groups": {
+        "MID_LONG_PRESS": {
+          "trials": 54,
+          "early": 24,
+          "in_window": 27,
+          "strict": 12,
+          "late": 3,
+          "unobserved": 0,
+          "timed": 30,
+          "median_ms": 2.5,
+          "p90_ms": 404.6666666666669,
+          "reasons": {
+            "gradual": 12,
+            "quiet": 14,
+            "firm drop": 23,
+            "guard": 5
+          }
+        },
+        "SOFT_LONG_PRESS": {
+          "trials": 49,
+          "early": 45,
+          "in_window": 4,
+          "strict": 2,
+          "late": 0,
+          "unobserved": 0,
+          "timed": 4,
+          "median_ms": 110.33333333333394,
+          "p90_ms": 353.73333333333505,
+          "reasons": {
+            "quiet": 19,
+            "firm drop": 8,
+            "guard": 18,
+            "gradual": 4
+          }
+        },
+        "STRONG_LONG_PRESS": {
+          "trials": 48,
+          "early": 28,
+          "in_window": 19,
+          "strict": 10,
+          "late": 1,
+          "unobserved": 0,
+          "timed": 20,
+          "median_ms": 28.83333333333394,
+          "p90_ms": 239.13333333333358,
+          "reasons": {
+            "firm drop": 19,
+            "quiet": 6,
+            "gradual": 7,
+            "guard": 16
+          }
+        },
+        "DRAG_AND_DROP": {
+          "trials": 143,
+          "early": 86,
+          "in_window": 53,
+          "strict": 20,
+          "late": 3,
+          "unobserved": 1,
+          "timed": 56,
+          "median_ms": -24.16666666666606,
+          "p90_ms": 300.5000000000009,
+          "reasons": {
+            "firm drop": 59,
+            "unobserved": 1,
+            "gradual": 21,
+            "guard": 36,
+            "quiet": 26
+          }
+        },
+        "MID_STRONG": {
+          "trials": 102,
+          "early": 52,
+          "in_window": 46,
+          "strict": 22,
+          "late": 4,
+          "unobserved": 0,
+          "timed": 50,
+          "median_ms": 9.0,
+          "p90_ms": 384.40000000000003,
+          "reasons": {
+            "gradual": 19,
+            "quiet": 20,
+            "firm drop": 42,
+            "guard": 21
+          }
+        }
+      },
+      "clean": {
+        "MID_LONG_PRESS": {
+          "trials": 45,
+          "early": 21,
+          "in_window": 21,
+          "strict": 11,
+          "late": 3,
+          "unobserved": 0,
+          "timed": 24,
+          "median_ms": 40.5,
+          "p90_ms": 450.6666666666675,
+          "reasons": {
+            "gradual": 9,
+            "quiet": 14,
+            "firm drop": 17,
+            "guard": 5
+          }
+        },
+        "SOFT_LONG_PRESS": {
+          "trials": 41,
+          "early": 38,
+          "in_window": 3,
+          "strict": 2,
+          "late": 0,
+          "unobserved": 0,
+          "timed": 3,
+          "median_ms": 287.0,
+          "p90_ms": 363.2666666666686,
+          "reasons": {
+            "quiet": 15,
+            "guard": 16,
+            "gradual": 3,
+            "firm drop": 7
+          }
+        },
+        "STRONG_LONG_PRESS": {
+          "trials": 36,
+          "early": 22,
+          "in_window": 13,
+          "strict": 7,
+          "late": 1,
+          "unobserved": 0,
+          "timed": 14,
+          "median_ms": 36.0,
+          "p90_ms": 245.93333333333504,
+          "reasons": {
+            "firm drop": 13,
+            "quiet": 5,
+            "gradual": 5,
+            "guard": 13
+          }
+        },
+        "DRAG_AND_DROP": {
+          "trials": 140,
+          "early": 85,
+          "in_window": 52,
+          "strict": 19,
+          "late": 3,
+          "unobserved": 0,
+          "timed": 55,
+          "median_ms": -24.33333333333212,
+          "p90_ms": 305.8666666666676,
+          "reasons": {
+            "firm drop": 58,
+            "gradual": 21,
+            "guard": 36,
+            "quiet": 25
+          }
+        },
+        "MID_STRONG": {
+          "trials": 81,
+          "early": 43,
+          "in_window": 34,
+          "strict": 18,
+          "late": 4,
+          "unobserved": 0,
+          "timed": 38,
+          "median_ms": 40.5,
+          "p90_ms": 420.0000000000007,
+          "reasons": {
+            "gradual": 14,
+            "quiet": 19,
+            "firm drop": 30,
+            "guard": 18
+          }
+        }
+      }
+    },
     "hold_groups": {
       "SOFT_LONG_PRESS": {
         "events": 49,
         "usable": 40,
         "skipped": 9,
         "steady": 10,
-        "median_coverage": 0.1330652587635828,
+        "median_coverage": 0.12189207440604088,
         "longest_ms": 6862.0,
         "paired": 31,
         "censored": 9,
         "steady_paired": 9,
         "steady_then_quiet": 7,
         "still_active": 2,
-        "median_quiet_ms": 83.0
+        "median_quiet_ms": 82.0
       },
       "MID_LONG_PRESS": {
         "events": 53,
@@ -368,23 +589,37 @@
         "paired": 37,
         "censored": 8,
         "steady_paired": 31,
-        "steady_then_quiet": 16,
-        "still_active": 15,
-        "median_quiet_ms": 186.5
+        "steady_then_quiet": 17,
+        "still_active": 14,
+        "median_quiet_ms": 124.0
       },
       "STRONG_LONG_PRESS": {
         "events": 48,
         "usable": 34,
         "skipped": 14,
         "steady": 22,
-        "median_coverage": 0.9970588235294118,
+        "median_coverage": 0.989599118335859,
         "longest_ms": 6352.0,
         "paired": 27,
         "censored": 7,
         "steady_paired": 19,
-        "steady_then_quiet": 6,
-        "still_active": 13,
-        "median_quiet_ms": 282.5
+        "steady_then_quiet": 9,
+        "still_active": 10,
+        "median_quiet_ms": 216.0
+      },
+      "DRAG_AND_DROP": {
+        "events": 93,
+        "usable": 91,
+        "skipped": 2,
+        "steady": 54,
+        "median_coverage": 1.0,
+        "longest_ms": 5291.0,
+        "paired": 80,
+        "censored": 11,
+        "steady_paired": 48,
+        "steady_then_quiet": 36,
+        "still_active": 12,
+        "median_quiet_ms": 60.5
       }
     },
     "groups": {
@@ -393,13 +628,13 @@
         "participant_groups": 4,
         "windows": 132,
         "skipped": 0,
-        "responses": 10,
-        "median_peak": 0.014217515010386705,
-        "fraction": 0.07575757575757576,
+        "responses": 9,
+        "median_peak": 0.013652037363499403,
+        "fraction": 0.06818181818181818,
         "sustained_windows": 127,
         "sustained_skipped": 5,
         "sustained_responses": 2,
-        "median_level": 0.005795531906187534
+        "median_level": 0.007172561250627041
       },
       "SOFT_LONG_PRESS": {
         "recordings": 7,
@@ -427,6 +662,15 @@
         "responses": 47,
         "median_peak": 0.9228805899620056,
         "fraction": 0.9591836734693877
+      },
+      "DRAG_AND_DROP": {
+        "recordings": 15,
+        "participant_groups": 2,
+        "windows": 143,
+        "skipped": 0,
+        "responses": 137,
+        "median_peak": 0.9189174771308899,
+        "fraction": 0.958041958041958
       }
     },
     "late_groups": {
@@ -436,24 +680,24 @@
         "windows": 49,
         "skipped": 0,
         "responses": 28,
-        "median_peak": 0.20660628378391266,
+        "median_peak": 0.1880933940410614,
         "fraction": 0.5714285714285714,
         "sustained_windows": 49,
         "sustained_skipped": 0,
-        "sustained_responses": 21,
-        "median_level": 0.07242897152900696
+        "sustained_responses": 20,
+        "median_level": 0.06997793912887573
       },
       "MID_LONG_PRESS": {
         "recordings": 7,
         "participant_groups": 2,
         "windows": 53,
         "skipped": 0,
-        "responses": 43,
+        "responses": 42,
         "median_peak": 0.9297918081283569,
-        "fraction": 0.8113207547169812,
+        "fraction": 0.7924528301886793,
         "sustained_windows": 53,
         "sustained_skipped": 0,
-        "sustained_responses": 42,
+        "sustained_responses": 41,
         "median_level": 0.9126918315887451
       },
       "STRONG_LONG_PRESS": {
@@ -461,31 +705,44 @@
         "participant_groups": 2,
         "windows": 48,
         "skipped": 0,
-        "responses": 37,
+        "responses": 39,
         "median_peak": 0.9293506741523743,
-        "fraction": 0.7708333333333334,
+        "fraction": 0.8125,
         "sustained_windows": 48,
         "sustained_skipped": 0,
         "sustained_responses": 36,
         "median_level": 0.9197507500648499
+      },
+      "DRAG_AND_DROP": {
+        "recordings": 15,
+        "participant_groups": 2,
+        "windows": 93,
+        "skipped": 0,
+        "responses": 78,
+        "median_peak": 0.9527426958084106,
+        "fraction": 0.8387096774193549,
+        "sustained_windows": 93,
+        "sustained_skipped": 0,
+        "sustained_responses": 69,
+        "median_level": 0.8316526412963867
       }
     },
     "gain_stress": {
       "0.5": {
-        "channels": 137649,
-        "mean_absolute_change": 0.020094916224479675,
-        "p95_absolute_change": 0.09677106887102127
+        "channels": 219129,
+        "mean_absolute_change": 0.020843883976340294,
+        "p95_absolute_change": 0.08992817252874374
       },
       "2.0": {
-        "channels": 137649,
-        "mean_absolute_change": 0.015532495453953743,
-        "p95_absolute_change": 0.08821746706962585
+        "channels": 219129,
+        "mean_absolute_change": 0.014404814690351486,
+        "p95_absolute_change": 0.06887026131153107
       }
     },
     "channel_permutation_exact": true
   },
   "contact_replay": {
-    "header_sha256": "ec5647e13723afcbce983e2b3056fd7f4f76c664d66f264c3531e54a2bed0694",
+    "header_sha256": "1184f5ec26f8e1509aaeddefe674744b85200e91d50033312bf69687958e7f94",
     "split": "reserved",
     "protocol": "Synthetic splice from CONNECTED to a separate recording without reset. Split applies to DISCONNECTED only, where at least one channel is off. TABLE uses all fully off recordings. Percentages pool frame maxima over three channels. Hot pairs require the same electrode at or above 0.80 twice within 65 ms.",
     "groups": {
@@ -501,7 +758,7 @@
           "two_frame_hot_recordings": 0,
           "median_max": 0.0,
           "pct_at_least_080": 0.0,
-          "pct_at_least_015": 8.211034738993126
+          "pct_at_least_015": 8.192457737321195
         },
         "after_1s": {
           "frames": 4960,
@@ -535,366 +792,377 @@
       }
     }
   },
-  "search_parameters": {
-    "width": 6,
-    "num_leaves": 14,
-    "capacity": 0.9280089962067912,
-    "learning_rate": 0.17833531495836563,
-    "min_child_samples": 44,
-    "reg_lambda": 1.4812668200881387,
-    "colsample_bytree": 0.7056649824491659,
-    "weak_boost": 2.0594675244474145
-  },
-  "source": {
-    "source_files": 2431,
-    "participants": 55,
-    "groups": {
-      "CONNECTED": {
-        "recordings": 39,
-        "complete_fraction": 0.8989852985149542,
-        "channel_coverage": [
-          0.8989852985149542,
-          0.8989852985149542,
-          0.8989852985149542
-        ]
-      },
-      "DISCONNECTED": {
-        "recordings": 42,
-        "complete_fraction": 0.0,
-        "channel_coverage": [
-          0.0,
-          0.0,
-          0.0
-        ]
-      },
-      "LOOSE": {
-        "recordings": 42,
-        "complete_fraction": 0.0,
-        "channel_coverage": [
-          0.0,
-          0.0,
-          0.0
-        ]
-      },
-      "NOTHING": {
-        "recordings": 5,
-        "complete_fraction": 0.9556951697127938,
-        "channel_coverage": [
-          0.9556951697127938,
-          0.9556951697127938,
-          0.9556951697127938
-        ]
-      },
-      "TABLE": {
-        "recordings": 9,
-        "complete_fraction": 0.0,
-        "channel_coverage": [
-          0.0,
-          0.0,
-          0.0
-        ]
-      },
-      "MID_LONG_PRESS": {
-        "recordings": 38,
-        "complete_fraction": 0.9474198190789473,
-        "channel_coverage": [
-          0.947985197368421,
-          0.9739412006578947,
-          0.973375822368421
-        ]
-      },
-      "SOFT_LONG_PRESS": {
-        "recordings": 33,
-        "complete_fraction": 0.8535748106060606,
-        "channel_coverage": [
-          0.9417613636363636,
-          0.9710582386363636,
-          0.8829900568181818
-        ]
-      },
-      "STRONG_LONG_PRESS": {
-        "recordings": 20,
-        "complete_fraction": 0.9696145168222005,
-        "channel_coverage": [
-          0.9727395168222005,
-          0.9727395168222005,
-          0.9696145168222005
-        ]
-      },
-      "LONG_PRESS": {
-        "recordings": 4,
-        "complete_fraction": 0.96435546875,
-        "channel_coverage": [
-          0.96923828125,
-          0.96923828125,
-          0.96435546875
-        ]
-      },
-      "DRAG_AND_DROP": {
-        "recordings": 37,
-        "complete_fraction": 0.9390836148648649,
-        "channel_coverage": [
-          0.9454180743243243,
-          0.9454180743243243,
-          0.9653188344594594
-        ]
-      },
-      "TAP": {
-        "recordings": 1148,
-        "complete_fraction": 0.840672928506886,
-        "channel_coverage": [
-          0.8715523542178926,
-          0.8612571370225541,
-          0.8621822603731316
-        ]
-      },
-      "SWIPE": {
-        "recordings": 896,
-        "complete_fraction": 0.8359020055962141,
-        "channel_coverage": [
-          0.8717741928430188,
-          0.8619589561406872,
-          0.8667255910153528
-        ]
-      }
-    },
-    "folds": {
-      "0": {
-        "recordings": 322,
-        "participants": 11,
-        "complete_samples": 44596
-      },
-      "1": {
-        "recordings": 700,
-        "participants": 11,
-        "complete_samples": 80027
-      },
-      "2": {
-        "recordings": 503,
-        "participants": 11,
-        "complete_samples": 59145
-      },
-      "3": {
-        "recordings": 373,
-        "participants": 11,
-        "complete_samples": 35841
-      },
-      "4": {
-        "recordings": 415,
-        "participants": 11,
-        "complete_samples": 45870
-      }
-    },
-    "duplicates": 118,
-    "conflicts": 0,
-    "failed": 0,
-    "recordings": 2313
-  },
-  "environment": {
-    "lightgbm": "4.7.0",
-    "numpy": "2.3.5",
-    "optuna": "4.9.0",
-    "Python": "3.12.16",
-    "clang": "clang version 19.1.7 (https://github.com/ziglang/zig-bootstrap de1b01a8c1dddf75a560123ac1c2ab182b4830da)",
-    "LP_ACTIVITY_THREADS": 1
-  },
-  "validation_limits": "Fold 0 was excluded from model fitting and Optuna. It has been inspected for runtime comparisons. Pointer timing is a proxy. There are no force labels. Contact tests splice recordings. No FIT CHECK inputs to activity replay.",
-  "v5_replay": {
-    "skipped_sources": 0,
-    "header_sha256": "c3d845f947c9966400fd21cc8c9ef832a5062af27f0bc4b00714d3706db6ef33",
-    "threshold": 0.15,
-    "protocol": "Fold 0. Two consecutive frames on the same electrode, at most 65 ms apart. From -300 to +500 ms around pointer down, or 800 ms at connected rest. Late windows cover +1000 to +1800 ms on presses lasting at least 1800 ms. For late and rest windows, sustained level is the median of the strongest electrode on each frame. Sustained responses meet the threshold on this median. Require a pair within 65 ms, samples within 150 ms of both edges and no gap over 100 ms. Median level summarizes these window medians. First second excluded. Embedded contact checks only. Pointer timing is a proxy.",
-    "hold_protocol": "Long pointer intervals (>=1.8 s). Steady requires activity >=0.15 on any electrode for >=90% of fresh frames from +500 ms to 100 ms before pointer-up. Paired trials need 500 ms of follow-up before another press. Quiet requires all three below 0.15 twice within 65 ms. Gaps or missing edges >100 ms excluded. Delays describe observed quiet pairs after steady holds only. This measures PSD response, not physical switch latency.",
-    "hold_groups": {
-      "SOFT_LONG_PRESS": {
-        "events": 49,
-        "usable": 40,
-        "skipped": 9,
-        "steady": 10,
-        "median_coverage": 0.12747866658481183,
-        "longest_ms": 6862.0,
-        "paired": 31,
-        "censored": 9,
-        "steady_paired": 9,
-        "steady_then_quiet": 7,
-        "still_active": 2,
-        "median_quiet_ms": 83.0
-      },
-      "MID_LONG_PRESS": {
-        "events": 53,
-        "usable": 45,
-        "skipped": 8,
-        "steady": 34,
-        "median_coverage": 1.0,
-        "longest_ms": 5590.0,
-        "paired": 37,
-        "censored": 8,
-        "steady_paired": 31,
-        "steady_then_quiet": 17,
-        "still_active": 14,
-        "median_quiet_ms": 178.0
-      },
-      "STRONG_LONG_PRESS": {
-        "events": 48,
-        "usable": 34,
-        "skipped": 14,
-        "steady": 22,
-        "median_coverage": 0.9941176470588236,
-        "longest_ms": 6352.0,
-        "paired": 27,
-        "censored": 7,
-        "steady_paired": 19,
-        "steady_then_quiet": 7,
-        "still_active": 12,
-        "median_quiet_ms": 252.0
-      }
-    },
-    "groups": {
-      "CONNECTED": {
-        "recordings": 12,
-        "participant_groups": 4,
-        "windows": 132,
-        "skipped": 0,
-        "responses": 9,
-        "median_peak": 0.019937598146498203,
-        "fraction": 0.06818181818181818,
-        "sustained_windows": 127,
-        "sustained_skipped": 5,
-        "sustained_responses": 2,
-        "median_level": 0.00629186537116766
-      },
-      "SOFT_LONG_PRESS": {
-        "recordings": 7,
-        "participant_groups": 2,
-        "windows": 49,
-        "skipped": 0,
-        "responses": 47,
-        "median_peak": 0.6092276573181152,
-        "fraction": 0.9591836734693877
-      },
-      "MID_LONG_PRESS": {
-        "recordings": 7,
-        "participant_groups": 2,
-        "windows": 54,
-        "skipped": 0,
-        "responses": 53,
-        "median_peak": 0.9084678292274475,
-        "fraction": 0.9814814814814815
-      },
-      "STRONG_LONG_PRESS": {
-        "recordings": 7,
-        "participant_groups": 2,
-        "windows": 49,
-        "skipped": 0,
-        "responses": 48,
-        "median_peak": 0.9164924025535583,
-        "fraction": 0.9795918367346939
-      }
-    },
-    "late_groups": {
-      "SOFT_LONG_PRESS": {
-        "recordings": 7,
-        "participant_groups": 2,
-        "windows": 49,
-        "skipped": 0,
-        "responses": 28,
-        "median_peak": 0.1736432909965515,
-        "fraction": 0.5714285714285714,
-        "sustained_windows": 49,
-        "sustained_skipped": 0,
-        "sustained_responses": 20,
-        "median_level": 0.06653932482004166
-      },
-      "MID_LONG_PRESS": {
-        "recordings": 7,
-        "participant_groups": 2,
-        "windows": 53,
-        "skipped": 0,
-        "responses": 43,
-        "median_peak": 0.8847160339355469,
-        "fraction": 0.8113207547169812,
-        "sustained_windows": 53,
-        "sustained_skipped": 0,
-        "sustained_responses": 41,
-        "median_level": 0.8377726078033447
-      },
-      "STRONG_LONG_PRESS": {
-        "recordings": 7,
-        "participant_groups": 2,
-        "windows": 48,
-        "skipped": 0,
-        "responses": 38,
-        "median_peak": 0.9074907898902893,
-        "fraction": 0.7916666666666666,
-        "sustained_windows": 48,
-        "sustained_skipped": 0,
-        "sustained_responses": 36,
-        "median_level": 0.8872746527194977
-      }
-    },
-    "gain_stress": {
-      "0.5": {
-        "channels": 137649,
-        "mean_absolute_change": 0.021043403074145317,
-        "p95_absolute_change": 0.11685048788785934
-      },
-      "2.0": {
-        "channels": 137649,
-        "mean_absolute_change": 0.01594245247542858,
-        "p95_absolute_change": 0.09599892795085907
-      }
-    },
-    "channel_permutation_exact": true
-  },
   "psd_only_cortex_m4f": {
-    "flash_bytes": 18574,
-    "bss_bytes": 1148,
-    "stack_bytes": 408,
-    "scope": "Clang -Os, standalone reset and prediction, excludes caller and t_core"
+    "flash_bytes": 15782,
+    "bss_bytes": 1172,
+    "stack_bytes": 472,
+    "scope": "Clang -Os -ffp-contract=off, standalone reset and PSD-only prediction. Excludes caller and t_core."
   },
-  "dip_stress": {
-    "protocol": "Synthetic 60 s single electrode contraction with two quiet frames every 90 frames after 5 s. Medians at 3–5 s and 59–61 s from test_activity_runtime.py.",
-    "db": [
-      7,
-      10,
-      12
-    ],
-    "v5_start": [
-      0.197,
-      0.334,
-      0.512
-    ],
-    "v5_end": [
-      0.021,
-      0.04,
-      0.0
-    ],
-    "v6_start": [
-      0.22,
-      0.615,
-      0.79
-    ],
-    "v6_end": [
-      0.22,
-      0.612,
-      0.789
-    ]
-  },
-  "independent_handler_replay": {
-    "protocol": "102 medium and strong PointerState events from fold 0. Simulated confirmed press with the most recent score at 225 Hz until the next press or end of recording. Q20 zero. Actual device start and physical lift timing unknown.",
-    "sha256": "88f2465daf8fb7c567b62896d2ad2e245ac074f249215b65406f520d67024402",
-    "handler": "pressure_release_v4.h",
-    "v5": {
-      "early": 34,
-      "within_500ms": 30,
-      "later": 10,
-      "unobserved": 28
+  "release_baselines": {
+    "V5": {
+      "sha256": "c3d845f947c9966400fd21cc8c9ef832a5062af27f0bc4b00714d3706db6ef33",
+      "groups": {
+        "MID_LONG_PRESS": {
+          "trials": 54,
+          "early": 33,
+          "in_window": 21,
+          "strict": 17,
+          "late": 0,
+          "unobserved": 0,
+          "timed": 21,
+          "median_ms": 88.0,
+          "p90_ms": 269.33333333333576,
+          "reasons": {
+            "gradual": 16,
+            "firm drop": 26,
+            "guard": 9,
+            "quiet": 3
+          }
+        },
+        "SOFT_LONG_PRESS": {
+          "trials": 49,
+          "early": 48,
+          "in_window": 1,
+          "strict": 1,
+          "late": 0,
+          "unobserved": 0,
+          "timed": 1,
+          "median_ms": 60.33333333333394,
+          "p90_ms": 60.33333333333394,
+          "reasons": {
+            "quiet": 11,
+            "guard": 25,
+            "firm drop": 7,
+            "gradual": 6
+          }
+        },
+        "STRONG_LONG_PRESS": {
+          "trials": 48,
+          "early": 30,
+          "in_window": 17,
+          "strict": 9,
+          "late": 1,
+          "unobserved": 0,
+          "timed": 18,
+          "median_ms": 65.83333333333394,
+          "p90_ms": 269.8666666666701,
+          "reasons": {
+            "firm drop": 18,
+            "gradual": 4,
+            "guard": 24,
+            "quiet": 2
+          }
+        },
+        "DRAG_AND_DROP": {
+          "trials": 143,
+          "early": 92,
+          "in_window": 50,
+          "strict": 37,
+          "late": 0,
+          "unobserved": 1,
+          "timed": 50,
+          "median_ms": 66.5,
+          "p90_ms": 262.83333333333456,
+          "reasons": {
+            "firm drop": 52,
+            "unobserved": 1,
+            "guard": 55,
+            "quiet": 16,
+            "gradual": 19
+          }
+        },
+        "MID_STRONG": {
+          "trials": 102,
+          "early": 63,
+          "in_window": 38,
+          "strict": 26,
+          "late": 1,
+          "unobserved": 0,
+          "timed": 39,
+          "median_ms": 84.0,
+          "p90_ms": 271.86666666666866,
+          "reasons": {
+            "gradual": 20,
+            "firm drop": 44,
+            "guard": 33,
+            "quiet": 5
+          }
+        }
+      },
+      "clean": {
+        "MID_LONG_PRESS": {
+          "trials": 45,
+          "early": 28,
+          "in_window": 17,
+          "strict": 15,
+          "late": 0,
+          "unobserved": 0,
+          "timed": 17,
+          "median_ms": 88.0,
+          "p90_ms": 276.2666666666668,
+          "reasons": {
+            "gradual": 12,
+            "firm drop": 22,
+            "guard": 9,
+            "quiet": 2
+          }
+        },
+        "SOFT_LONG_PRESS": {
+          "trials": 41,
+          "early": 40,
+          "in_window": 1,
+          "strict": 1,
+          "late": 0,
+          "unobserved": 0,
+          "timed": 1,
+          "median_ms": 60.33333333333394,
+          "p90_ms": 60.33333333333394,
+          "reasons": {
+            "quiet": 10,
+            "guard": 22,
+            "firm drop": 6,
+            "gradual": 3
+          }
+        },
+        "STRONG_LONG_PRESS": {
+          "trials": 36,
+          "early": 23,
+          "in_window": 12,
+          "strict": 6,
+          "late": 1,
+          "unobserved": 0,
+          "timed": 13,
+          "median_ms": 63.0,
+          "p90_ms": 278.5333333333343,
+          "reasons": {
+            "firm drop": 12,
+            "gradual": 4,
+            "guard": 18,
+            "quiet": 2
+          }
+        },
+        "DRAG_AND_DROP": {
+          "trials": 140,
+          "early": 91,
+          "in_window": 49,
+          "strict": 36,
+          "late": 0,
+          "unobserved": 0,
+          "timed": 49,
+          "median_ms": 63.0,
+          "p90_ms": 270.0000000000013,
+          "reasons": {
+            "firm drop": 50,
+            "guard": 55,
+            "quiet": 16,
+            "gradual": 19
+          }
+        },
+        "MID_STRONG": {
+          "trials": 81,
+          "early": 51,
+          "in_window": 29,
+          "strict": 21,
+          "late": 1,
+          "unobserved": 0,
+          "timed": 30,
+          "median_ms": 86.0,
+          "p90_ms": 284.16666666666674,
+          "reasons": {
+            "gradual": 16,
+            "firm drop": 34,
+            "guard": 27,
+            "quiet": 4
+          }
+        }
+      }
     },
-    "v6": {
-      "early": 32,
-      "within_500ms": 35,
-      "later": 11,
-      "unobserved": 24
+    "V6": {
+      "sha256": "ec5647e13723afcbce983e2b3056fd7f4f76c664d66f264c3531e54a2bed0694",
+      "groups": {
+        "MID_LONG_PRESS": {
+          "trials": 54,
+          "early": 28,
+          "in_window": 24,
+          "strict": 18,
+          "late": 2,
+          "unobserved": 0,
+          "timed": 26,
+          "median_ms": 125.50000000000091,
+          "p90_ms": 345.50000000000136,
+          "reasons": {
+            "gradual": 15,
+            "firm drop": 24,
+            "quiet": 6,
+            "guard": 9
+          }
+        },
+        "SOFT_LONG_PRESS": {
+          "trials": 49,
+          "early": 48,
+          "in_window": 1,
+          "strict": 0,
+          "late": 0,
+          "unobserved": 0,
+          "timed": 1,
+          "median_ms": -66.33333333333212,
+          "p90_ms": -66.33333333333212,
+          "reasons": {
+            "quiet": 12,
+            "guard": 24,
+            "firm drop": 9,
+            "gradual": 4
+          }
+        },
+        "STRONG_LONG_PRESS": {
+          "trials": 48,
+          "early": 30,
+          "in_window": 15,
+          "strict": 9,
+          "late": 2,
+          "unobserved": 1,
+          "timed": 17,
+          "median_ms": 118.0,
+          "p90_ms": 399.20000000000044,
+          "reasons": {
+            "firm drop": 17,
+            "guard": 25,
+            "gradual": 2,
+            "unobserved": 1,
+            "quiet": 3
+          }
+        },
+        "DRAG_AND_DROP": {
+          "trials": 143,
+          "early": 91,
+          "in_window": 48,
+          "strict": 37,
+          "late": 3,
+          "unobserved": 1,
+          "timed": 51,
+          "median_ms": 107.0,
+          "p90_ms": 305.6666666666679,
+          "reasons": {
+            "firm drop": 44,
+            "unobserved": 1,
+            "gradual": 22,
+            "guard": 54,
+            "quiet": 22
+          }
+        },
+        "MID_STRONG": {
+          "trials": 102,
+          "early": 58,
+          "in_window": 39,
+          "strict": 27,
+          "late": 4,
+          "unobserved": 1,
+          "timed": 43,
+          "median_ms": 124.66666666666788,
+          "p90_ms": 370.60000000000235,
+          "reasons": {
+            "gradual": 17,
+            "firm drop": 41,
+            "quiet": 9,
+            "guard": 34,
+            "unobserved": 1
+          }
+        }
+      },
+      "clean": {
+        "MID_LONG_PRESS": {
+          "trials": 45,
+          "early": 24,
+          "in_window": 19,
+          "strict": 16,
+          "late": 2,
+          "unobserved": 0,
+          "timed": 21,
+          "median_ms": 126.33333333333394,
+          "p90_ms": 387.33333333333576,
+          "reasons": {
+            "gradual": 12,
+            "firm drop": 19,
+            "quiet": 5,
+            "guard": 9
+          }
+        },
+        "SOFT_LONG_PRESS": {
+          "trials": 41,
+          "early": 40,
+          "in_window": 1,
+          "strict": 0,
+          "late": 0,
+          "unobserved": 0,
+          "timed": 1,
+          "median_ms": -66.33333333333212,
+          "p90_ms": -66.33333333333212,
+          "reasons": {
+            "quiet": 11,
+            "guard": 21,
+            "firm drop": 8,
+            "gradual": 1
+          }
+        },
+        "STRONG_LONG_PRESS": {
+          "trials": 36,
+          "early": 23,
+          "in_window": 10,
+          "strict": 6,
+          "late": 2,
+          "unobserved": 1,
+          "timed": 12,
+          "median_ms": 136.83333333333348,
+          "p90_ms": 529.0333333333335,
+          "reasons": {
+            "firm drop": 11,
+            "guard": 19,
+            "gradual": 2,
+            "unobserved": 1,
+            "quiet": 3
+          }
+        },
+        "DRAG_AND_DROP": {
+          "trials": 140,
+          "early": 90,
+          "in_window": 47,
+          "strict": 36,
+          "late": 3,
+          "unobserved": 0,
+          "timed": 50,
+          "median_ms": 103.0,
+          "p90_ms": 307.8333333333345,
+          "reasons": {
+            "firm drop": 42,
+            "gradual": 22,
+            "guard": 54,
+            "quiet": 22
+          }
+        },
+        "MID_STRONG": {
+          "trials": 81,
+          "early": 47,
+          "in_window": 29,
+          "strict": 22,
+          "late": 4,
+          "unobserved": 1,
+          "timed": 33,
+          "median_ms": 126.33333333333394,
+          "p90_ms": 399.8666666666672,
+          "reasons": {
+            "gradual": 14,
+            "firm drop": 30,
+            "quiet": 8,
+            "guard": 28,
+            "unobserved": 1
+          }
+        }
+      }
     }
+  },
+  "release_validation": {
+    "handler": "pressure_release_v6.h",
+    "handler_sha256": "d902752caf34e770723a3008320ffc689f22899c01b740cec3df15c9059f1687",
+    "notes": "Fixed 150 Hz rules. Aggregate counts, reasons and timing cross-checked with the external C handler. Two participant groups per effort and two for drag-and-drop. Fold 0 excluded from fitting and Optuna. Replay was reviewed during development. No independent physical release labels."
   }
 }

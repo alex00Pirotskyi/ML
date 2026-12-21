@@ -17,11 +17,11 @@ import numpy as np
 import pandas as pd
 
 import export_tap_bundle as firmware
-from . import activity_labels as labels, activity_psd as psd, lp_activity as activity
+from . import activity_events, activity_labels as labels, activity_psd as psd, lp_activity as activity
 from .activity_export import _compile
 from .activity_training import THRESHOLD
 
-KINDS = ("CONNECTED", "SOFT_LONG_PRESS", "MID_LONG_PRESS", "STRONG_LONG_PRESS")
+KINDS = ("CONNECTED", "SOFT_LONG_PRESS", "MID_LONG_PRESS", "STRONG_LONG_PRESS", "DRAG_AND_DROP")
 
 HARNESS = """
 #include "LP_ACTIVITY.h"
@@ -164,6 +164,7 @@ def evaluate(header, data=activity.DATA, *, stress=False, records=None):
     onset, late = defaultdict(list), defaultdict(list)
     levels = defaultdict(list)
     episodes = defaultdict(list)
+    decisions = defaultdict(list)
     seen = set()
     shifts = defaultdict(list)
     with TemporaryDirectory() as tmp:
@@ -219,6 +220,7 @@ def evaluate(header, data=activity.DATA, *, stress=False, records=None):
                 holds = starts
             else:
                 presses = list(labels.lp.presses(df["PointerState"].to_numpy(), t))
+                decisions[kind].extend(activity_events.replay(times, scores, presses, t[-1]))
                 episodes[kind].extend(hold_events(times, scores, presses, t[-1]))
                 starts = [u-300 for u, d in presses if d-u >= 400 and u >= 1300 and u+500 <= t[-1]]
                 holds = [u+1000 for u, d in presses if d-u >= 1800 and u >= 1300 and u+1800 <= t[-1]]
@@ -242,6 +244,7 @@ def evaluate(header, data=activity.DATA, *, stress=False, records=None):
                                 "Quiet requires all three below 0.15 twice within 65 ms. Gaps or missing "
                                 "edges >100 ms excluded. Delays describe observed quiet pairs after steady "
                                 "holds only. This measures PSD response, not physical switch latency.",
+                  release_replay=activity_events.report(decisions),
                   hold_groups={k: hold_summary(episodes[k]) for k in KINDS[1:]},
                   groups=_summarize(KINDS, onset), late_groups=_summarize(KINDS[1:], late))
     report["groups"]["CONNECTED"].update(_summarize_levels(levels["CONNECTED"]))
