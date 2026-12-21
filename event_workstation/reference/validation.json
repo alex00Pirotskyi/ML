@@ -1,33 +1,21 @@
 {
-  "model_bytes": 14536,
+  "model_bytes": 14104,
   "features": [
     "p_core->activity_psd[CH1][0]",
-    "p_core->activity_psd[CH1][2]",
-    "p_core->activity_psd[CH1][3]",
     "p_core->activity_psd[CH1][4]",
-    "p_core->activity_psd[CH1][5]",
-    "p_core->activity_psd[CH1][6]",
     "p_core->activity_psd[CH1][7]",
     "p_core->activity_psd[CH1][8]",
-    "p_core->activity_psd[CH1][9]",
     "p_core->activity_psd[CH1][10]",
-    "p_core->activity_psd[CH1][11]",
-    "p_core->activity_psd[CH1][15]"
+    "p_core->activity_psd[CH1][11]"
   ],
   "n_candidates": 16,
   "selected_psd_features": [
     "rise",
-    "lag1_rise",
-    "lag2_rise",
     "fast_rise",
-    "slow_rise",
-    "delta",
     "above_slow",
     "above_center",
-    "center_rise",
     "anchored_rise",
-    "anchored_median3_rise",
-    "delta_zone4"
+    "anchored_median3_rise"
   ],
   "training_rows": 679899,
   "search_rows": 120000,
@@ -38,72 +26,94 @@
   "threshold": 0.15,
   "preprocessing": "none",
   "parameters": {
-    "n_estimators": 158,
-    "num_leaves": 8,
-    "learning_rate": 0.13028046131453444,
-    "min_child_samples": 40,
-    "reg_lambda": 5.091556915723191,
-    "colsample_bytree": 0.8131908631066136
+    "n_estimators": 86,
+    "num_leaves": 14,
+    "learning_rate": 0.17833531495836563,
+    "min_child_samples": 44,
+    "reg_lambda": 1.4812668200881387,
+    "colsample_bytree": 0.7056649824491659
   },
-  "cv_rmse": 0.07888287305831909,
-  "cv_loss": 0.08093340633973568,
+  "cv_phases": {
+    "sustained": {
+      "samples": 1424,
+      "mae": 0.09325383603572845,
+      "rmse": 0.17396590113639832,
+      "mean_prediction": 0.35795584321022034,
+      "mean_target": 0.4450473189353943,
+      "above_threshold": 0.9445224719101124
+    },
+    "returned": {
+      "samples": 634,
+      "mae": 0.019459165632724762,
+      "rmse": 0.029367195442318916,
+      "mean_prediction": 0.029848720878362656,
+      "mean_target": 0.022948795929551125,
+      "above_threshold": 0.006309148264984227
+    }
+  },
+  "phase_rows": {
+    "sustained": 2588,
+    "returned": 1140
+  },
+  "cv_rmse": 0.08149893581867218,
+  "cv_loss": 0.09311463308180325,
   "cv_slices": {
     "soft_recordings": {
-      "samples": 6397,
-      "mae": 0.02414497174322605,
-      "rmse": 0.048756737262010574,
-      "mean_prediction": 0.08144886791706085,
-      "mean_target": 0.08558817207813263,
-      "above_threshold": 0.18414881975926214
+      "samples": 21033,
+      "mae": 0.022705543786287308,
+      "rmse": 0.046503640711307526,
+      "mean_prediction": 0.08215796947479248,
+      "mean_target": 0.08516116440296173,
+      "above_threshold": 0.18618361622212715
     },
     "soft_active": {
-      "samples": 1282,
-      "mae": 0.06034986674785614,
-      "rmse": 0.08957142382860184,
-      "mean_prediction": 0.31208205223083496,
-      "mean_target": 0.36466994881629944,
-      "above_threshold": 0.8650546021840874
+      "samples": 4168,
+      "mae": 0.05499422550201416,
+      "rmse": 0.08429004997015,
+      "mean_prediction": 0.3192969262599945,
+      "mean_target": 0.3661409914493561,
+      "above_threshold": 0.8814779270633397
     },
     "weak": {
-      "samples": 21689,
-      "mae": 0.05102083832025528,
-      "rmse": 0.08248769491910934,
-      "mean_prediction": 0.25265568494796753,
-      "mean_target": 0.25084537267684937,
-      "above_threshold": 0.89400156761492
+      "samples": 22680,
+      "mae": 0.04948101192712784,
+      "rmse": 0.08041723817586899,
+      "mean_prediction": 0.2441040426492691,
+      "mean_target": 0.2508665919303894,
+      "above_threshold": 0.877336860670194
     },
     "rest": {
-      "samples": 70297,
-      "mae": 0.019753040745854378,
-      "rmse": 0.046788234263658524,
-      "mean_prediction": 0.02469310723245144,
-      "mean_target": 0.0068259285762906075,
-      "above_threshold": 0.02950339274791243
+      "samples": 70015,
+      "mae": 0.018195517361164093,
+      "rmse": 0.04201003536581993,
+      "mean_prediction": 0.023044439032673836,
+      "mean_target": 0.00719060655683279,
+      "above_threshold": 0.02199528672427337
     },
     "connected": {
-      "samples": 3226,
-      "mae": 0.008299147710204124,
-      "rmse": 0.01624451018869877,
-      "mean_prediction": 0.010511096566915512,
-      "mean_target": 0.005286224652081728,
-      "above_threshold": 0.00712957222566646
+      "samples": 1904,
+      "mae": 0.008767030201852322,
+      "rmse": 0.015316901728510857,
+      "mean_prediction": 0.010899294167757034,
+      "mean_target": 0.0046714660711586475,
+      "above_threshold": 0.007352941176470588
     },
     "strong": {
-      "samples": 11133,
-      "mae": 0.0927262231707573,
-      "rmse": 0.16489343345165253,
-      "mean_prediction": 0.6957558393478394,
-      "mean_target": 0.7672860622406006,
-      "above_threshold": 0.9876942423425851
+      "samples": 10270,
+      "mae": 0.10907911509275436,
+      "rmse": 0.19593726098537445,
+      "mean_prediction": 0.6824230551719666,
+      "mean_target": 0.775056004524231,
+      "above_threshold": 0.9835443037974684
     }
   },
   "holdout": {
     "samples": 138432,
-    "mae": 0.05749591848967676,
-    "rmse": 0.11771577797435574,
-    "mean_prediction": 0.18885647529689853,
+    "mae": 0.057017232986734785,
+    "rmse": 0.11792951640640184,
+    "mean_prediction": 0.18928674109739305,
     "mean_target": 0.20725935697555542,
-    "above_threshold": 0.40692180998613037
+    "above_threshold": 0.40422734627831713
   },
   "constant_baseline": {
     "samples": 138432,
@@ -116,103 +126,100 @@
   "holdout_slices": {
     "soft_recordings": {
       "samples": 10413,
-      "mae": 0.03661493344305177,
-      "rmse": 0.06630242960385388,
-      "mean_prediction": 0.10930607545174957,
+      "mae": 0.037230896526984095,
+      "rmse": 0.06791524952733777,
+      "mean_prediction": 0.10764230347081157,
       "mean_target": 0.1306421309709549,
-      "above_threshold": 0.27052722558340536
+      "above_threshold": 0.26707000864304237
     },
     "soft_active": {
       "samples": 3183,
-      "mae": 0.0882633111084318,
-      "rmse": 0.11306792620039807,
-      "mean_prediction": 0.3150955952177682,
+      "mae": 0.09144189297411949,
+      "rmse": 0.11687125736561234,
+      "mean_prediction": 0.31191142406833117,
       "mean_target": 0.39863812923431396,
-      "above_threshold": 0.8601947847942193
+      "above_threshold": 0.8504555450832548
     },
     "weak": {
       "samples": 23118,
-      "mae": 0.06164244723688062,
-      "rmse": 0.10281281650171033,
-      "mean_prediction": 0.2565639970102802,
+      "mae": 0.06371583188950423,
+      "rmse": 0.1071307884732306,
+      "mean_prediction": 0.25819880518301247,
       "mean_target": 0.25351840257644653,
-      "above_threshold": 0.8803097153733022
+      "above_threshold": 0.873778008478242
     },
     "rest": {
       "samples": 74903,
-      "mae": 0.01986949626433159,
-      "rmse": 0.051583083004193904,
-      "mean_prediction": 0.023850050413668795,
+      "mae": 0.01913371940710175,
+      "rmse": 0.051445728492520146,
+      "mean_prediction": 0.023038849480525456,
       "mean_target": 0.006067138630896807,
-      "above_threshold": 0.030532822450369142
+      "above_threshold": 0.028690439635261605
     },
     "connected": {
       "samples": 8049,
-      "mae": 0.008507056284119262,
-      "rmse": 0.016853006882184655,
-      "mean_prediction": 0.010097927615851746,
+      "mae": 0.008233240881669206,
+      "rmse": 0.015996486400828975,
+      "mean_prediction": 0.009824554203334454,
       "mean_target": 0.002241954207420349,
-      "above_threshold": 0.009317927692881103
+      "above_threshold": 0.008820971549260778
     },
     "strong": {
       "samples": 20330,
-      "mae": 0.16038774103444214,
-      "rmse": 0.23777521942960278,
-      "mean_prediction": 0.6090072325895263,
+      "mae": 0.1597688701220029,
+      "rmse": 0.23676382887007236,
+      "mean_prediction": 0.6092741504565565,
       "mean_target": 0.7581483125686646,
-      "above_threshold": 0.9679783571077226
+      "above_threshold": 0.966945400885391
     }
   },
-  "heldout_macro_rmse": 0.06695656555484035,
-  "heldout_worst_rmse": 0.14183758857187861,
+  "heldout_macro_rmse": 0.06651946329729233,
+  "heldout_worst_rmse": 0.14025597274466056,
   "heldout_by_channel": {
     "1": {
       "samples": 46233,
-      "mae": 0.0557395440237383,
-      "rmse": 0.10348908353151058,
-      "mean_prediction": 0.19458483492248319,
+      "mae": 0.05536851191659155,
+      "rmse": 0.10421619489173854,
+      "mean_prediction": 0.19546194926269264,
       "mean_target": 0.20276685059070587,
-      "above_threshold": 0.43975082733112714
+      "above_threshold": 0.43689572383362535
     },
     "2": {
       "samples": 45482,
-      "mae": 0.06211581114775475,
-      "rmse": 0.12211050142011554,
-      "mean_prediction": 0.20744542495360496,
+      "mae": 0.06084338106228028,
+      "rmse": 0.121171922553775,
+      "mean_prediction": 0.20905345895948943,
       "mean_target": 0.2313562035560608,
-      "above_threshold": 0.4297524295325623
+      "above_threshold": 0.4277956114506838
     },
     "3": {
       "samples": 46717,
-      "mae": 0.05473708547637972,
-      "rmse": 0.12626743920975453,
-      "mean_prediction": 0.1651023234709856,
+      "mae": 0.05492435194684227,
+      "rmse": 0.1271436442644646,
+      "mean_prediction": 0.16394458412855706,
       "mean_target": 0.18825289607048035,
-      "above_threshold": 0.35220583513496156
+      "above_threshold": 0.34895220155403817
     }
   },
   "c_parity": {
     "status": "passed",
     "samples": 2048,
-    "max_abs_error": 4.7618132903437527e-07,
+    "max_abs_error": 3.592416443209956e-07,
     "nonfinite_rejected": true,
-    "object_bytes": 19068,
-    "object_bss_bytes": 1136,
-    "cortex_m4f_bytes": 18582,
-    "cortex_m4f_bss_bytes": 1136,
+    "object_bytes": 19104,
+    "object_bss_bytes": 1148,
+    "cortex_m4f_bytes": 18734,
+    "cortex_m4f_bss_bytes": 1148,
     "cross_compile_error": null,
-    "object_scope": "Standalone -Os t_core predictor and reset, code and constants before linking. BSS reported separately. Excludes stack and caller-owned t_core.",
-    "scope": "Array parity is for base regression. Firmware replay includes contact checks and sustained-level mapping.",
-    "psd_only_cortex_m4f_bytes": 18362,
-    "standalone_arm_stack_bytes": 432
+    "object_scope": "Standalone -Os t_core predictor and reset, code and constants before linking. BSS reported separately. Excludes stack and caller-owned t_core."
   },
   "export": {
     "output_path": "LP_ACTIVITY.h",
     "model_type": "lgbm",
     "task": "MULTI_OUTPUT_REGRESSOR",
-    "tree_count": 158,
+    "tree_count": 86,
     "output_count": 3,
-    "selected_feature_count": 12,
+    "selected_feature_count": 6,
     "preprocessing": "none",
     "firmware_preprocessing": "raw features; no preprocessing",
     "decision_threshold": null,
@@ -230,23 +237,23 @@
     "default_left_encoding": "child_bit6",
     "missing_is_zero_encoding": "child_bit7",
     "flag_storage_bytes": 0,
-    "total_nodes": 2370,
-    "max_tree_nodes": 15,
+    "total_nodes": 2322,
+    "max_tree_nodes": 27,
     "child_index_bytes": 1,
     "root_index_bytes": 2,
-    "node_data_bytes": 14220,
-    "root_table_bytes": 316,
-    "tree_payload_bytes": 14536,
-    "legacy_8byte_payload_bytes": 18960,
-    "payload_savings_bytes": 4424,
-    "payload_savings_percent": 23.333333333333332,
+    "node_data_bytes": 13932,
+    "root_table_bytes": 172,
+    "tree_payload_bytes": 14104,
+    "legacy_8byte_payload_bytes": 18576,
+    "payload_savings_bytes": 4472,
+    "payload_savings_percent": 24.074074074074073,
     "binary_fast_path": false,
     "lightgbm_probability_step": null,
     "xgboost_probability_step": null,
     "lightgbm_probability_levels": null,
     "lightgbm_probability_lut_bytes": 0,
     "lightgbm_early_exit_bounds_bytes": 0,
-    "total_static_data_bytes": 14536,
+    "total_static_data_bytes": 14104,
     "lightgbm_exp_runtime": false,
     "lightgbm_early_exit_group_size": 0,
     "lightgbm_early_exit_groups": 0,
@@ -254,9 +261,9 @@
     "xgboost_raw_base_margin": null,
     "boosted_probability_uses_q20": false,
     "validation": {
-      "sample_count": 400,
-      "max_abs_error": 6.976496556010403e-07,
-      "mean_abs_error": 8.489439140575879e-08,
+      "sample_count": 328,
+      "max_abs_error": 5.072254301019541e-07,
+      "mean_abs_error": 7.827037717373909e-08,
       "decision_disagreements": 0
     },
     "base_task": "REGRESSOR",
@@ -268,40 +275,28 @@
     ],
     "selected_indices": [
       0,
-      2,
-      3,
       4,
-      5,
-      6,
       7,
       8,
-      9,
       10,
-      11,
-      15
+      11
     ],
     "selected_feature_names": [
       "p_core->activity_psd[CH1][0]",
-      "p_core->activity_psd[CH1][2]",
-      "p_core->activity_psd[CH1][3]",
       "p_core->activity_psd[CH1][4]",
-      "p_core->activity_psd[CH1][5]",
-      "p_core->activity_psd[CH1][6]",
       "p_core->activity_psd[CH1][7]",
       "p_core->activity_psd[CH1][8]",
-      "p_core->activity_psd[CH1][9]",
       "p_core->activity_psd[CH1][10]",
-      "p_core->activity_psd[CH1][11]",
-      "p_core->activity_psd[CH1][15]"
+      "p_core->activity_psd[CH1][11]"
     ],
     "array_input_order": "channel-major",
-    "array_input_count": 36,
-    "core_adapter_feature_array_bytes": 48,
+    "array_input_count": 18,
+    "core_adapter_feature_array_bytes": 24,
     "core_adapter_psd_arrays_bytes": 222,
     "core_input": "Original emg_psd[0] log codes (3 channels x 5 zones), once per new EMG frame",
     "core_reset_function": "lp_activity_reset",
     "core_fit_function": "lp_activity_predict_with_fit",
-    "runtime_version": 5,
+    "runtime_version": 6,
     "array_scope": "Base regression before contact and sustained level processing",
     "core_state_function": "lp_activity_predict_with_state",
     "array_function": "lp_activity_predict_probabilities_array",
@@ -309,8 +304,8 @@
     "array_only_macro": "LP_ACTIVITY_ARRAY_ONLY",
     "finite_input_policy": "failure_status_and_all_nan_outputs"
   },
-  "run": "20261220-163539-7d79a1e2ceaa",
-  "label_run": "20261220-160411-830d35a18c96",
+  "run": "20261221-123301-6b5b7fe7abd5",
+  "label_run": "20261221-122114-3d6737da6591",
   "label_version": 3,
   "teacher_version": "psd-weighted-db-v3",
   "pipeline": "lp-activity-v3",
@@ -321,7 +316,7 @@
   ],
   "budget_bytes": 20480,
   "trials": 40,
-  "header_sha256": "c3d845f947c9966400fd21cc8c9ef832a5062af27f0bc4b00714d3706db6ef33",
+  "header_sha256": "ec5647e13723afcbce983e2b3056fd7f4f76c664d66f264c3531e54a2bed0694",
   "complete_development_rows": 220883,
   "partial_development_rows": 8881,
   "fold_policy": "LP research participant groups, fold 0 reserved for final evaluation",
@@ -344,22 +339,67 @@
   "note": "Sample metrics compare the base model with offline PSD estimates. Streaming replay includes contact checks and sustained level calibration. No force reference.",
   "replay": {
     "skipped_sources": 0,
-    "header_sha256": "c3d845f947c9966400fd21cc8c9ef832a5062af27f0bc4b00714d3706db6ef33",
+    "header_sha256": "ec5647e13723afcbce983e2b3056fd7f4f76c664d66f264c3531e54a2bed0694",
     "threshold": 0.15,
     "protocol": "Fold 0. Two consecutive frames on the same electrode, at most 65 ms apart. From -300 to +500 ms around pointer down, or 800 ms at connected rest. Late windows cover +1000 to +1800 ms on presses lasting at least 1800 ms. For late and rest windows, sustained level is the median of the strongest electrode on each frame. Sustained responses meet the threshold on this median. Require a pair within 65 ms, samples within 150 ms of both edges and no gap over 100 ms. Median level summarizes these window medians. First second excluded. Embedded contact checks only. Pointer timing is a proxy.",
+    "hold_protocol": "Long pointer intervals (>=1.8 s). Steady requires activity >=0.15 on any electrode for >=90% of fresh frames from +500 ms to 100 ms before pointer-up. Paired trials need 500 ms of follow-up before another press. Quiet requires all three below 0.15 twice within 65 ms. Gaps or missing edges >100 ms excluded. Delays describe observed quiet pairs after steady holds only. This measures PSD response, not physical switch latency.",
+    "hold_groups": {
+      "SOFT_LONG_PRESS": {
+        "events": 49,
+        "usable": 40,
+        "skipped": 9,
+        "steady": 10,
+        "median_coverage": 0.1330652587635828,
+        "longest_ms": 6862.0,
+        "paired": 31,
+        "censored": 9,
+        "steady_paired": 9,
+        "steady_then_quiet": 7,
+        "still_active": 2,
+        "median_quiet_ms": 83.0
+      },
+      "MID_LONG_PRESS": {
+        "events": 53,
+        "usable": 45,
+        "skipped": 8,
+        "steady": 34,
+        "median_coverage": 1.0,
+        "longest_ms": 5590.0,
+        "paired": 37,
+        "censored": 8,
+        "steady_paired": 31,
+        "steady_then_quiet": 16,
+        "still_active": 15,
+        "median_quiet_ms": 186.5
+      },
+      "STRONG_LONG_PRESS": {
+        "events": 48,
+        "usable": 34,
+        "skipped": 14,
+        "steady": 22,
+        "median_coverage": 0.9970588235294118,
+        "longest_ms": 6352.0,
+        "paired": 27,
+        "censored": 7,
+        "steady_paired": 19,
+        "steady_then_quiet": 6,
+        "still_active": 13,
+        "median_quiet_ms": 282.5
+      }
+    },
     "groups": {
       "CONNECTED": {
         "recordings": 12,
         "participant_groups": 4,
         "windows": 132,
         "skipped": 0,
-        "responses": 9,
-        "median_peak": 0.019937598146498203,
-        "fraction": 0.06818181818181818,
+        "responses": 10,
+        "median_peak": 0.014217515010386705,
+        "fraction": 0.07575757575757576,
         "sustained_windows": 127,
         "sustained_skipped": 5,
         "sustained_responses": 2,
-        "median_level": 0.00629186537116766
+        "median_level": 0.005795531906187534
       },
       "SOFT_LONG_PRESS": {
         "recordings": 7,
@@ -367,7 +407,7 @@
         "windows": 49,
         "skipped": 0,
         "responses": 47,
-        "median_peak": 0.6092276573181152,
+        "median_peak": 0.6511515378952026,
         "fraction": 0.9591836734693877
       },
       "MID_LONG_PRESS": {
@@ -376,7 +416,7 @@
         "windows": 54,
         "skipped": 0,
         "responses": 53,
-        "median_peak": 0.9084678292274475,
+        "median_peak": 0.9337356388568878,
         "fraction": 0.9814814814814815
       },
       "STRONG_LONG_PRESS": {
@@ -384,9 +424,9 @@
         "participant_groups": 2,
         "windows": 49,
         "skipped": 0,
-        "responses": 48,
-        "median_peak": 0.9164924025535583,
-        "fraction": 0.9795918367346939
+        "responses": 47,
+        "median_peak": 0.9228805899620056,
+        "fraction": 0.9591836734693877
       }
     },
     "late_groups": {
@@ -396,12 +436,12 @@
         "windows": 49,
         "skipped": 0,
         "responses": 28,
-        "median_peak": 0.1736432909965515,
+        "median_peak": 0.20660628378391266,
         "fraction": 0.5714285714285714,
         "sustained_windows": 49,
         "sustained_skipped": 0,
-        "sustained_responses": 20,
-        "median_level": 0.06653932482004166
+        "sustained_responses": 21,
+        "median_level": 0.07242897152900696
       },
       "MID_LONG_PRESS": {
         "recordings": 7,
@@ -409,43 +449,43 @@
         "windows": 53,
         "skipped": 0,
         "responses": 43,
-        "median_peak": 0.8847160339355469,
+        "median_peak": 0.9297918081283569,
         "fraction": 0.8113207547169812,
         "sustained_windows": 53,
         "sustained_skipped": 0,
-        "sustained_responses": 41,
-        "median_level": 0.8377726078033447
+        "sustained_responses": 42,
+        "median_level": 0.9126918315887451
       },
       "STRONG_LONG_PRESS": {
         "recordings": 7,
         "participant_groups": 2,
         "windows": 48,
         "skipped": 0,
-        "responses": 38,
-        "median_peak": 0.9074907898902893,
-        "fraction": 0.7916666666666666,
+        "responses": 37,
+        "median_peak": 0.9293506741523743,
+        "fraction": 0.7708333333333334,
         "sustained_windows": 48,
         "sustained_skipped": 0,
         "sustained_responses": 36,
-        "median_level": 0.8872746527194977
+        "median_level": 0.9197507500648499
       }
     },
     "gain_stress": {
       "0.5": {
         "channels": 137649,
-        "mean_absolute_change": 0.021043403074145317,
-        "p95_absolute_change": 0.11685048788785934
+        "mean_absolute_change": 0.020094916224479675,
+        "p95_absolute_change": 0.09677106887102127
       },
       "2.0": {
         "channels": 137649,
-        "mean_absolute_change": 0.01594245247542858,
-        "p95_absolute_change": 0.09599892795085907
+        "mean_absolute_change": 0.015532495453953743,
+        "p95_absolute_change": 0.08821746706962585
       }
     },
     "channel_permutation_exact": true
   },
   "contact_replay": {
-    "header_sha256": "c3d845f947c9966400fd21cc8c9ef832a5062af27f0bc4b00714d3706db6ef33",
+    "header_sha256": "ec5647e13723afcbce983e2b3056fd7f4f76c664d66f264c3531e54a2bed0694",
     "split": "reserved",
     "protocol": "Synthetic splice from CONNECTED to a separate recording without reset. Split applies to DISCONNECTED only, where at least one channel is off. TABLE uses all fully off recordings. Percentages pool frame maxima over three channels. Hot pairs require the same electrode at or above 0.80 twice within 65 ms.",
     "groups": {
@@ -461,7 +501,7 @@
           "two_frame_hot_recordings": 0,
           "median_max": 0.0,
           "pct_at_least_080": 0.0,
-          "pct_at_least_015": 8.192457737321195
+          "pct_at_least_015": 8.211034738993126
         },
         "after_1s": {
           "frames": 4960,
@@ -496,45 +536,18 @@
     }
   },
   "search_parameters": {
-    "width": 12,
-    "num_leaves": 8,
-    "capacity": 0.8897644598445642,
-    "learning_rate": 0.13028046131453444,
-    "min_child_samples": 40,
-    "reg_lambda": 5.091556915723191,
-    "colsample_bytree": 0.8131908631066136,
-    "weak_boost": 2.42499439449505
+    "width": 6,
+    "num_leaves": 14,
+    "capacity": 0.9280089962067912,
+    "learning_rate": 0.17833531495836563,
+    "min_child_samples": 44,
+    "reg_lambda": 1.4812668200881387,
+    "colsample_bytree": 0.7056649824491659,
+    "weak_boost": 2.0594675244474145
   },
   "source": {
     "source_files": 2431,
     "participants": 55,
-    "folds": {
-      "0": {
-        "recordings": 322,
-        "participants": 11,
-        "complete_samples": 44596
-      },
-      "1": {
-        "recordings": 700,
-        "participants": 11,
-        "complete_samples": 80027
-      },
-      "2": {
-        "recordings": 503,
-        "participants": 11,
-        "complete_samples": 59145
-      },
-      "3": {
-        "recordings": 373,
-        "participants": 11,
-        "complete_samples": 35841
-      },
-      "4": {
-        "recordings": 415,
-        "participants": 11,
-        "complete_samples": 45870
-      }
-    },
     "groups": {
       "CONNECTED": {
         "recordings": 39,
@@ -645,55 +658,110 @@
         ]
       }
     },
-    "excluded_protocols": [
-      "TABLE",
-      "LOOSE",
-      "DISCONNECTED"
-    ],
-    "floor_range_db": [
-      -22.0,
-      7.0
-    ],
-    "sampling_ms": {
-      "TAP_SWIPE": 100.0,
-      "other": 40.0
+    "folds": {
+      "0": {
+        "recordings": 322,
+        "participants": 11,
+        "complete_samples": 44596
+      },
+      "1": {
+        "recordings": 700,
+        "participants": 11,
+        "complete_samples": 80027
+      },
+      "2": {
+        "recordings": 503,
+        "participants": 11,
+        "complete_samples": 59145
+      },
+      "3": {
+        "recordings": 373,
+        "participants": 11,
+        "complete_samples": 35841
+      },
+      "4": {
+        "recordings": 415,
+        "participants": 11,
+        "complete_samples": 45870
+      }
     },
-    "max_rows_per_recording": 512,
-    "labeled_samples": 276682,
-    "complete_samples": 265479,
     "duplicates": 118,
     "conflicts": 0,
     "failed": 0,
-    "recordings": 2313,
-    "base_commit": "545a95a2008cd93951d3fa638ddcce6fa6ffd235"
+    "recordings": 2313
   },
   "environment": {
-    "Python": "3.12",
     "lightgbm": "4.7.0",
-    "optuna": "4.9.0",
     "numpy": "2.3.5",
-    "clang": "19.1.7",
-    "LP_ACTIVITY_THREADS": 2
+    "optuna": "4.9.0",
+    "Python": "3.12.16",
+    "clang": "clang version 19.1.7 (https://github.com/ziglang/zig-bootstrap de1b01a8c1dddf75a560123ac1c2ab182b4830da)",
+    "LP_ACTIVITY_THREADS": 1
   },
-  "validation_limits": "Fold 0 was excluded from fitting and inspected while comparing runtime variants. Timing comes from pointer events. Intensity levels come from the recording protocol, without independent force measurements. Contact transitions use spliced recordings. No FIT CHECK inputs in activity replay.",
-  "v4_replay": {
+  "validation_limits": "Fold 0 was excluded from model fitting and Optuna. It has been inspected for runtime comparisons. Pointer timing is a proxy. There are no force labels. Contact tests splice recordings. No FIT CHECK inputs to activity replay.",
+  "v5_replay": {
     "skipped_sources": 0,
-    "header_sha256": "d59b65143eb0f15d02eb7509c6735379430a3067ecadaf1b373b9608624eccce",
+    "header_sha256": "c3d845f947c9966400fd21cc8c9ef832a5062af27f0bc4b00714d3706db6ef33",
     "threshold": 0.15,
     "protocol": "Fold 0. Two consecutive frames on the same electrode, at most 65 ms apart. From -300 to +500 ms around pointer down, or 800 ms at connected rest. Late windows cover +1000 to +1800 ms on presses lasting at least 1800 ms. For late and rest windows, sustained level is the median of the strongest electrode on each frame. Sustained responses meet the threshold on this median. Require a pair within 65 ms, samples within 150 ms of both edges and no gap over 100 ms. Median level summarizes these window medians. First second excluded. Embedded contact checks only. Pointer timing is a proxy.",
+    "hold_protocol": "Long pointer intervals (>=1.8 s). Steady requires activity >=0.15 on any electrode for >=90% of fresh frames from +500 ms to 100 ms before pointer-up. Paired trials need 500 ms of follow-up before another press. Quiet requires all three below 0.15 twice within 65 ms. Gaps or missing edges >100 ms excluded. Delays describe observed quiet pairs after steady holds only. This measures PSD response, not physical switch latency.",
+    "hold_groups": {
+      "SOFT_LONG_PRESS": {
+        "events": 49,
+        "usable": 40,
+        "skipped": 9,
+        "steady": 10,
+        "median_coverage": 0.12747866658481183,
+        "longest_ms": 6862.0,
+        "paired": 31,
+        "censored": 9,
+        "steady_paired": 9,
+        "steady_then_quiet": 7,
+        "still_active": 2,
+        "median_quiet_ms": 83.0
+      },
+      "MID_LONG_PRESS": {
+        "events": 53,
+        "usable": 45,
+        "skipped": 8,
+        "steady": 34,
+        "median_coverage": 1.0,
+        "longest_ms": 5590.0,
+        "paired": 37,
+        "censored": 8,
+        "steady_paired": 31,
+        "steady_then_quiet": 17,
+        "still_active": 14,
+        "median_quiet_ms": 178.0
+      },
+      "STRONG_LONG_PRESS": {
+        "events": 48,
+        "usable": 34,
+        "skipped": 14,
+        "steady": 22,
+        "median_coverage": 0.9941176470588236,
+        "longest_ms": 6352.0,
+        "paired": 27,
+        "censored": 7,
+        "steady_paired": 19,
+        "steady_then_quiet": 7,
+        "still_active": 12,
+        "median_quiet_ms": 252.0
+      }
+    },
     "groups": {
       "CONNECTED": {
         "recordings": 12,
         "participant_groups": 4,
         "windows": 132,
         "skipped": 0,
-        "responses": 10,
-        "median_peak": 0.02252293936908245,
-        "fraction": 0.07575757575757576,
+        "responses": 9,
+        "median_peak": 0.019937598146498203,
+        "fraction": 0.06818181818181818,
         "sustained_windows": 127,
         "sustained_skipped": 5,
         "sustained_responses": 2,
-        "median_level": 0.00600242055952549
+        "median_level": 0.00629186537116766
       },
       "SOFT_LONG_PRESS": {
         "recordings": 7,
@@ -701,7 +769,7 @@
         "windows": 49,
         "skipped": 0,
         "responses": 47,
-        "median_peak": 0.6056147813796997,
+        "median_peak": 0.6092276573181152,
         "fraction": 0.9591836734693877
       },
       "MID_LONG_PRESS": {
@@ -710,7 +778,7 @@
         "windows": 54,
         "skipped": 0,
         "responses": 53,
-        "median_peak": 0.9437602162361145,
+        "median_peak": 0.9084678292274475,
         "fraction": 0.9814814814814815
       },
       "STRONG_LONG_PRESS": {
@@ -719,7 +787,7 @@
         "windows": 49,
         "skipped": 0,
         "responses": 48,
-        "median_peak": 0.9361840486526489,
+        "median_peak": 0.9164924025535583,
         "fraction": 0.9795918367346939
       }
     },
@@ -730,12 +798,12 @@
         "windows": 49,
         "skipped": 0,
         "responses": 28,
-        "median_peak": 0.19059574604034424,
+        "median_peak": 0.1736432909965515,
         "fraction": 0.5714285714285714,
         "sustained_windows": 49,
         "sustained_skipped": 0,
-        "sustained_responses": 19,
-        "median_level": 0.05629056692123413
+        "sustained_responses": 20,
+        "median_level": 0.06653932482004166
       },
       "MID_LONG_PRESS": {
         "recordings": 7,
@@ -743,258 +811,90 @@
         "windows": 53,
         "skipped": 0,
         "responses": 43,
-        "median_peak": 0.9456864595413208,
+        "median_peak": 0.8847160339355469,
         "fraction": 0.8113207547169812,
         "sustained_windows": 53,
         "sustained_skipped": 0,
         "sustained_responses": 41,
-        "median_level": 0.8971129655838013
+        "median_level": 0.8377726078033447
       },
       "STRONG_LONG_PRESS": {
         "recordings": 7,
         "participant_groups": 2,
         "windows": 48,
         "skipped": 0,
-        "responses": 35,
-        "median_peak": 0.9463072121143341,
-        "fraction": 0.7291666666666666,
+        "responses": 38,
+        "median_peak": 0.9074907898902893,
+        "fraction": 0.7916666666666666,
         "sustained_windows": 48,
         "sustained_skipped": 0,
-        "sustained_responses": 33,
-        "median_level": 0.9035362601280212
-      }
-    }
-  },
-  "v4_contact_replay": {
-    "header_sha256": "d59b65143eb0f15d02eb7509c6735379430a3067ecadaf1b373b9608624eccce",
-    "split": "reserved",
-    "protocol": "Synthetic splice from CONNECTED to a separate recording without reset. Split applies to DISCONNECTED only, where at least one channel is off. TABLE uses all fully off recordings. Percentages pool frame maxima over three channels. Hot pairs require the same electrode at or above 0.80 twice within 65 ms.",
-    "groups": {
-      "DISCONNECTED": {
-        "recordings": 12,
-        "participant_groups": 4,
-        "matched_person_orientation": 12,
-        "matched_person_only": 0,
-        "unmatched_person": 0,
-        "worst_first_250ms": 0.412579745054245,
-        "after_250ms": {
-          "frames": 5383,
-          "two_frame_hot_recordings": 0,
-          "median_max": 0.0,
-          "pct_at_least_080": 0.0,
-          "pct_at_least_015": 8.099572728961546
-        },
-        "after_1s": {
-          "frames": 4960,
-          "two_frame_hot_recordings": 0,
-          "median_max": 0.0,
-          "pct_at_least_080": 0.0,
-          "pct_at_least_015": 7.983870967741935
-        }
-      },
-      "TABLE": {
-        "recordings": 9,
-        "participant_groups": 1,
-        "matched_person_orientation": 9,
-        "matched_person_only": 0,
-        "unmatched_person": 0,
-        "worst_first_250ms": 0.0,
-        "after_250ms": {
-          "frames": 4019,
-          "two_frame_hot_recordings": 0,
-          "median_max": 0.0,
-          "pct_at_least_080": 0.0,
-          "pct_at_least_015": 0.0
-        },
-        "after_1s": {
-          "frames": 3712,
-          "two_frame_hot_recordings": 0,
-          "median_max": 0.0,
-          "pct_at_least_080": 0.0,
-          "pct_at_least_015": 0.0
-        }
-      }
-    }
-  },
-  "development_replay": {
-    "scope": "In-sample protocols on development recordings, using the same timing and coverage criteria as the reserved replay.",
-    "v4": {
-      "skipped_sources": 0,
-      "header_sha256": "d59b65143eb0f15d02eb7509c6735379430a3067ecadaf1b373b9608624eccce",
-      "threshold": 0.15,
-      "protocol": "Development groups (folds 1–4). Two consecutive frames on the same electrode, at most 65 ms apart. From -300 to +500 ms around pointer down, or 800 ms at connected rest. Late windows cover +1000 to +1800 ms on presses lasting at least 1800 ms. For late and rest windows, sustained level is the median of the strongest electrode on each frame. Sustained responses meet the threshold on this median. Require a pair within 65 ms, samples within 150 ms of both edges and no gap over 100 ms. Median level summarizes these window medians. First second excluded. Embedded contact checks only. Pointer timing is a proxy.",
-      "groups": {
-        "CONNECTED": {
-          "recordings": 27,
-          "participant_groups": 9,
-          "windows": 297,
-          "skipped": 0,
-          "responses": 25,
-          "median_peak": 0.025712652131915092,
-          "fraction": 0.08417508417508418,
-          "sustained_windows": 274,
-          "sustained_skipped": 23,
-          "sustained_responses": 3,
-          "median_level": 0.0060011823661625385
-        },
-        "SOFT_LONG_PRESS": {
-          "recordings": 26,
-          "participant_groups": 10,
-          "windows": 206,
-          "skipped": 0,
-          "responses": 200,
-          "median_peak": 0.6245616674423218,
-          "fraction": 0.970873786407767
-        },
-        "MID_LONG_PRESS": {
-          "recordings": 31,
-          "participant_groups": 12,
-          "windows": 253,
-          "skipped": 0,
-          "responses": 251,
-          "median_peak": 0.8133302927017212,
-          "fraction": 0.9920948616600791
-        },
-        "STRONG_LONG_PRESS": {
-          "recordings": 13,
-          "participant_groups": 5,
-          "windows": 102,
-          "skipped": 0,
-          "responses": 101,
-          "median_peak": 0.968264251947403,
-          "fraction": 0.9901960784313726
-        }
-      },
-      "late_groups": {
-        "SOFT_LONG_PRESS": {
-          "recordings": 26,
-          "participant_groups": 10,
-          "windows": 190,
-          "skipped": 0,
-          "responses": 106,
-          "median_peak": 0.1714201271533966,
-          "fraction": 0.5578947368421052,
-          "sustained_windows": 190,
-          "sustained_skipped": 0,
-          "sustained_responses": 55,
-          "median_level": 0.04408174939453602
-        },
-        "MID_LONG_PRESS": {
-          "recordings": 31,
-          "participant_groups": 12,
-          "windows": 243,
-          "skipped": 0,
-          "responses": 214,
-          "median_peak": 0.6495080590248108,
-          "fraction": 0.8806584362139918,
-          "sustained_windows": 243,
-          "sustained_skipped": 0,
-          "sustained_responses": 173,
-          "median_level": 0.4009144902229309
-        },
-        "STRONG_LONG_PRESS": {
-          "recordings": 13,
-          "participant_groups": 5,
-          "windows": 102,
-          "skipped": 0,
-          "responses": 100,
-          "median_peak": 0.8270020186901093,
-          "fraction": 0.9803921568627451,
-          "sustained_windows": 101,
-          "sustained_skipped": 1,
-          "sustained_responses": 86,
-          "median_level": 0.7559484839439392
-        }
+        "sustained_responses": 36,
+        "median_level": 0.8872746527194977
       }
     },
-    "v5": {
-      "skipped_sources": 0,
-      "header_sha256": "c3d845f947c9966400fd21cc8c9ef832a5062af27f0bc4b00714d3706db6ef33",
-      "threshold": 0.15,
-      "protocol": "Development groups (folds 1–4). Two consecutive frames on the same electrode, at most 65 ms apart. From -300 to +500 ms around pointer down, or 800 ms at connected rest. Late windows cover +1000 to +1800 ms on presses lasting at least 1800 ms. For late and rest windows, sustained level is the median of the strongest electrode on each frame. Sustained responses meet the threshold on this median. Require a pair within 65 ms, samples within 150 ms of both edges and no gap over 100 ms. Median level summarizes these window medians. First second excluded. Embedded contact checks only. Pointer timing is a proxy.",
-      "groups": {
-        "CONNECTED": {
-          "recordings": 27,
-          "participant_groups": 9,
-          "windows": 297,
-          "skipped": 0,
-          "responses": 21,
-          "median_peak": 0.02355429343879223,
-          "fraction": 0.0707070707070707,
-          "sustained_windows": 274,
-          "sustained_skipped": 23,
-          "sustained_responses": 2,
-          "median_level": 0.006599935004487634
-        },
-        "SOFT_LONG_PRESS": {
-          "recordings": 26,
-          "participant_groups": 10,
-          "windows": 206,
-          "skipped": 0,
-          "responses": 200,
-          "median_peak": 0.5875162482261658,
-          "fraction": 0.970873786407767
-        },
-        "MID_LONG_PRESS": {
-          "recordings": 31,
-          "participant_groups": 12,
-          "windows": 253,
-          "skipped": 0,
-          "responses": 252,
-          "median_peak": 0.798771858215332,
-          "fraction": 0.9960474308300395
-        },
-        "STRONG_LONG_PRESS": {
-          "recordings": 13,
-          "participant_groups": 5,
-          "windows": 102,
-          "skipped": 0,
-          "responses": 101,
-          "median_peak": 0.9445193707942963,
-          "fraction": 0.9901960784313726
-        }
+    "gain_stress": {
+      "0.5": {
+        "channels": 137649,
+        "mean_absolute_change": 0.021043403074145317,
+        "p95_absolute_change": 0.11685048788785934
       },
-      "late_groups": {
-        "SOFT_LONG_PRESS": {
-          "recordings": 26,
-          "participant_groups": 10,
-          "windows": 190,
-          "skipped": 0,
-          "responses": 104,
-          "median_peak": 0.1802935153245926,
-          "fraction": 0.5473684210526316,
-          "sustained_windows": 190,
-          "sustained_skipped": 0,
-          "sustained_responses": 69,
-          "median_level": 0.05778466537594795
-        },
-        "MID_LONG_PRESS": {
-          "recordings": 31,
-          "participant_groups": 12,
-          "windows": 243,
-          "skipped": 0,
-          "responses": 211,
-          "median_peak": 0.5824887156486511,
-          "fraction": 0.8683127572016461,
-          "sustained_windows": 243,
-          "sustained_skipped": 0,
-          "sustained_responses": 189,
-          "median_level": 0.46163874864578247
-        },
-        "STRONG_LONG_PRESS": {
-          "recordings": 13,
-          "participant_groups": 5,
-          "windows": 102,
-          "skipped": 0,
-          "responses": 101,
-          "median_peak": 0.8577859997749329,
-          "fraction": 0.9901960784313726,
-          "sustained_windows": 101,
-          "sustained_skipped": 1,
-          "sustained_responses": 93,
-          "median_level": 0.8232445120811462
-        }
+      "2.0": {
+        "channels": 137649,
+        "mean_absolute_change": 0.01594245247542858,
+        "p95_absolute_change": 0.09599892795085907
       }
+    },
+    "channel_permutation_exact": true
+  },
+  "psd_only_cortex_m4f": {
+    "flash_bytes": 18574,
+    "bss_bytes": 1148,
+    "stack_bytes": 408,
+    "scope": "Clang -Os, standalone reset and prediction, excludes caller and t_core"
+  },
+  "dip_stress": {
+    "protocol": "Synthetic 60 s single electrode contraction with two quiet frames every 90 frames after 5 s. Medians at 3–5 s and 59–61 s from test_activity_runtime.py.",
+    "db": [
+      7,
+      10,
+      12
+    ],
+    "v5_start": [
+      0.197,
+      0.334,
+      0.512
+    ],
+    "v5_end": [
+      0.021,
+      0.04,
+      0.0
+    ],
+    "v6_start": [
+      0.22,
+      0.615,
+      0.79
+    ],
+    "v6_end": [
+      0.22,
+      0.612,
+      0.789
+    ]
+  },
+  "independent_handler_replay": {
+    "protocol": "102 medium and strong PointerState events from fold 0. Simulated confirmed press with the most recent score at 225 Hz until the next press or end of recording. Q20 zero. Actual device start and physical lift timing unknown.",
+    "sha256": "88f2465daf8fb7c567b62896d2ad2e245ac074f249215b65406f520d67024402",
+    "handler": "pressure_release_v4.h",
+    "v5": {
+      "early": 34,
+      "within_500ms": 30,
+      "later": 10,
+      "unobserved": 28
+    },
+    "v6": {
+      "early": 32,
+      "within_500ms": 35,
+      "later": 11,
+      "unobserved": 24
     }
   }
 }

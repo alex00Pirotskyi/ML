@@ -142,8 +142,8 @@ class LPActivityJobs:
         if any(not (path/name).is_file() for name in A.ARTIFACTS):raise ValueError(error)
         report=A.read_json(path/"report.json",{})
         export=report.get("export") or {}
-        if export.get("runtime_version") != 5:
-            raise ValueError("A previous activity header is saved. Choose Train from saved labels to export V5.")
+        if export.get("runtime_version") != 6:
+            raise ValueError("A previous activity header is saved. Choose Train from saved labels to export V6.")
         size=export.get("total_static_data_bytes")
         features=report.get("features")
         if (report.get("run")!=run or report.get("label_run")!=labels.get("run")
@@ -165,7 +165,7 @@ class LPActivityJobs:
         if ("Task: MULTI_OUTPUT_REGRESSOR" not in header
                 or not re.search(r"(?m)^#define LP_ACTIVITY_STATIC_MODEL_BYTES\s+"+str(size)+r"u?\s*$",header)
                 or not re.search(r"(?m)^#define LP_ACTIVITY_NUM_OUTPUTS\s+3u?\s*$",header)
-                or "#define LP_ACTIVITY_RUNTIME_VERSION 5" not in header
+                or not re.search(r"(?m)^#define LP_ACTIVITY_RUNTIME_VERSION 6\s*$",header)
                 or "lp_activity_predict_with_fit(" not in header
                 or "lp_activity_reset(" not in header
                 or "lp_activity_predict_with_state(" not in header
@@ -182,6 +182,22 @@ class LPActivityJobs:
         labels=A.read_json(self.path/"latest_labels.json")
         if not model or model.get("run")!=run:raise ValueError("This is not the current LP activity model. Refresh the page.")
         return self.validate_model(model,labels)/name
+
+
+def reference_header():
+    """Verify the bundled C artifact independently of an operator's saved job."""
+    folder = WEB.parent / "reference"
+    header = folder / "LP_ACTIVITY.h"
+    report = A.read_json(folder / "validation.json", {})
+    parity = report.get("c_parity", {})
+    flash = parity.get("cortex_m4f_bytes")
+    if (report.get("export", {}).get("runtime_version") != 6
+            or parity.get("status") != "passed" or not isinstance(flash, int)
+            or not 0 < flash <= A.MAX_BYTES or not header.is_file()
+            or hashlib.sha256(header.read_bytes()).hexdigest() != report.get("header_sha256")
+            or not re.search(r"(?m)^#define LP_ACTIVITY_RUNTIME_VERSION 6\s*$", header.read_text())):
+        raise ValueError("The bundled V6 header does not match its validation report.")
+    return header
 
 
 def register(app, directory, protected, no_auth, *, show_v2):
@@ -209,6 +225,15 @@ def register(app, directory, protected, no_auth, *, show_v2):
     def activity_run(body:TrainRequest):
         try:return jobs.start("run",body.trials)
         except (RuntimeError,OSError,ValueError) as exc:raise HTTPException(409,str(exc)) from exc
+
+    @app.get("/api/muscle-activity/reference/LP_ACTIVITY.h", dependencies=protected)
+    def activity_reference():
+        try:
+            path = reference_header()
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return FileResponse(path, filename=path.name, headers={
+            "Cache-Control": "no-store", "X-LP-Activity-Pipeline": A.PIPELINE})
 
     @app.get("/api/muscle-activity/models/{run}/{name}",dependencies=protected)
     def activity_download(run:str,name:str):

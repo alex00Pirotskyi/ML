@@ -29,7 +29,7 @@ def test_psd_routes_reject_old_teacher_even_with_new_pipeline_tag(tmp_path, vers
         assert status["pipeline"] == "lp-activity-v3" and activity.LABEL_VERSION == 3
         assert "const PIPELINE='lp-activity-v3'" in page.text
         assert "lp_activity_reset()" in page.text
-        assert "LP_ACTIVITY_RUNTIME_VERSION 5" in page.text
+        assert "LP_ACTIVITY_RUNTIME_VERSION 6" in page.text
         assert "lp_activity_predict_probabilities(" in page.text
         assert "sustained_responses" in page.text and "median_level" in page.text
         assert status["job"] == {"status": "idle"}
@@ -46,3 +46,23 @@ def test_current_job_and_log_survive_without_finished_labels(tmp_path):
     jobs.log.write_text("Missing raw PSD fields")
     job = jobs.status()["job"]
     assert job["status"] == "failed" and job["log"] == "Missing raw PSD fields"
+
+
+def test_reference_download_without_training_preserves_auth_and_checks_hash(tmp_path, monkeypatch):
+    import shutil
+    from pathlib import Path
+    state = engine.State(tmp_path)
+    source = Path(activity.__file__).parent / "reference"
+    root = tmp_path / "copy"
+    shutil.copytree(source, root / "reference")
+    monkeypatch.setattr(web, "WEB", root / "lp_activity.html")
+    url = "/api/muscle-activity/reference/LP_ACTIVITY.h"
+    with TestClient(simple_web.create_app(state, "secret")) as client:
+        assert client.get(url).status_code == 401
+        auth = {"Authorization": "Bearer secret"}
+        result = client.get(url, headers=auth)
+        assert result.status_code == 200
+        assert result.content == (source / "LP_ACTIVITY.h").read_bytes()
+        assert result.headers["X-LP-Activity-Pipeline"] == activity.PIPELINE
+        (root / "reference" / "LP_ACTIVITY.h").write_text("wrong build")
+        assert client.get(url, headers=auth).status_code == 409

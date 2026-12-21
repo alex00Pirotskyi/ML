@@ -6,6 +6,7 @@
 
 #define LP_PSD_COUNT 16
 #define LP_PSD_BINS 112
+#define LP_PSD_LOCK_FRAMES 92u
 
 typedef struct {
     uint16_t hist[LP_PSD_BINS], count;
@@ -16,7 +17,8 @@ typedef struct {
  * feature-array API operate on the underlying ungated regression. */
 typedef struct {
     float previous_db, previous_low, level, variation, low, middle, noise, filtered;
-    uint8_t seen, blocked, recovery, fit_bad, latched, active, held;
+    uint8_t seen, blocked, recovery, fit_bad, latched, active, held, falling;
+    float plateau;
 } lp_activity_contact_t;
 
 typedef struct {
@@ -144,7 +146,7 @@ static inline void lp_psd_step(lp_activity_state_t *s, const uint16_t raw[3][5],
     s->initialized = 1;
     for (unsigned c = 0; c < 3; ++c) {
         if (fresh && !s->contact[c].blocked)
-            lp_psd_update(&s->channel[c], raw[c], s->cache[c], s->contact[c].held >= 92);
+            lp_psd_update(&s->channel[c], raw[c], s->cache[c], s->contact[c].held >= LP_PSD_LOCK_FRAMES);
         for (unsigned j = 0; j < LP_PSD_COUNT; ++j) features[c][j] = s->cache[c][j];
     }
 }

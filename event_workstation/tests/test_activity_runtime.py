@@ -136,3 +136,28 @@ def test_repeated_spectrum_never_advances_filtered_activity(tmp_path):
     run(len(raw), raw, once)
     run(len(repeated), repeated, replayed)
     np.testing.assert_array_equal(replayed, np.repeat(once, 4, axis=0))
+
+
+def test_single_electrode_brief_dips_do_not_relearn_the_contraction_or_latch(tmp_path):
+    run = compile_replay(HEADER, tmp_path)
+    t = np.arange(46 * 64) / 46.
+    for level in (7, 10, 12):
+        raw = np.random.default_rng(432).integers(160, 240, (len(t), 3, 5), dtype=np.uint16)
+        db = np.interp(t, [0, 2, 2.3, 62, 62.2], [0, 0, level, level, 0])
+        db[(t > 5) & (np.arange(len(t)) % 90 < 2)] = 0
+        zone = raw[:, 0, 1:]
+        power = np.expm1(zone * np.log(10.) / 1e4)
+        zone[:] = np.rint(1e4 * np.log10(1. + power * 10**(db[:, None] / 10.)))
+        scores = np.empty((len(t), 3), np.float32)
+        run(len(raw), raw, scores)
+        initial = np.median(scores[(t > 3) & (t < 5), 0])
+        final = np.median(scores[(t > 59) & (t < 61), 0])
+        assert abs(final - initial) < .04
+        assert final > {7: .15, 10: .50, 12: .70}[level]
+        assert scores[:, 1:].max() < .15
+        assert scores[t > 62.5].max() < .15
+
+    # A genuine fault during a protected hold still blocks that channel.
+    raw[1000:1004, 0, 1] = 65535
+    run(len(raw), raw, scores)
+    assert not scores[1000:1046, 0].any()

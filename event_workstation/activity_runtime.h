@@ -1,6 +1,6 @@
 /* Streaming-only contact and level processing. All PSD values are log codes.
  * The feature-array interface returns just the base regression, without state. */
-#define LP_ACTIVITY_RUNTIME_VERSION 5
+#define LP_ACTIVITY_RUNTIME_VERSION 6
 
 static inline float lp_activity_abs(float x) { return x < 0.f ? -x : x; }
 
@@ -41,6 +41,12 @@ static inline void lp_activity_contact_step(
     /* A quick release can land back at the known resting floor. */
     int step = h->count >= 12 && jump > 11.f &&
                (jump > 14.f || lp_activity_abs(db - h->anchor) > 5.f);
+    /* Permit a short return to the same sustained level after a dip.
+     * This only exempts a moderate upward jump. Clipping, silence, noise,
+     * large steps and the optional compatibility veto still apply. */
+    if (q->held >= LP_PSD_LOCK_FRAMES && jump <= 14.f && db > h->last &&
+        h->last < h->anchor + 5.f && lp_activity_abs(db - q->plateau) < 2.5f)
+        step = 0;
     int fault = clipped || q->level < -22.f || step || q->fit_bad >= 3;
     if (fault) q->latched = 1;
     if (fault || (q->level > 6.f && q->noise > .65f)) {
@@ -86,23 +92,52 @@ static inline float lp_activity_adjust(float rise, float median_rise, float medi
     if (diff < -4.f) diff = -4.f;
     if (diff > 4.f) diff = 4.f;
     float adjusted = shared + .4f * diff;
-    if (adjusted < rise - 4.f) return rise - 4.f;
+    /* For a strong local contraction, quiet neighbors can trim at most
+     * 1 dB instead of 4. Preserve the old calibration near rest. */
+    float strong = (rise - 5.f) * .6f;
+    if (strong < 0.f) strong = 0.f;
+    if (strong > 3.f) strong = 3.f;
+    if (adjusted < rise - 4.f + strong) return rise - 4.f + strong;
     if (adjusted > rise + 2.f) return rise + 2.f;
     return adjusted;
 }
 
 static inline float lp_activity_level(lp_activity_contact_t *q, int fresh, float score,
-                                      float rise, float median_rise, float median_db, int lost)
+                                      float rise, float median_rise, float median_db, int lost,
+                                      const float f[LP_PSD_COUNT])
 {
+    const float slow = f[5] + f[10] - f[0];
     if (fresh) {
-        q->filtered += .5f * (score - q->filtered);
+        /* Distinguish a brief fluctuation from a confirmed return toward
+         * the resting floor. Both the raw and median levels must fall. */
+        if (f[11] < 6.f && f[10] < 6.f && slow - f[11] > 3.5f) {
+            if (q->falling < 2) ++q->falling;
+        } else q->falling = 0;
+        float rate = .5f;
+        if (score < q->filtered) {
+            if (q->falling >= 2) rate = 1.f;
+            else if (q->active && f[11] > 2.f) rate = .35f;
+        }
+        q->filtered += rate * (score - q->filtered);
+        if (q->falling >= 2 && q->filtered < .15f) q->filtered = 0.f;
         q->active = q->filtered >= .15f || (q->active && q->filtered > .06f);
-        /* Two seconds of sustained evidence at ~46 Hz. The first falling
-         * frame still updates the live envelopes and unlocks the floor. */
-        if (!q->active || rise <= 3.f) q->held = 0;
-        else if (q->held < 92) ++q->held;
+        /* Four extra frames protect only the baseline after a stable hold.
+         * The live estimate and release continue updating on every frame. */
+        if (q->active && rise > 3.f) {
+            if (q->held < LP_PSD_LOCK_FRAMES + 4u) ++q->held;
+            if (q->held == LP_PSD_LOCK_FRAMES ||
+                (q->held > LP_PSD_LOCK_FRAMES && f[10] > 4.f)) q->plateau = q->level;
+        } else if (q->held > LP_PSD_LOCK_FRAMES) --q->held;
+        else q->held = 0;
     }
     score = q->filtered;
+    /* Support a stable local response only after activation. Never amplify
+     * the declining tail using the slow envelope alone. */
+    if (!lost && q->active && q->held >= 12 && rise > 2.5f && f[11] + 1.f > slow) {
+        float local = .15f + (rise - 4.5f) * .06f;
+        if (local > .22f) local = .22f;
+        if (local > score) score = local;
+    }
     if (!q->active || rise <= 3.f || (lost && score < .15f)) return score;
     float u = lost ? rise : lp_activity_adjust(rise, median_rise, median_db);
     float level;

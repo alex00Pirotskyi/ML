@@ -81,6 +81,8 @@ def test_activity_shared_tree_and_compiled_firmware_api(tmp_path, family):
     expected = np.zeros_like(base)
     active = np.zeros(3, bool)
     filtered = np.zeros(3)
+    falling = np.zeros(3, int)
+    held = np.zeros(3, int)
     for i in range(1, len(raw)):
         if np.array_equal(raw[i], raw[i-1]):
             slow[i] = slow[i-1]
@@ -89,14 +91,25 @@ def test_activity_shared_tree_and_compiled_firmware_api(tmp_path, family):
         slow[i] = .9 * slow[i-1] + .1 * signal[i]
         if i < 45:
             continue
-        filtered = .5 * (filtered + base[i])
+        f = context[i]
+        db = f[:, 5] + f[:, 10] - f[:, 0]
+        falling = np.where((f[:, 11] < 6) & (f[:, 10] < 6) & (db - f[:, 11] > 3.5),
+                           falling + 1, 0)
+        rate = np.where(base[i] >= filtered, .5,
+                        np.where(falling >= 2, 1., np.where(active & (f[:, 11] > 2), .35, .5)))
+        filtered += rate * (base[i] - filtered)
+        filtered[(falling >= 2) & (filtered < .15)] = 0.
         active = (filtered >= .15) | (active & (filtered > .06))
+        held = np.where(active & (rise[i] > 3), held + 1, 0)
+        support = (held >= 12) & (f[:, 11] + 1 > db)
+        local = np.minimum(.22, .15 + (rise[i] - 4.5) * .06)
+        score = np.maximum(filtered, np.where(support, local, 0))
         shared = .5 * (rise[i] + np.median(rise[i]))
         adjusted = np.clip(shared + .4 * np.clip(np.median(slow[i]) + 14 - shared, -4, 4),
-                           rise[i] - 4, rise[i] + 2)
+                           rise[i] - 4 + .6 * np.clip(rise[i] - 5, 0, 5), rise[i] + 2)
         mapped = np.interp(adjusted, [2, 4, 7, 11, 15, 24], [.01, .15, .38, .78, .91, 1.])
-        blend = active * np.clip((rise[i] - 3) / 2, 0, 1) * np.clip((filtered - .06) / .09, 0, 1)
-        expected[i] = filtered + blend * np.maximum(0., mapped - filtered)
+        blend = active * np.clip((rise[i] - 3) / 2, 0, 1) * np.clip((score - .06) / .09, 0, 1)
+        expected[i] = score + blend * np.maximum(0., mapped - score)
     for _ in range(2):
         replay(len(raw), raw, out)
         np.testing.assert_allclose(out, expected, atol=7.5e-5)
@@ -197,8 +210,8 @@ def test_packaged_psd_model_matches_its_validation_and_orders_known_power_levels
     digest = hashlib.sha256(header.read_bytes()).hexdigest()
     assert digest == report["header_sha256"] == report["replay"]["header_sha256"]
     assert report["c_parity"]["cortex_m4f_bytes"] <= activity.MAX_BYTES
-    assert report["export"]["runtime_version"] == 5
-    assert "#define LP_ACTIVITY_RUNTIME_VERSION 5" in header.read_text()
+    assert report["export"]["runtime_version"] == 6
+    assert "#define LP_ACTIVITY_RUNTIME_VERSION 6" in header.read_text()
     assert report["replay"]["late_groups"]["SOFT_LONG_PRESS"]["sustained_windows"] > 0
     assert report["teacher_version"] == activity.teacher.VERSION
     assert Path(psd.__file__).with_suffix(".h").read_text() in header.read_text()

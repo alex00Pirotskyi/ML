@@ -51,9 +51,14 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 <!-- workstation-nav -->
 <main>
 <header>
- <div class="source">PSD ONLY · 3 CHANNELS · FIRMWARE V5</div>
- <div class="bar"><h1 class="grow">Muscle activity</h1><span class="limit">20 KiB model limit</span></div>
- <p>Each electrode gets a score from 0 at rest to 1 for strong activity relative to its baseline. The model uses EMG power spectra (PSD) and tracks the strength of a contraction as you hold and release.</p>
+ <div class="source">PSD ONLY · 3 CHANNELS · FIRMWARE V6</div>
+ <div class="bar"><h1 class="grow">Muscle activity</h1><span class="limit">20 KiB flash limit</span></div>
+ <p>Each electrode reports a relative level from 0 to 1. V6 gives extra weight to sustained activity and the return to rest during medium and strong presses.</p>
+ <div class="bar"><button id="reference" disabled>Download reference V6</button>
+ <span class="small">Pretrained LP_ACTIVITY.h · <a href="https://github.com/alex00Pirotskyi/ML/blob/06ef46f184642b2d2c71957448d0e4c7abd48e09/event_workstation/reference/LP_ACTIVITY.h" style="color:var(--blue)">Previous V5 on GitHub</a></span></div>
+ <details><summary>Firmware setup</summary>
+ <p class="firmware small">Check for <code>#define LP_ACTIVITY_RUNTIME_VERSION 6</code> in the header used to build the device. Call <code>lp_activity_reset()</code> at stream start and after refitting. Stay relaxed for the first second. Use raw log PSD codes before any averaging over FFT bins. Call <code>lp_activity_predict_probabilities(&amp;m_feat_core, out)</code> once per fresh frame from the same C file as reset. Use FIT CHECK only for a separate, relaxed fit check before recording.</p>
+ </details>
 </header>
 <!-- workstation-login -->
 <div class="error" id="error" role="alert"></div><div class="error" id="connectionError" role="alert"></div><p id="pipelineNotice" role="status"></p>
@@ -73,7 +78,7 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 </section>
 <section id="model" class="card" hidden>
  <div class="bar"><h2 class="grow">Held-out results</h2><button id="header" class="primary">Download LP_ACTIVITY.h</button></div>
- <p class="firmware small"><strong>Firmware setup</strong> · Check for <code>#define LP_ACTIVITY_RUNTIME_VERSION 5</code> in the header used to build the device. Call <code>lp_activity_reset()</code> at stream start and after refitting. Stay relaxed for the first second. Use raw log PSD codes before any averaging over FFT bins. Call <code>lp_activity_predict_probabilities(&amp;m_feat_core, out)</code> once per fresh frame from the same C file as reset. Use FIT CHECK only for a separate, relaxed fit check before recording.</p>
+ <p id="phaseInfo" class="small"></p>
  <p id="evaluation"></p>
  <div class="metrics" id="focusMetrics"></div>
  <p class="small">These sample metrics measure the base model before contact checks and sustained level adjustment. Recall counts predictions reaching 0.15 on active samples. Soft press recall uses labels of at least 0.15 in soft recordings. Weak activity spans 0.15 to below 0.40 across all recordings. Rest labels are at most 0.08.</p>
@@ -85,6 +90,13 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
   </table></div>
  </details>
  <section id="replay" hidden>
+  <h2>Hold and release</h2>
+  <div class="scroll"><table id="sequenceTable">
+   <thead><tr><th>Protocol</th><th>Steady holds</th><th>Steady then quiet</th><th>Time to quiet</th><th>Skipped</th><th>Short follow-up</th></tr></thead>
+   <tbody id="sequenceRows"></tbody>
+  </table></div>
+  <p class="small">Steady means at least one channel reached 0.15 on 90% of frames from 0.5 s after pointer down until 0.1 s before pointer up. The second count also requires all three channels below 0.15 twice in a row within 500 ms after pointer up. Its denominator includes every usable hold with a full follow-up.</p>
+  <p class="small">Time to quiet is the median for successful pairs. Pointer timing is a proxy. These values cannot measure physical button latency.</p>
   <h2>Firmware replay</h2>
   <p class="small">The exported C code runs on reserved recordings. A brief response needs two consecutive scores of at least 0.15 on the same electrode, at most 65 ms apart.</p>
   <div class="metrics" id="responses"></div>
@@ -161,6 +173,7 @@ function inspect(){
 }
 function controls(){
  const blocked=!state||!connected||waiting||state.job?.status==='running';
+ $('reference').disabled=!connected;
  const input=$('trialCount');input.disabled=blocked;
  $('run').disabled=blocked||!input.validity.valid;
  $('label').disabled=blocked;
@@ -169,6 +182,8 @@ function controls(){
 }
 function showModel(m){
  const slices=m.holdout_slices||{};
+ const phase=m.phase_rows;
+ $('phaseInfo').textContent=phase?'Extra training weight on '+count(phase.sustained)+' sustained and '+count(phase.returned)+' return-to-rest samples.':'';
  $('evaluation').textContent=count(m.heldout_participants)+' participant groups · '+count(m.heldout_recordings)+' recordings · '+count(m.holdout?.samples)+' labeled channel samples';
  $('focusMetrics').replaceChildren(
   metric('Soft press sample recall',pct(slices.soft_active?.above_threshold)),
@@ -192,6 +207,20 @@ function showModel(m){
  const replay=m.replay, groups=replay?.groups, soft=groups?.SOFT_LONG_PRESS;
  $('replay').hidden=!replay;
  if(replay){
+  const sequence=replay.hold_groups||{};
+  const sequenceLabels=Array.from(document.querySelectorAll('#sequenceTable th'),th=>th.textContent);
+  const fraction=(n,d)=>d?count(n)+' / '+count(d):'—';
+  $('sequenceRows').replaceChildren();
+  for(const [key,label] of [['MID_LONG_PRESS','Medium'],['STRONG_LONG_PRESS','Strong'],['SOFT_LONG_PRESS','Soft']]){
+   const v=sequence[key]||{};
+   const tr=document.createElement('tr');
+   const cells=[label,fraction(v.steady,v.usable),fraction(v.steady_then_quiet,v.paired),
+    v.median_quiet_ms==null?'—':Math.round(v.median_quiet_ms)+' ms',count(v.skipped),count(v.censored)];
+   cells.forEach((value,i)=>{
+    const cell=document.createElement(i?'td':'th');cell.textContent=value;cell.dataset.title=sequenceLabels[i];tr.append(cell)
+   });
+   $('sequenceRows').append(tr);
+  }
   const rate=r=>r?.windows?count(r.responses)+' / '+count(r.windows):'—';
   $('responses').replaceChildren(
    metric('Soft onset',rate(soft)),metric('Soft hold · brief response',rate(replay.late_groups?.SOFT_LONG_PRESS)),
@@ -202,12 +231,14 @@ function showModel(m){
    (replay.skipped_sources?' Skipped '+count(replay.skipped_sources)+' missing, changed or untimed recordings.':'');
   const late=replay.late_groups||{};
   $('holdLevels').replaceChildren();
+  const holdLabels=Array.from($('holdLevels').closest('table').querySelectorAll('thead th'),th=>th.textContent);
   for(const [label,row] of [['Soft',late.SOFT_LONG_PRESS],['Medium',late.MID_LONG_PRESS],
                            ['Strong',late.STRONG_LONG_PRESS],['Quiet',groups?.CONNECTED]]){
    const tr=document.createElement('tr');
    const sustained=row?.sustained_windows?count(row.sustained_responses)+' / '+count(row.sustained_windows):'—';
    for(const value of [label,fixed(row?.median_level),fixed(row?.median_peak),sustained,count(row?.sustained_skipped)]){
-    const td=document.createElement('td');td.textContent=value;tr.append(td);
+    const td=document.createElement(tr.children.length?'td':'th');td.textContent=value;
+    td.dataset.title=holdLabels[tr.children.length];tr.append(td);
    }
    $('holdLevels').append(tr);
   }
@@ -316,20 +347,21 @@ async function start(action){
   await request(action,options)
  }catch(e){error(e)}finally{waiting=false;await poll()}
 }
-async function download(name){
- if(!latest)return;
+async function download(name,reference=false){
+ if(!latest&&!reference)return;
  try{
-  const r=await request('models/'+latest.run+'/'+name);
+  const r=await request(reference?'reference/'+name:'models/'+latest.run+'/'+name);
   if(r.headers.get('X-LP-Activity-Pipeline')!==PIPELINE)throw Error('Unexpected LP activity model pipeline');
   const blob=await r.blob();
   if(name==='LP_ACTIVITY.h'){
    const text=await blob.text();
-   if(!text.includes('Task: MULTI_OUTPUT_REGRESSOR')||!text.includes('lp_activity_predict_activity(')||!text.includes('lp_activity_reset(')||!text.includes('LP_ACTIVITY_RUNTIME_VERSION 5'))throw Error('Invalid PSD activity header');
+   if(!text.includes('Task: MULTI_OUTPUT_REGRESSOR')||!text.includes('lp_activity_predict_activity(')||!text.includes('lp_activity_reset(')||!text.includes('LP_ACTIVITY_RUNTIME_VERSION 6'))throw Error('Invalid PSD activity header');
    const url=URL.createObjectURL(new Blob([text],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return
   }
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }catch(e){error(e)}
 }
+$('reference').onclick=()=>download('LP_ACTIVITY.h',true);
 $('trialCount').oninput=controls;
 $('run').onclick=()=>start('run');$('label').onclick=()=>start('label');$('train').onclick=()=>start('train');$('recording').onchange=inspect;
 $('header').onclick=()=>download('LP_ACTIVITY.h');$('report').onclick=()=>download('report.json');$('modelFile').onclick=()=>download('model.pkl');$('rfeFile').onclick=()=>download('rfe_report.json');$('schemaFile').onclick=()=>download('feature_schema.json');$('infoFile').onclick=()=>download('model_info.json');

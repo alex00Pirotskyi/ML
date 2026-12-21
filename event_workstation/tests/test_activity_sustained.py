@@ -71,3 +71,24 @@ def test_replay_reports_peak_and_sustained_counts_separately(tmp_path, monkeypat
     assert quiet["sustained_windows"] == 2 and quiet["sustained_skipped"] == 1
     assert quiet["sustained_responses"] == 1
     assert quiet["median_level"] == pytest.approx(.15)
+
+
+def test_whole_hold_pairs_count_mid_hold_failure_and_censor_follow_up():
+    t = np.arange(0, 20000, 20)
+    scores = np.zeros((len(t), 3))
+    events = [(1400, 4900), (6000, 9400), (10400, 13000), (13300, 16000)]
+    for down, up in events:
+        scores[(t >= down) & (t <= up), 0] = .5
+    scores[(t >= 3500) & (t <= 4800)] = 0.  # Missed by the old 1.0 to 1.8 s test
+    scores[(t > 16000) & (t <= 16500), 2] = .4
+    rows = list(replay.hold_events(t, scores, events, t[-1]))
+    assert rows[0]["coverage"] < .9
+    assert rows[1]["quiet_ms"] == 40
+    assert not rows[2]["observed"]
+    report = replay.hold_summary(rows)
+    assert (report["steady"], report["paired"], report["steady_paired"]) == (3, 3, 2)
+    assert report["steady_then_quiet"] == report["still_active"] == report["censored"] == 1
+    assert report["median_quiet_ms"] == 40
+    keep = (t < 8000) | (t > 8200)
+    rows = list(replay.hold_events(t[keep], scores[keep], events, t[-1]))
+    assert replay.hold_summary(rows)["skipped"] == 1

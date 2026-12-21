@@ -14,8 +14,9 @@ from . import activity_psd as psd
 from .activity_export import export_activity
 
 THRESHOLD = .15  # fixed diagnostic only, never used to binarize the output
-CODE_RESERVE = 4096
+CODE_RESERVE = 5120
 SEED = 137
+HOLD_KINDS = ("MID_LONG_PRESS", "STRONG_LONG_PRESS", "LONG_PRESS")
 
 
 def candidates(cols):
@@ -58,6 +59,55 @@ def slices(y, pred, w, kinds):
                  weak=(y >= THRESHOLD) & (y < .40), rest=y <= .08,
                  connected=kinds == "CONNECTED", strong=y >= .60)
     return {key: metrics(y[m], pred[m], w[m]) for key, m in masks.items()}
+
+
+def search_sample(kinds, limit=120000):
+    """Reserve half the search slots for press protocols when available."""
+    if len(kinds) <= limit:
+        return np.arange(len(kinds))
+    rng = np.random.default_rng(SEED)
+    press = np.isin(kinds, (*HOLD_KINDS, "SOFT_LONG_PRESS"))
+    n = max(min(limit // 2, int(press.sum())), limit - int((~press).sum()))
+    return np.sort(np.r_[rng.choice(np.flatnonzero(press), n, replace=False),
+                         rng.choice(np.flatnonzero(~press), limit - n, replace=False)])
+
+
+def phase_masks(y, w, record, times, kinds):
+    """Identify persistent activity and a recent return to rest before row sampling.
+
+    These masks only affect training and validation. Never consume a pointer
+    label, infer force from the prompt, or cross a masked electrode or gap.
+    """
+    valid = (y >= 0) & (w > 0)
+    active = valid & (y >= THRESHOLD)
+    sustained = np.zeros_like(active)
+    falling = np.zeros_like(active)
+    if times is None:
+        return sustained, falling
+    lp = np.isin(kinds[record], HOLD_KINDS)[:, None]
+    # Five 40 ms bins. Contiguity must hold at every step for the same channel.
+    dt = np.diff(times)
+    adjacent = (record[1:] == record[:-1]) & (dt > 0) & (dt <= 80)
+    linked, high = valid.copy(), active.copy()
+    for lag in range(1, min(6, len(y))):
+        linked[lag:] &= adjacent[:len(y) - lag, None] & valid[:-lag]
+        high[lag:] &= active[:-lag]
+        span = (times[lag:] - times[:-lag])[:, None]
+        falling[lag:] |= linked[lag:] & active[:-lag] & (span <= 220) & (y[lag:] <= .08)
+        if lag == 4:
+            sustained[lag:] = linked[lag:] & high[lag:] & (span >= 120) & (span <= 240)
+    return sustained & lp, falling & lp
+
+
+def phase_score(y, pred, w, users, kinds, held, returned):
+    """Penalize missed sustained samples and lingering response alongside sample error."""
+    parts = [(.60, score(y, pred, w, users, kinds))]
+    for mask, target, weight in [(held, True, .22), (returned, False, .18)]:
+        if mask.any():
+            rmse = np.sqrt(np.average((pred[mask]-y[mask])**2, weights=w[mask]))
+            misses = np.mean((pred[mask] >= THRESHOLD) != target)
+            parts.append((weight, rmse + .15 * misses))
+    return float(sum(k*v for k, v in parts) / sum(k for k, _ in parts))
 
 
 def fit_weights(y, w, users, kinds, weak_boost):
@@ -126,13 +176,13 @@ def _params(values, budget):
                 colsample_bytree=values["colsample_bytree"])
 
 
-def _search(x, y, w, users, kinds, folds, budget, trials, threads, progress):
+def _search(x, y, w, users, kinds, folds, budget, trials, threads, progress, held, returned):
     sizes = sorted({min(x.shape[1], n) for n in (6, 12, 24)})
     splits, fold_rfe = [], {}
     for f in np.unique(folds):
         tr, va = np.flatnonzero(folds != f), np.flatnonzero(folds == f)
         progress(stage="Select features within each training fold", current=len(splits), total=len(np.unique(folds)))
-        wt = fit_weights(y[tr], w[tr], users[tr], kinds[tr], 1.)
+        wt = fit_weights(y[tr], w[tr] * (1. + held[tr] + returned[tr]), users[tr], kinds[tr], 1.)
         options = eliminate(x[tr], y[tr], wt, sizes, threads)
         fold_rfe[str(f)] = {str(s): v.tolist() for s, v in options.items()}
         splits.append((tr, va, options, wt))
@@ -162,7 +212,10 @@ def _search(x, y, w, users, kinds, folds, budget, trials, threads, progress):
         trial.set_user_attr("bytes", max(sizes_used))
         trial.set_user_attr("rmse", metrics(y, pred, w)["rmse"])
         trial.set_user_attr("slices", slices(y, pred, w, kinds))
-        return score(y, pred, w, users, kinds)
+        trial.set_user_attr("phases", {
+            name: metrics(y[m], pred[m], w[m])
+            for name, m in (("sustained", held), ("returned", returned))})
+        return phase_score(y, pred, w, users, kinds, held, returned)
 
     def callback(study, trial):
         progress(stage="Compare activity models on unseen participants", current=trial.number+1, total=trials)
@@ -185,7 +238,7 @@ def _search(x, y, w, users, kinds, folds, budget, trials, threads, progress):
 
 
 def train_activity(base, targets, weights, folds, record, cols, records, out,
-                   output_names, budget, trials, progress):
+                   output_names, budget, trials, progress, *, times=None):
     threads = max(1, int(os.environ.get("LP_ACTIVITY_THREADS", min(8, os.cpu_count() or 1))))
     out.mkdir(parents=True, exist_ok=True)
     if targets.shape != weights.shape or targets.shape != (len(base), 3):
@@ -208,21 +261,26 @@ def train_activity(base, targets, weights, folds, record, cols, records, out,
     if not np.any(y <= .08) or not np.any(y >= THRESHOLD):
         raise ValueError("Need both resting and active muscle examples for training")
     group, kind = users[record[dev]], kinds[record[dev]]
+    # Derive context before subsampling. Reserved PSD targets never enter search.
+    held_rows, returned_rows = phase_masks(targets, weights * (folds[:, None] != 0),
+                                           record, times, kinds)
+    held, returned = held_rows[dev, channel], returned_rows[dev, channel]
+    fit_w = w * (1. + held + returned)
     # Tune on a deterministic, target-independent subsample. Refit the winner
     # on all confident development electrodes, including partial observations.
-    rng = np.random.default_rng(SEED)
-    sample = np.sort(rng.choice(len(y), min(120000, len(y)), replace=False))
+    sample = search_sample(kind)
     x = channel_matrix(base, cols, names, dev[sample], channel[sample])
     trial, sizes, split_rfe = _search(x, y[sample], w[sample], group[sample], kind[sample],
-                                      folds[dev[sample]], budget, trials, threads, progress)
+                                      folds[dev[sample]], budget, trials, threads, progress,
+                                      held[sample], returned[sample])
     progress(stage="Refit on all development participants", current=0, total=1)
-    pools = eliminate(x, y[sample], fit_weights(y[sample], w[sample], group[sample], kind[sample], 1.),
+    pools = eliminate(x, y[sample], fit_weights(y[sample], fit_w[sample], group[sample], kind[sample], 1.),
                       sizes, threads)
     indices = pools[trial.params["width"]].tolist()
     selected = [names[i] for i in indices]
     params = _params(trial.params, budget)
     x = channel_matrix(base, cols, selected, dev, channel)
-    model = _fit(x, y, fit_weights(y, w, group, kind, trial.params["weak_boost"]), threads, params)
+    model = _fit(x, y, fit_weights(y, fit_w, group, kind, trial.params["weak_boost"]), threads, params)
     del x
     info = dict(group_name="lp_activity", selected_indices=indices, preprocessing="none",
                 model_family="lightgbm", shared_scalar=True, channel_placeholder="CH1",
@@ -263,6 +321,8 @@ def train_activity(base, targets, weights, folds, record, cols, records, out,
                 training_rows=len(dev), search_rows=len(sample), learning_algorithm="shared LightGBM regression",
                 development_recordings=len(np.unique(record[dev])), heldout_recordings=len(np.unique(record[test])),
                 heldout_participants=len(per_user), threshold=THRESHOLD, preprocessing="none", parameters=params,
+                cv_phases=trial.user_attrs["phases"], phase_rows=dict(
+                    sustained=int(held.sum()), returned=int(returned.sum())),
                 cv_rmse=trial.user_attrs["rmse"], cv_loss=trial.value, cv_slices=trial.user_attrs["slices"],
                 holdout=metrics(truth, pred, conf), constant_baseline=metrics(truth, baseline, conf),
                 holdout_slices=slices(truth, pred, conf, kinds[record[test]]),

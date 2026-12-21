@@ -118,6 +118,8 @@ LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_state_and_fit(
                 state->contact[channel].filtered = 0.f;
                 state->contact[channel].active = 0;
                 state->contact[channel].held = 0;
+                state->contact[channel].falling = 0;
+                state->contact[channel].plateau = 0.f;
             }}
             out[channel] = 0.f;
             continue;
@@ -128,7 +130,7 @@ LP_ACTIVITY_FORCE_INLINE void lp_activity_predict_with_state_and_fit(
             return;
         }}
         out[channel] = lp_activity_level(&state->contact[channel], fresh, out[channel],
-                                         rise[channel], median_rise, median_db, lost);
+                                         rise[channel], median_rise, median_db, lost, context[channel]);
     }}
 }}
 
@@ -282,7 +284,7 @@ def export_activity(artifact, info, out, selected, validation_x, expected, budge
                   core_adapter_psd_arrays_bytes=3 * (5 * 2 + psd.COUNT * 4),
                   core_input="Original emg_psd[0] log codes (3 channels x 5 zones), once per new EMG frame",
                   core_reset_function="lp_activity_reset", core_fit_function="lp_activity_predict_with_fit",
-                  runtime_version=5, array_scope="Base regression before contact and sustained level processing",
+                  runtime_version=6, array_scope="Base regression before contact and sustained level processing",
                   core_state_function="lp_activity_predict_with_state",
                   array_function="lp_activity_predict_probabilities_array",
                   core_function="lp_activity_predict_probabilities",

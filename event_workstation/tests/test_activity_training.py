@@ -97,6 +97,14 @@ def test_train_on_partial_only_and_download_verified_header(tmp_path, monkeypatc
     assert len(jobs.status()["labels"]["development_recordings"]) == 4
     path = jobs.artifact(report["run"], "LP_ACTIVITY.h")
     assert path == Path(report["folder"]) / "LP_ACTIVITY.h"
+    old = dict(report, export=dict(report["export"], runtime_version=5))
+    activity.atomic_json(path.parent / "report.json", old)
+    activity.atomic_json(jobs.path / "latest_model.json", old)
+    assert jobs.status()["model"] is None and "export V6" in jobs.status()["notice"]
+    with pytest.raises(ValueError, match="export V6"):
+        jobs.artifact(old["run"], "LP_ACTIVITY.h")
+    activity.atomic_json(path.parent / "report.json", report)
+    activity.atomic_json(jobs.path / "latest_model.json", report)
     path.write_text(path.read_text() + "\n// modified after validation")
     with pytest.raises(ValueError, match="invalid"):
         jobs.artifact(report["run"], "LP_ACTIVITY.h")
@@ -140,3 +148,36 @@ def test_replay_rejects_spikes_or_alternating_channels():
     p[2, 1] = .16
     assert response(t, p, 0) is True
     assert response(t, p, 170) is None
+
+
+def test_temporal_targets_require_same_recording_electrode_and_contiguous_frames():
+    t = np.arange(10) * 40.
+    y = np.full((10, 3), .3)
+    y[5:] = 0.
+    w = np.ones_like(y)
+    w[3, 1] = 0
+    records = np.zeros(10, int)
+    kinds = np.array(["MID_LONG_PRESS", "STRONG_LONG_PRESS"])
+    held, returned = trainer.phase_masks(y, w, records, t, kinds)
+    assert held[4].tolist() == [True, False, True] and held.sum() == 2
+    assert returned.sum() == 15 and not returned[:5].any()
+    # The earliest link in the window is missing.
+    gap = t.copy()
+    gap[1:] += 50
+    assert not trainer.phase_masks(y, w, records, gap, kinds)[0].any()
+    gap = t.copy()
+    gap[5:] += 50
+    assert not trainer.phase_masks(y, w, records, gap, kinds)[1].any()
+    records[5:] = 1
+    assert not trainer.phase_masks(y, w, records, t, kinds)[1].any()
+    assert not trainer.phase_masks(y, w, records, None, kinds)[0].any()
+    assert not trainer.phase_masks(y, w, records, t, np.array(["TAP", "SWIPE"]))[0].any()
+
+
+def test_search_sample_balances_protocols_and_never_duplicates_short_strata():
+    kinds = np.array(["MID_LONG_PRESS"] * 30 + ["TAP"] * 80)
+    for data in (kinds, kinds[:31], kinds[29:], kinds[30:]):
+        sample = trainer.search_sample(data, 20)
+        np.testing.assert_array_equal(sample, trainer.search_sample(data, 20))
+        assert len(np.unique(sample)) == len(sample) == 20
+    assert (kinds[trainer.search_sample(kinds, 20)] == "MID_LONG_PRESS").sum() == 10

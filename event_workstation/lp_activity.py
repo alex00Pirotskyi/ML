@@ -246,7 +246,7 @@ def auto_label(state, data=DATA, progress=lambda **kw: None):
     return manifest
 
 
-def dataset(state,manifest):
+def dataset(state,manifest,*,with_times=False):
     if manifest.get("version")!=LABEL_VERSION or manifest.get("pipeline")!=PIPELINE or manifest.get("teacher_version")!=teacher.VERSION:
         raise ValueError("Run activity Auto-label again; incompatible label manifest")
     folder=Path(state)/"labels"/manifest["run"];records=manifest["recordings"]
@@ -256,14 +256,19 @@ def dataset(state,manifest):
     common=set(schemas[0]).intersection(*(set(x) for x in schemas[1:]))
     cols=[n for n in schemas[0] if n in common]
     if not cols:raise ValueError("No common standard firmware feature columns")
-    xx=[];yy=[];ww=[];ff=[];rr=[]
+    xx=[];yy=[];ww=[];ff=[];rr=[];times=[]
     for i,r in enumerate(records):
         with np.load(folder/(r["sha"]+".npz"),allow_pickle=False) as z:
             x,y,w=(z[k] for k in ("x","y","w"))
+            if with_times:
+                # No temporal targets for an older custom cache without timestamps.
+                t=z["t"] if "t" in z else np.full(len(x),np.nan)
+                if t.shape!=(len(x),):raise ValueError("Invalid PSD label timestamps")
         known=np.any((y>=0)&(w>0),axis=1)
         ix=np.flatnonzero(known)
         if not len(ix):continue
         mapping={n:j for j,n in enumerate(schemas[i])}
+        if with_times:times.append(t[ix])
         xx.append(x[ix][:,[mapping[n] for n in cols]])
         yy.append(y[ix]);ww.append(w[ix])
         ff.append(np.full(len(ix),r["fold"],np.int8))
@@ -273,7 +278,8 @@ def dataset(state,manifest):
     if len(set(FOLD[FOLD!=0].tolist()))<2:
         raise ValueError("Not enough labeled participant folds for development")
     if not np.any(FOLD==0):raise ValueError("No reserved subject-held-out fold 0")
-    return X,Y,W,FOLD,REC,cols
+    result=X,Y,W,FOLD,REC,cols
+    return result+(np.concatenate(times),) if with_times else result
 
 
 def train(state,trials=TRIALS,progress=lambda **kw:None,*,replay_data=None):
@@ -282,10 +288,10 @@ def train(state,trials=TRIALS,progress=lambda **kw:None,*,replay_data=None):
         raise ValueError(f"Trials must be 1..{MAX_TRIALS}")
     state=Path(state);manifest=read_json(state/"latest_labels.json")
     if not manifest:raise ValueError("Run Auto-label first")
-    x,y,w,fold,record,cols=dataset(state,manifest)
+    x,y,w,fold,record,cols,t=dataset(state,manifest,with_times=True)
     run=run_id();out=state/"models"/run
     report = train_activity(x, y, w, fold, record, cols, manifest["recordings"], out,
-                            OUTPUT_NAMES, MAX_BYTES, trials, progress)
+                            OUTPUT_NAMES, MAX_BYTES, trials, progress, times=t)
     header = out / "LP_ACTIVITY.h"
     complete=np.all((y>=0)&(w>0),axis=1)
     report.update(run=run,label_run=manifest["run"],label_version=LABEL_VERSION,

@@ -27,8 +27,8 @@ Each trainer has its own labels, results and firmware download.
 | [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Choose **Auto-label & train** to learn a score per electrode from EMG power spectra. | `LP_ACTIVITY.h` | 20 KiB |
 | [Fit check](http://127.0.0.1:8765/fit-check) | Choose **Auto-label**, then **Train model** for three-channel electrode contact regression. | `FIT_3CH.h` | 4 KiB |
 
-The V5 activity header protects the baseline during long contractions and reports three continuous levels.
-Choose **Train from saved labels** for V3 or V4 PSD labels. Rebuild older waveform-length labels once.
+Choose **Download reference V6** for the trained three-channel model. The hold report checks activity through pointer-up and shows the return to quiet.
+Choose **Train from saved labels** for V3 through V5 PSD labels. Rebuild older waveform-length labels once.
 Call `lp_activity_reset()` at stream start. Use `lp_activity_predict_probabilities()` on each new spectrum.
 Keep the optional one-time relaxed fit check separate. See the
 [training guide](LP_ACTIVITY.md), [reference header](reference/LP_ACTIVITY.h) and

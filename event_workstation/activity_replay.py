@@ -87,6 +87,54 @@ def _summarize_levels(levels):
                 median_level=float(np.median(valid)) if valid else None)
 
 
+def _covered(t, start, stop):
+    """Exclude truncated edges, missing blocks and isolated spectrum pairs."""
+    if len(t) < 2 or t[0] - start > 100 or stop - t[-1] > 100:
+        return False
+    gaps = np.diff(t)
+    return bool(np.all(gaps <= 100) and np.any((gaps > 0) & (gaps <= 65)))
+
+
+def hold_events(times, scores, presses, end):
+    """One paired trial per long pointer interval, including misses and censoring."""
+    strongest = scores.max(axis=1)
+    for j, (down, up) in enumerate(presses):
+        if down < 1300 or up - down < 1800:
+            continue
+        start, stop = down + 500, up - 100
+        inside = (times >= start) & (times < stop)
+        coverage = None
+        if _covered(times[inside], start, stop):
+            coverage = float(np.mean(strongest[inside] >= THRESHOLD))
+        # Never borrow frames from a new press, or count silence before
+        # pointer-up as a successful release. Require the whole follow-up.
+        until = presses[j+1][0] if j+1 < len(presses) else end
+        delay = None
+        post = (times > up) & (times <= up + 500) & (times < until)
+        t = times[post]
+        observed = until >= up + 500 and _covered(t, up, up + 500)
+        if observed:
+            quiet = strongest[post] < THRESHOLD
+            pair = quiet[1:] & quiet[:-1] & (np.diff(t) > 0) & (np.diff(t) <= 65)
+            if pair.any():
+                delay = float(t[1:][pair][0] - up)
+        yield dict(coverage=coverage, observed=observed, quiet_ms=delay, duration_ms=up-down)
+
+
+def hold_summary(events):
+    valid = [e for e in events if e["coverage"] is not None]
+    paired = [e for e in valid if e["observed"]]
+    steady = [e for e in paired if e["coverage"] >= .90]
+    delays = [e["quiet_ms"] for e in steady if e["quiet_ms"] is not None]
+    return dict(events=len(events), usable=len(valid), skipped=len(events)-len(valid),
+                steady=sum(e["coverage"] >= .90 for e in valid),
+                median_coverage=float(np.median([e["coverage"] for e in valid])) if valid else None,
+                longest_ms=max((float(e["duration_ms"]) for e in valid), default=None),
+                paired=len(paired), censored=len(valid)-len(paired), steady_paired=len(steady),
+                steady_then_quiet=len(delays), still_active=len(steady)-len(delays),
+                median_quiet_ms=float(np.median(delays)) if delays else None)
+
+
 def scale_power(raw, gain):
     """Apply a constant gain in linear power, then re-encode the five bands."""
     power = np.expm1(np.asarray(raw, dtype=float) * (np.log(10.) / 10000.))
@@ -115,6 +163,7 @@ def evaluate(header, data=activity.DATA, *, stress=False, records=None):
     skipped_sources = 0
     onset, late = defaultdict(list), defaultdict(list)
     levels = defaultdict(list)
+    episodes = defaultdict(list)
     seen = set()
     shifts = defaultdict(list)
     with TemporaryDirectory() as tmp:
@@ -170,6 +219,7 @@ def evaluate(header, data=activity.DATA, *, stress=False, records=None):
                 holds = starts
             else:
                 presses = list(labels.lp.presses(df["PointerState"].to_numpy(), t))
+                episodes[kind].extend(hold_events(times, scores, presses, t[-1]))
                 starts = [u-300 for u, d in presses if d-u >= 400 and u >= 1300 and u+500 <= t[-1]]
                 holds = [u+1000 for u, d in presses if d-u >= 1800 and u >= 1300 and u+1800 <= t[-1]]
                 if holds:
@@ -186,6 +236,13 @@ def evaluate(header, data=activity.DATA, *, stress=False, records=None):
                            "Require a pair within 65 ms, samples within 150 ms of both edges and no gap "
                            "over 100 ms. Median level summarizes these window medians. "
                            "First second excluded. Embedded contact checks only. Pointer timing is a proxy.",
+                  hold_protocol="Long pointer intervals (>=1.8 s). Steady requires activity >=0.15 on "
+                                "any electrode for >=90% of fresh frames from +500 ms to 100 ms before "
+                                "pointer-up. Paired trials need 500 ms of follow-up before another press. "
+                                "Quiet requires all three below 0.15 twice within 65 ms. Gaps or missing "
+                                "edges >100 ms excluded. Delays describe observed quiet pairs after steady "
+                                "holds only. This measures PSD response, not physical switch latency.",
+                  hold_groups={k: hold_summary(episodes[k]) for k in KINDS[1:]},
                   groups=_summarize(KINDS, onset), late_groups=_summarize(KINDS[1:], late))
     report["groups"]["CONNECTED"].update(_summarize_levels(levels["CONNECTED"]))
     for kind, group in report["late_groups"].items():
