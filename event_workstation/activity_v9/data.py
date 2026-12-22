@@ -40,11 +40,16 @@ def fold_summary(m):
 
 def snapshot_view(root, file):
     """Expose the file split without changing an existing review journal's key."""
+    from .soft import priority_review
+
     queue = [dict(t, fold=file_fold(t["sha"])) for t in lp.read_json(root / "queue.json")]
+    priority = priority_review(root, fingerprint(queue))
+    queue = priority + queue
     if file == "queue.json":
         return queue
     m = partition(lp.read_json(root / "manifest.json"))
-    return dict(m, source_queue_id=m["queue_id"], queue_id=fingerprint(queue))
+    return dict(m, source_queue_id=m["queue_id"], queue_id=fingerprint(queue),
+                queue_size=len(queue), priority_clips=len(priority))
 
 
 def sources(repo):

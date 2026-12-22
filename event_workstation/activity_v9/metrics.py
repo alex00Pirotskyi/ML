@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from ..activity_v8.scoring import pct, rate, group_rates, fraction
 from .labels import ACTIVE, REST, INVALID, UNCERTAIN, ARTIFACT
-from . import SEED
+from . import SEED, soft
 
 BUDGETS = (1, 3, 5)
 
@@ -54,13 +54,18 @@ class Local:
         y = a["y"][idx]
         if reviewed:
             y = np.where(a["manual"][idx], y, UNCERTAIN)
+        moving = np.isin(
+            meta["protocol"][idx], [i for i, k in enumerate(meta["kinds"]) if k in soft.MOVING]
+        )
+        self.motion_rest = (soft.after_activity(t, gap, y) & moving[:, None]).T.ravel()
         self.pos = (y == ACTIVE).T.ravel()
         self.artifact = (y == ARTIFACT).T.ravel()
         self.rest = (
             (y == REST).T.ravel()
             if reviewed
             else (
-                (meta["quiet"][idx] & (t >= 1000))[:, None] & ~np.isin(y, [INVALID, ACTIVE, ARTIFACT])
+                (meta["quiet"][idx] & (t >= 1000))[:, None]
+                & ~np.isin(y, [INVALID, ACTIVE, ARTIFACT])
             ).T.ravel()
         )
         if not reviewed and "manual" in a:
@@ -87,7 +92,8 @@ class Local:
             if k.upper() + "_LONG_PRESS" in meta["kinds"]
         }
         self.isolated = (
-            np.maximum.reduceat(np.where(self.pos, np.tile((y == ACTIVE).sum(1), 3), 0), self.b) == 1
+            np.maximum.reduceat(np.where(self.pos, np.tile((y == ACTIVE).sum(1), 3), 0), self.b)
+            == 1
         )
         if reviewed:
             # An unreviewed neighbor cannot confirm isolation.
@@ -95,7 +101,10 @@ class Local:
             self.isolated &= ~np.logical_or.reduceat(incomplete & self.pos, self.b)
         values = a["z"][idx].T.ravel()[self.pos]
         self.strength = (
-            pd.Series(values).groupby(np.repeat(np.arange(len(self.b)), self.length)).median().to_numpy()
+            pd.Series(values)
+            .groupby(np.repeat(np.arange(len(self.b)), self.length))
+            .median()
+            .to_numpy()
         )
         self.cut = float(np.percentile(self.strength, 25)) if len(self.b) else None
         rise = a["rise"][idx].T.ravel()
@@ -199,6 +208,8 @@ class Local:
             weak_onset_ms=pct(self.t[first[hit & weak]] - self.t[self.b[hit & weak]]),
             recovery_ms=pct(recovery),
             recovery_censored=int((hit & ~timed).sum()),
+            motion_rest_samples=int(self.motion_rest.sum()),
+            motion_rest_high=fraction((self.motion_rest & live).sum(), self.motion_rest.sum()),
             quiet_minutes=self.rest_time / 60000,
             occupancy=fraction(self.dt[self.rest & live].sum(dtype="f8"), self.rest_time),
             episodes=len(rest_on),
@@ -208,6 +219,7 @@ class Local:
             artifact_response=fraction((self.artifact & live).sum(), self.artifact.sum()),
             uncertain_low_frames=self.uncertain,
             effort={k: rate(mask, hit) for k, mask in self.effort.items()},
+            hold_coverage={k: coverage(mask & long) for k, mask in self.effort.items()},
             channels=[rate(self.channel == c, hit) for c in range(3)],
         )
         if self.faint.any():
@@ -232,7 +244,9 @@ class Local:
                 stat["coverage"] = coverage(mask)
                 result["rise_bins"][str(low)] = stat
             result["reverse_weak"] = rate(weak & self.pose, hit)
-            result["quiet_invalid_seconds"] = float(self.dt[self.rest & (v < 0)].sum(dtype="f8") / 1000)
+            result["quiet_invalid_seconds"] = float(
+                self.dt[self.rest & (v < 0)].sum(dtype="f8") / 1000
+            )
             result["weak_unavailable"] = int(
                 (weak & ~np.logical_or.reduceat((v >= 0) & self.pos, self.b)).sum()
             )
@@ -254,7 +268,11 @@ class Local:
 def thresholds(curve):
     return {
         str(p): next(
-            (r["threshold"] for r in curve if r["occupancy"] is not None and r["occupancy"] <= p / 100),
+            (
+                r["threshold"]
+                for r in curve
+                if r["occupancy"] is not None and r["occupancy"] <= p / 100
+            ),
             101,
         )
         for p in BUDGETS

@@ -24,16 +24,16 @@ Each trainer has its own labels, results and firmware download.
 | Page | Start here | Export | Default model data budget |
 | --- | --- | --- | --- |
 | [TAP](http://127.0.0.1:8765/) | Resume a session or start V10 binary contact review. Uncertain edges stay out of fitting. | `TAP_EVENT.h` in `models.zip` | 14 KiB, adjustable |
-| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Choose **Rebuild & train V9** to train one PSD regressor for three independent electrode scores. | `LP_ACTIVITY.h` | 20 KiB |
+| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Choose **Rebuild & train V9.3** to train one PSD regressor for three independent electrode scores. | `LP_ACTIVITY.h` | 20 KiB |
 | [Fit check](http://127.0.0.1:8765/fit-check) | Choose **Auto-label**, then **Train model** for three-channel electrode contact regression. | `FIT_3CH.h` | 4 KiB |
 
 ### Muscle activity versions
 
-[Muscle activity](http://127.0.0.1:8765/muscle-activity) opens V9. The [V9 bookmark](http://127.0.0.1:8765/muscle-activity/v9) opens the same training, review and export page.
-Set **Optuna trials** (default 40). V9.2 extracts 100 PSD features including differences, runs RFE inside each file fold and fits a LightGBM regressor. Each recording stays intact. Separate files from one person can enter different folds. Use **Train V9 from snapshot** to reuse existing V9 labels and reviews.
+[Muscle activity](http://127.0.0.1:8765/muscle-activity) opens V9.3. The [V9 bookmark](http://127.0.0.1:8765/muscle-activity/v9) opens the same training, review and export page.
+Set **Optuna trials** (default 40). V9.3 extracts 100 PSD features including differences, runs RFE inside each file fold and fits a LightGBM regressor. Each recording stays intact. Separate files from one person can enter different folds. Use **Train V9.3 from snapshot** to reuse existing V9 labels and reviews. V9.3 adds supported faint activity during training, gives soft recordings more samples and retains the previous evaluation labels.
 
-Choose **Download V9 LP_ACTIVITY.h** for the selected run. Check for
-`#define LP_ACTIVITY_RUNTIME_VERSION 9` and `#define LP_ACTIVITY_REGRESSION_REVISION 2` before testing. The [V9 header](activity_v9/reference/LP_ACTIVITY.h)
+Choose **Download V9.3 LP_ACTIVITY.h** for the selected run. Check for
+`#define LP_ACTIVITY_RUNTIME_VERSION 9` and `#define LP_ACTIVITY_REGRESSION_REVISION 3` before testing. The [V9 header](activity_v9/reference/LP_ACTIVITY.h)
 uses a different score scale from earlier versions. Use it for logging only.
 See the [V9 guide and evaluation](activity_v9/README.md) for startup and timing.
 

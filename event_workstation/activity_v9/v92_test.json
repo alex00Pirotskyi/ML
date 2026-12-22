@@ -1,0 +1,169 @@
+{
+  "commit": "c09395b77023fc79f25cfe611e177e0424dd5086",
+  "header_sha256": "f7b7deb7d8de05d8f65b977f5e5f5f89772bcd2826363266904962bef40647d7",
+  "snapshot": "e0d8d17d79811eece9b65e3ebe8a2a06cd78cea6d6584dfa09d7691a2801d5b4",
+  "target_sha256": "eb2b3d707053ec9967e6f5880f38fb38e1b799f878f430460cc106676b11045e",
+  "frame_sha256": "ac9adce3ffa648595e4c0e15cd44017dd7495a90974d636bacdcfa582663f74c",
+  "cut": 1.6948211193084717,
+  "points": {
+    "1": {
+      "threshold": 85,
+      "effort": {
+        "soft": {
+          "hits": 135,
+          "events": 883,
+          "recall": 0.15288788221970556
+        },
+        "mid": {
+          "hits": 83,
+          "events": 444,
+          "recall": 0.18693693693693694
+        },
+        "strong": {
+          "hits": 102,
+          "events": 688,
+          "recall": 0.14825581395348839
+        }
+      },
+      "hold_coverage": {
+        "soft": 0.11763965513624636,
+        "mid": 0.11157330464104215,
+        "strong": 0.05836211164844472
+      },
+      "motion_rest_high": 0.0016361256544502618,
+      "motion_rest_samples": 39728,
+      "sustained_coverage": 0.2879080841260396,
+      "occupancy": 0.0016925197983693806,
+      "episodes_per_min": 1.1687476868535365,
+      "onset_ms": [
+        39.0,
+        197.0
+      ],
+      "weak": {
+        "hits": 325,
+        "events": 9354,
+        "recall": 0.03474449433397477,
+        "macro": 0.04715618479420332,
+        "worst": 0.0,
+        "ci95": [
+          0.03765076002829864,
+          0.056769983964089346
+        ]
+      },
+      "weak_isolated": {
+        "hits": 4,
+        "events": 1673,
+        "recall": 0.002390914524805738
+      }
+    },
+    "3": {
+      "threshold": 72,
+      "effort": {
+        "soft": {
+          "hits": 278,
+          "events": 883,
+          "recall": 0.31483578708946774
+        },
+        "mid": {
+          "hits": 212,
+          "events": 444,
+          "recall": 0.4774774774774775
+        },
+        "strong": {
+          "hits": 264,
+          "events": 688,
+          "recall": 0.38372093023255816
+        }
+      },
+      "hold_coverage": {
+        "soft": 0.2551726066861055,
+        "mid": 0.35378939986358354,
+        "strong": 0.3076202072038688
+      },
+      "motion_rest_high": 0.005814538864277084,
+      "motion_rest_samples": 39728,
+      "sustained_coverage": 0.5027574414531135,
+      "occupancy": 0.013598595771297722,
+      "episodes_per_min": 10.129146619397316,
+      "onset_ms": [
+        23.0,
+        144.0
+      ],
+      "weak": {
+        "hits": 1171,
+        "events": 9354,
+        "recall": 0.1251870857387214,
+        "macro": 0.14063583468294724,
+        "worst": 0.0,
+        "ci95": [
+          0.12353332082971975,
+          0.15683185200104985
+        ]
+      },
+      "weak_isolated": {
+        "hits": 66,
+        "events": 1673,
+        "recall": 0.03945008965929468
+      }
+    },
+    "5": {
+      "threshold": 65,
+      "effort": {
+        "soft": {
+          "hits": 390,
+          "events": 883,
+          "recall": 0.4416761041902605
+        },
+        "mid": {
+          "hits": 257,
+          "events": 444,
+          "recall": 0.5788288288288288
+        },
+        "strong": {
+          "hits": 390,
+          "events": 688,
+          "recall": 0.5668604651162791
+        }
+      },
+      "hold_coverage": {
+        "soft": 0.33301168425248057,
+        "mid": 0.4978528815578377,
+        "strong": 0.48369678606683214
+      },
+      "motion_rest_high": 0.008935763189689892,
+      "motion_rest_samples": 39728,
+      "sustained_coverage": 0.5956671508756031,
+      "occupancy": 0.027824852337387157,
+      "episodes_per_min": 19.479128114225606,
+      "onset_ms": [
+        17.0,
+        114.0
+      ],
+      "weak": {
+        "hits": 2057,
+        "events": 9354,
+        "recall": 0.21990592259995723,
+        "macro": 0.22711672002974456,
+        "worst": 0.0,
+        "ci95": [
+          0.2070419468505219,
+          0.2485247352585552
+        ]
+      },
+      "weak_isolated": {
+        "hits": 158,
+        "events": 1673,
+        "recall": 0.09444112372982666
+      }
+    }
+  },
+  "matched_quiet": {
+    "weak": 0.23338959309685492,
+    "effort": {
+      "soft": 0.44878636435211894,
+      "mid": 0.5963990360757098,
+      "strong": 0.5528573909779739
+    },
+    "motion_rest_high": 0.009437806093215139
+  }
+}

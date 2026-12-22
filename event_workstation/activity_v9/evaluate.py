@@ -18,7 +18,46 @@ def regression(y, pred):
         return dict(n=0, rmse=None, mae=None)
     residual = pred[use].astype("f8") - y[use]
     return dict(
-        n=int(use.sum()), rmse=float(np.sqrt(np.mean(residual**2))), mae=float(np.mean(abs(residual)))
+        n=int(use.sum()),
+        rmse=float(np.sqrt(np.mean(residual**2))),
+        mae=float(np.mean(abs(residual))),
+    )
+
+
+def matched_quiet(local, q, cut):
+    """Post-fit mean rates across 1–5% actual quiet occupancy. Do not select a threshold."""
+    values = q.T.ravel()
+
+    def curve(scores, weights=None):
+        # Sweep 101 (disabled) down to 0. Unavailable scores (-1) stay in the denominator.
+        bins = np.bincount(scores + 1, weights=weights, minlength=102)
+        return np.r_[0, np.cumsum(bins[:0:-1])] / bins.sum()
+
+    if local.rest_time <= 0:
+        return {}
+    x = curve(values[local.rest], local.dt[local.rest])
+    if x[-1] < 0.05:
+        return {}
+    # Exact trapezoid integration of each clipped nonvertical segment.
+    keep = (np.diff(x) > 0) & (x[1:] > 0.01) & (x[:-1] < 0.05)
+    lo = np.maximum(0.01, x[:-1][keep])
+    hi = np.minimum(0.05, x[1:][keep])
+    fraction = ((lo + hi) * 0.5 - x[:-1][keep]) / np.diff(x)[keep]
+
+    def mean(scores, weights=None):
+        if not len(scores):
+            return None
+        y = curve(scores, weights)
+        rates = y[:-1][keep] + fraction * np.diff(y)[keep]
+        return float(np.average(rates, weights=hi - lo))
+
+    peak = np.maximum.reduceat(np.where(local.pos, values, -1), local.b)
+    weak = (local.strength <= cut) | local.faint
+    owner = local.owner[weak]
+    return dict(
+        weak=mean(peak[weak], 1.0 / np.bincount(owner)[owner]),
+        effort={k: mean(peak[mask]) for k, mask in local.effort.items()},
+        motion_rest_high=mean(values[local.motion_rest]),
     )
 
 
@@ -31,6 +70,7 @@ def table(a, meta, idx, q, selection, reviewed=False):
     }
     return dict(
         models={name: rows},
+        matched_quiet=matched_quiet(local, q, selection["cut"]),
         frames=len(idx),
         files=len(np.unique(meta["file"][idx])),
         audit=local.audit,
@@ -61,7 +101,9 @@ def stress(a, meta, model, t):
 
 def change(raw, offset):
     db = decode(raw)
-    codes = np.rint(10000 * np.log10(0.999 + 10 ** ((db + offset) / 10.0))).clip(0, 65535).astype("u2")
+    codes = (
+        np.rint(10000 * np.log10(0.999 + 10 ** ((db + offset) / 10.0))).clip(0, 65535).astype("u2")
+    )
     good = (raw.max(-1) < 65535) & (db[..., 1:].mean(-1) > -23)
     codes[~good] = raw[~good]
     return codes
@@ -88,7 +130,9 @@ def challenge(a, meta, idx, model, bounds, selection):
         q = scores(change(raw, offset), reset, counted, model)
         r = bench.report(q, t, selection["cut"])
         out[key] = dict(
-            weak_macro=r["weak"]["macro"], occupancy=r["occupancy"], invalid_seconds=r["invalid_seconds"]
+            weak_macro=r["weak"]["macro"],
+            occupancy=r["occupancy"],
+            invalid_seconds=r["invalid_seconds"],
         )
     # Bounded engineering stimulus on each held-out quiet source. Remove
     # the artificial elevation, give time to recover, then add it again.
@@ -104,7 +148,9 @@ def challenge(a, meta, idx, model, bounds, selection):
             if active:
                 seq[:, :96] = change(data, bounds["gain"])
             replay = seq.reshape(-1, 3, 5)
-            q = scores(replay, np.arange(len(replay)) % 576 == 0, True, model).reshape(len(data), 576, 3)
+            q = scores(replay, np.arange(len(replay)) % 576 == 0, True, model).reshape(
+                len(data), 576, 3
+            )
             profiles["active" if active else "quiet"] = dict(
                 sequences=len(data),
                 fractions=[float((q[:, j + 32 : j + 96] >= t).mean()) for j in range(0, 576, 96)],

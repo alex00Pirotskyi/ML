@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from .. import lp_activity as lp
 from ..navigation import render_page
 from ..activity_v8.web import register_review, Decision
-from . import ROOT, SCHEMA, MODEL_SCHEMA, DEFAULT_TRIALS, labels, data
+from . import ROOT, SCHEMA, MODEL_SCHEMA, RUNS, DEFAULT_TRIALS, labels, data
 
 
 class LocalDecision(Decision):
@@ -32,8 +32,8 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
     def run_dir(run):
         if run == "reference":
             return ROOT / "reference"
-        if RUN_ID.fullmatch(run) and (state / "regression_runs" / run / "report.json").exists():
-            return state / "regression_runs" / run
+        if RUN_ID.fullmatch(run) and (state / RUNS / run / "report.json").exists():
+            return state / RUNS / run
         raise HTTPException(404, "Unknown run")
 
     @app.get("/muscle-activity", response_class=HTMLResponse)
@@ -54,13 +54,22 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
             if "split" not in latest:
                 m = data.partition(lp.read_json(root / "manifest.json"))
                 latest.update(split=m["split"], folds=data.fold_summary(m))
-            latest.update(revisions=len(rows), reviewed=len({r["id"] for r in rows}))
+            queue = data.snapshot_view(root, "queue.json")
+            ids = {t["id"] for t in queue}
+            latest.update(
+                revisions=len(rows),
+                reviewed=len({r["id"] for r in rows} & ids),
+                queue=len(queue),
+                priority_clips=sum("priority" in t for t in queue),
+            )
         runs = [
             p.parent.name
-            for p in sorted((state / "regression_runs").glob("*/report.json"), reverse=True)
+            for p in sorted((state / RUNS).glob("*/report.json"), reverse=True)
             if RUN_ID.fullmatch(p.parent.name)
         ]
-        return dict(job=job, snapshot=latest, runs=runs + ["reference"], default_trials=DEFAULT_TRIALS)
+        return dict(
+            job=job, snapshot=latest, runs=runs + ["reference"], default_trials=DEFAULT_TRIALS
+        )
 
     register_review(
         app,

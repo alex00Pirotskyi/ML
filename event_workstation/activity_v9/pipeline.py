@@ -7,11 +7,14 @@ import numpy as np
 from .. import lp_activity as lp
 from ..activity_v8.inventory import fingerprint
 from . import (
+    ROOT,
     SCHEMA,
     MODEL_SCHEMA,
     MODEL_FEATURES,
     TARGET,
     DEFAULT_TRIALS,
+    RUNS,
+    soft,
     SEED,
     data,
     labels,
@@ -91,6 +94,8 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
     # The original queue hash stays in the journal so pre-upgrade reviews are reusable.
     summary["source_queue_sha"] = summary["queue_sha"]
     summary["queue_sha"] = fingerprint(queue)
+    summary["priority_clips"] = len(queue) - summary["queue"]
+    summary["queue"] = len(queue)
     columns = ["sha", "fold", "frames", "stress", "quiet", "pose", "kind"]
     lp.atomic_json(
         folder / "manifest.json",
@@ -149,6 +154,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         completed=len(study["completed"]),
         chosen=chosen,
         search_rows=study["search_rows"],
+        sampling=study["sampling"],
         training_rows=count,
         regression=reg,
         cut=study["cut"],
@@ -171,6 +177,17 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
             report["reviewed"] = evaluate.table(a, meta, idx, q, selection, reviewed=True)
         if a["manual"][dev].any():
             report["reviewed_dev"] = evaluate.table(a, meta, dev, scores, selection, reviewed=True)
+    # Display the archived C replay only when the recordings, label ledger,
+    # weakness cutoff and test frame set all match. Never feed it to Optuna.
+    if not rows:
+        prior = lp.read_json(ROOT / "v92_test.json", {})
+        if (
+            prior.get("snapshot") == summary["id"]
+            and prior.get("target_sha256") == summary["target_sha256"]
+            and prior.get("cut") == report["cut"]
+            and prior.get("frame_sha256") == report["historical"]["frame_sha256"]
+        ):
+            report["previous_test"] = prior
     lp.atomic_json(folder / "report.json", report)
     return report
 
@@ -185,8 +202,12 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS):
     progress("Extract PSD features and differences", 0, 1)
     x, v = encoder.encode(a["raw"], meta["reset"], meta["counted"])
     y = train.targets(a, v)
-    study = train.search(m, a, meta, x, v, y, folder, trials, reviewed_selection(a, meta), progress)
-    fitted = train.refit(m, a, meta, x, v, y, folder, study, progress)
+    progress("Find sustained soft activity and early rest examples", 0, 1)
+    plan = soft.prepare(m, a, v, y)
+    study = train.search(
+        m, a, meta, x, v, y, folder, trials, reviewed_selection(a, meta), progress, plan
+    )
+    fitted = train.refit(m, a, meta, x, v, plan, folder, study, progress)
     return finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress)
 
 
@@ -196,7 +217,14 @@ def execute(state, action, trials=DEFAULT_TRIALS):
     def progress(stage, done=0, total=1, status="running"):
         lp.atomic_json(
             state / "job.json",
-            dict(schema=MODEL_SCHEMA, status=status, trials=trials, stage=stage, done=done, total=total),
+            dict(
+                schema=MODEL_SCHEMA,
+                status=status,
+                trials=trials,
+                stage=stage,
+                done=done,
+                total=total,
+            ),
         )
         print(stage, done, total, flush=True)
 
@@ -214,7 +242,7 @@ def execute(state, action, trials=DEFAULT_TRIALS):
                 raise ValueError("Build V9 labels first")
             root = state / "snapshots" / latest["folder"]
             rows = lp.read_json(state / (latest["queue_sha"] + ".json"), [])
-            run_train(root, state / "regression_runs" / job, rows, progress, trials)
+            run_train(root, state / RUNS / job, rows, progress, trials)
         progress("Finished", 1, 1, "done")
     except Exception as exc:
         progress(str(exc), 0, 1, "failed")

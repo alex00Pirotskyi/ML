@@ -21,6 +21,7 @@ from event_workstation.activity_v9 import (
     metrics,
     oracle,
     train,
+    soft,
 )
 
 REF = ROOT / "reference"
@@ -36,12 +37,14 @@ def test_workstation_default_is_v9_and_legacy_pages_are_separate(tmp_path, no_au
         assert home.status_code == 200
         assert home.content == client.get("/muscle-activity/v9").content
         assert "Muscle activity · V9" in home.text
-        assert "Rebuild &amp; train V9" in home.text
-        assert "Download V9 LP_ACTIVITY.h" in home.text
+        assert "Rebuild &amp; train V9.3" in home.text
+        assert "Train V9.3 from snapshot" in home.text
+        assert "V9.2 · Previous regression" in home.text
+        assert "Download V9.3 LP_ACTIVITY.h" in home.text
         assert f"fetch('{API}'" in home.text
         assert "fetch('/api/muscle-activity/'" not in home.text
         assert 'id="trials" value="40"' in home.text
-        assert 'LightGBM regression' in home.text
+        assert "LightGBM regression" in home.text
         assert "Older versions" in home.text
         for version in (7, 8):
             route = f"/muscle-activity/v{version}"
@@ -68,10 +71,23 @@ def test_reference_and_fold_integrity():
     assert report["parity"]["arm"]["linked_bytes"] <= 20480
     assert report["parity"]["integer_mismatches"] == 0
     assert report["trials"] == 40 and report["completed"] == 40
+    assert report["sampling"]["soft_rows"] > 0.08 * report["search_rows"]
+    assert report["sampling"]["recovered_rows"] > report["sampling"]["bridged_rows"] > 0
+    assert report["previous_test"]["target_sha256"] == report["snapshot"]["target_sha256"]
+    assert report["previous_test"]["frame_sha256"] == report["historical"]["frame_sha256"]
+    assert report["snapshot"]["priority_clips"] > 0
+    for i, k in enumerate(metrics.BUDGETS):
+        trial = report["chosen"]
+        point = report["development"]["regression"][str(k)]
+        assert point["threshold"] == trial["thresholds"][i]
+        assert point["weak"]["macro"] == pytest.approx(trial["weak"][i])
+        assert point["effort"]["soft"]["recall"] == trial["soft"][i]
+        assert np.mean(list(point["hold_coverage"].values())) == pytest.approx(trial["hold"][i])
+        assert point["motion_rest_high"] == trial["motion_high"][i]
     assert report["candidates"] == 100 and len(report["inputs"]) in train.WIDTHS
     assert report["snapshot"]["split"] == "sha256-file-v1"
     assert report["chosen"]["number"] == lp.read_json(REF / "trials.json")["completed"][0]["number"]
-    assert "#define LP_ACTIVITY_REGRESSION_REVISION 2" in header
+    assert "#define LP_ACTIVITY_REGRESSION_REVISION 3" in header
     assert manifest["queue_sha"] == fingerprint(lp.read_json(REF / "queue.json"))
     ids = set()
     for sha, fold, *_ in manifest["records"]:
@@ -165,7 +181,9 @@ def test_file_split_does_not_depend_on_people_or_cached_fold():
 
 
 def test_regression_targets_continuous_and_masked():
-    a = dict(y=np.array([[0, 1, 1], [1, -1, -2], [-3, 1, 1]]), z=np.arange(9).reshape(3, 3).astype("f4"))
+    a = dict(
+        y=np.array([[0, 1, 1], [1, -1, -2], [-3, 1, 1]]), z=np.arange(9).reshape(3, 3).astype("f4")
+    )
     valid = np.ones((3, 3), bool)
     valid[2, 2] = False
     t = train.targets(a, valid)
@@ -227,7 +245,10 @@ def test_blind_web_and_human_overrides(tmp_path):
     client = TestClient(app)
     assert "/muscle-activity/v9" in client.get("/muscle-activity").text
     assert "Blind review" in client.get("/muscle-activity/v9").text
-    assert client.get(API + "runs/reference/LP_ACTIVITY.h").content == export.validate(REF).read_bytes()
+    assert (
+        client.get(API + "runs/reference/LP_ACTIVITY.h").content
+        == export.validate(REF).read_bytes()
+    )
     assert client.post(API + "jobs/train").status_code == 409
     assert client.post(API + "jobs/hold").status_code == 404
     assert client.get(API + "runs/reference/TAP_HOLD.h").status_code == 404
@@ -338,7 +359,203 @@ def test_file_regression_end_to_end(tmp_path, monkeypatch):
     r = pipeline.run_train(root, folder, [], trials=1)
     assert r["completed"] == 1 and r["historical"]["files"] == 5
     assert r["snapshot"]["folds"]["0"]["files"] == 5
-    assert set(lp.read_json(folder / "rfe_report.json")["by_validation_fold"]) == {"1", "2", "3", "4"}
+    assert set(lp.read_json(folder / "rfe_report.json")["by_validation_fold"]) == {
+        "1",
+        "2",
+        "3",
+        "4",
+    }
     assert r["regression"]["n"] > 0
+    assert "previous_test" not in r
+    assert r["sampling"]["soft_rows"] == 0
     assert export.validate(folder).is_file()
     assert r["parity"]["integer_mismatches"] == 0
+
+
+def evidence_arrays():
+    n = 100
+    raw = np.full((n, 3, 5), 800, dtype="u2")
+    raw[40:60, 0, 1:3] += 350
+    y = np.full((n, 3), labels.REST, dtype="i1")
+    y[40:60, 0] = labels.UNCERTAIN
+    z = np.zeros_like(y, dtype="f4")
+    z[40:60, 0] = 1.05
+    t = np.arange(n, dtype=float) * 20
+    a = dict(raw=raw, t=t, y=y, z=z, gap=t == 0, manual=np.zeros_like(y, bool))
+    r = dict(
+        sha="1" * 64,
+        frames=n,
+        offset=0,
+        kind=soft.SOFT,
+        fold=1,
+        clock="SpectrumCounter",
+        quiet=False,
+        stress=False,
+    )
+    return dict(records=[r]), a, np.ones_like(y, dtype="u1")
+
+
+def test_soft_support_needs_local_fresh_spectra_and_preserves_scoring_intervals():
+    m, a, valid = evidence_arrays()
+    original = train.targets(a, valid)
+    y = a["y"].copy()
+    plan = soft.prepare(m, a, valid, original)
+    recovered = plan["recovered"].reshape(y.shape)
+    assert np.flatnonzero(recovered[:, 0]).tolist() == list(range(43, 57))
+    assert not recovered[:, 1:].any()
+    assert (plan["target"][recovered.ravel()] > 0).all()
+    np.testing.assert_array_equal(a["y"], y)
+    np.testing.assert_array_equal(original, train.targets(a, valid))
+    assert (original[recovered.ravel()] == -1).all()
+    # Changes on another channel cannot support a repeated observation.
+    a["raw"][:, 1, 1] += np.arange(len(y), dtype="u2")
+    m["records"][0]["clock"] = "changed PSD"
+    assert not soft.prepare(m, a, valid, original)["recovered"].any()
+    m["records"][0]["clock"] = "SpectrumCounter"
+    a["raw"][:, 0, 2] = 800
+    assert not soft.prepare(m, a, valid, original)["recovered"].any()
+
+
+@pytest.mark.parametrize("block", ["quiet", "stress", "test", "manual", "invalid", "warmup", "gap"])
+def test_training_evidence_respects_boundaries(block):
+    m, a, v = evidence_arrays()
+    r = m["records"][0]
+    if block in ("quiet", "stress"):
+        r[block] = True
+    elif block == "test":
+        r["fold"] = 0
+    elif block == "manual":
+        a["manual"][49, 0] = True
+    elif block == "invalid":
+        a["y"][49, 0] = labels.INVALID
+    elif block == "warmup":
+        v[49, 0] = 0
+    elif block == "gap":
+        a["gap"][49] = True
+    plan = soft.prepare(m, a, v, train.targets(a, v))
+    assert not plan["recovered"].reshape(-1, 3)[47:52, 0].any()
+
+
+def test_dip_requires_activity_on_both_sides_and_preserves_release():
+    m, a, v = evidence_arrays()
+    a["y"][40:60, 0] = labels.ACTIVE
+    a["y"][45:47, 0] = labels.UNCERTAIN
+    a["z"][45:47, 0] = 0.52
+    a["y"][56:60, 0] = labels.UNCERTAIN
+    a["z"][56:60, 0] = 0.52
+    orig = train.targets(a, v)
+    plan = soft.prepare(m, a, v, orig)
+    assert plan["bridges"] == 2
+    assert np.flatnonzero(plan["recovered"].reshape(-1, 3)[:, 0]).tolist() == [45, 46]
+    assert (plan["target"].reshape(-1, 3)[60:, 0] == 0).all()
+    assert plan["release"].reshape(-1, 3)[60, 0]
+    assert not plan["release"].reshape(-1, 3)[64, 0]
+    a["gap"][46] = True
+    assert soft.prepare(m, a, v, orig)["bridges"] == 0
+    a["gap"][46] = False
+    a["y"][46, 0] = labels.REST
+    assert soft.prepare(m, a, v, train.targets(a, v))["bridges"] == 0
+
+
+def test_soft_selection_keeps_manual_examples_and_excludes_test_files():
+    rec = [
+        dict(sha=f"{i:016x}" + "0" * 48, offset=200 * i, frames=200, fold=i, kind=k)
+        for i, k in enumerate((soft.SOFT, soft.SOFT, "MID_LONG_PRESS", "TAP"))
+    ]
+    m = dict(records=rec)
+    manual = np.zeros((800, 3), bool)
+    manual[200:205] = True
+    a = dict(manual=manual)
+    y = np.tile(np.array([0.0, 1.0, 0.5]), 800)
+    plan = dict(
+        target=y,
+        weak=y == 0.5,
+        release=y == 0,
+        mass=np.array([8, 8, 2, 1]),
+        soft_file=np.array([True, True, False, False]),
+    )
+    rows = soft.select(m, a, plan)
+    assert np.array_equal(rows, soft.select(m, a, plan))
+    assert np.unique(rows).size == len(rows)
+    assert np.bincount(rows // 600).tolist() == [0, 384 + 15, 96, 48]
+    assert np.isin(np.flatnonzero(manual), rows).all()
+    assert plan["weak"][rows[(rows // 600) == 1]].sum() >= 128
+    for ix in [rows, np.arange(600, len(y))]:
+        fid = ix // 600
+        w = train.weights(y[ix], fid, plan, ix, 1.0, 5.0)
+        assert np.isclose(w[y[ix] > 0].sum(), w[y[ix] == 0].sum())
+        assert w[fid == 1].sum() > w[fid == 3].sum() * 3
+
+
+def test_priority_review_uses_old_journal_and_hides_model_and_fold(tmp_path):
+    state = tmp_path / "lp_activity_v9"
+    root = state / "snapshots" / "old"
+    m = build_snapshot(root)
+    for r in m["records"]:
+        if not r["quiet"]:
+            r["kind"] = soft.SOFT
+    lp.atomic_json(root / "manifest.json", m)
+    source = (root / "queue.json").read_bytes()
+    lp.atomic_json(
+        state / "latest.json", dict(pipeline.summarize(*labels.load(root)), folder="old")
+    )
+    app = FastAPI()
+    lp_activity_web.register(app, tmp_path, [], True, show_v2=False)
+    with TestClient(app) as client:
+        queue = client.get(API + "snapshot/queue.json").json()
+        added = [t for t in queue if t.get("priority")]
+        assert added and all(data.file_fold(t["sha"]) for t in added)
+        assert queue[len(added) :] == lp.read_json(root / "queue.json")
+        clip = client.get(API + "clip?reviewer=alpha").json()
+        assert clip["queue"] == m["queue_id"] and clip["id"] == added[0]["id"]
+        assert not {"priority", "reason", "fold", "scores", "z", "y"} & set(clip)
+        lo, hi = clip["start"], clip["end"]
+        vote = dict(
+            id=clip["id"],
+            event=clip["id"],
+            reviewer="alpha",
+            source="human",
+            confidence="high",
+            channel=clip["channel"],
+            label="UNCERTAIN",
+            reason="",
+            revision=0,
+            queue=clip["queue"],
+            onset_min=lo,
+            start=lo,
+            end=hi,
+            offset_max=hi,
+        )
+        assert client.post(API + "review", json=vote).status_code == 200
+        assert client.get(API + "status").json()["snapshot"]["reviewed"] == 1
+        assert len(lp.read_json(state / (m["queue_id"] + ".json"))) == 1
+        assert (root / "queue.json").read_bytes() == source
+
+
+def test_matched_quiet_curve_interpolates_discrete_scores_without_selecting_a_cutoff():
+    from types import SimpleNamespace
+    from event_workstation.activity_v9.evaluate import matched_quiet
+
+    # One 10% quiet-time step, with the event tied at the same integer score.
+    # Interpolated hits rise from 10% to 50% over 1–5% quiet occupancy.
+    quiet = np.arange(11) < 10
+    b = SimpleNamespace(
+        rest=quiet,
+        dt=np.ones(11),
+        rest_time=10,
+        pos=~quiet,
+        b=np.array([10]),
+        strength=np.array([1.0]),
+        faint=np.array([False]),
+        owner=np.array([2]),
+        effort={"soft": np.array([True])},
+        motion_rest=np.zeros(11, bool),
+    )
+    q = np.zeros((11, 1), "i2")
+    q[[0, -1]] = 60
+    result = matched_quiet(b, q, 1.2)
+    assert result["effort"]["soft"] == pytest.approx(0.3)
+    assert result["weak"] == pytest.approx(0.3)
+    assert result["motion_rest_high"] is None
+    q[quiet] = -1
+    assert matched_quiet(b, q, 1.2) == {}

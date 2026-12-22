@@ -209,10 +209,15 @@ def register_review(
                 )
         return dict(started=action, **config)
 
+    def review_queue(root):
+        if snapshot_view is not None:
+            return snapshot_view(root, "queue.json")
+        return lp.read_json(root / "queue.json")
+
     @app.get(base + "/clip", dependencies=protected)
     def clip(reviewer: str = "", index: int = -1):
         root, _, rows, s = snapshot()
-        tasks = lp.read_json(root / "queue.json")
+        tasks = review_queue(root)
         if not tasks:
             raise HTTPException(409, "Empty review queue")
         own = [r for r in review.current(rows) if r["reviewer"] == reviewer.strip() and reviewer.strip()]
@@ -249,7 +254,7 @@ def register_review(
             root, path, rows, s = snapshot()
             if body.queue != s["queue_sha"] or body.revision != len(rows):
                 raise HTTPException(409, "Review changed. Reload this clip before saving.")
-            task = next((t for t in lp.read_json(root / "queue.json") if t["id"] == body.id), None)
+            task = next((t for t in review_queue(root) if t["id"] == body.id), None)
             if not task:
                 raise HTTPException(404)
             try:

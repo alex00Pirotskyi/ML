@@ -7,7 +7,7 @@ import optuna
 import export_plus as EX
 
 from .. import activity_training as common, lp_activity as lp
-from . import SEED, encoder, metrics
+from . import SEED, encoder, metrics, soft
 from .labels import ACTIVE, REST, ARTIFACT
 
 FOLDS = (1, 2, 3, 4)
@@ -40,7 +40,9 @@ def index(m, a):
         meta["reverse"][sl] = r["pose"] == "reverse"
         meta["counted"][sl] = r["clock"] != "changed PSD"
         dt = np.diff(a["t"][sl])
-        meta["reset"][sl] = np.r_[True, (dt <= 0) | (dt > 150)] | (a["gap"][sl] & meta["counted"][sl])
+        meta["reset"][sl] = np.r_[True, (dt <= 0) | (dt > 150)] | (
+            a["gap"][sl] & meta["counted"][sl]
+        )
     if start != n:
         raise ValueError("Incomplete file index")
     return meta
@@ -59,8 +61,8 @@ def targets(a, v):
     return out.ravel()
 
 
-def samples(m, a, y):
-    """Uniform per-file cap for the search. Keep every reviewed training row."""
+def validation_rows(m, a, y):
+    """V9.2 RMSE sample. New training labels never enter validation."""
     rng = np.random.default_rng(SEED)
     selected = []
     for r in m["records"]:
@@ -80,15 +82,18 @@ def samples(m, a, y):
     return np.sort(np.concatenate(selected))
 
 
-def weights(y, files, weak_boost):
-    # Equal file mass, then equal active and quiet mass. Apply weak emphasis
-    # after balancing so the hyperparameter cannot cancel out.
+def weights(y, files, plan=None, rows=None, weak_boost=1.0, soft_mass=8.0):
+    """Apply protocol mass *after* per-file normalization, also during full refit."""
     pos = y > 0
     if not pos.any() or pos.all():
         raise ValueError("Need quiet and active training files")
     w = 1.0 / np.bincount(files)[files]
+    if plan is not None:
+        mass = plan["mass"][files]
+        w *= np.where(plan["soft_file"][files], soft_mass, mass)
+        w[plan["weak"][rows]] *= weak_boost
+        w[plan["release"][rows]] *= 1.5
     w /= np.bincount(pos.astype(int), weights=w)[pos.astype(int)]
-    w[pos & (y < 0.60)] *= weak_boost
     return (w / w.mean()).astype("f4")
 
 
@@ -111,52 +116,86 @@ def parameters(p, budget=TREE_BUDGET):
     )
 
 
-def weak_evaluation(bench):
+def event_evaluation(bench):
+    """Validate on the original, frozen events. Include every weak and hold frame."""
     if bench.cut is None or bench.rest_time <= 0:
         raise ValueError("Need active intervals and quiet exposure on development files")
     weak = (bench.strength <= bench.cut) | bench.faint
+    use = weak.copy()
+    for mask in bench.effort.values():
+        use |= mask
     owner = bench.owner[weak]
     mass = 1.0 / np.bincount(owner)[owner]
-    length = bench.length[weak]
+    length = bench.length[use]
     offsets = np.cumsum(length) - length
-    cells = np.repeat(bench.b[weak] - offsets, length) + np.arange(length.sum())
-
-    def flatten(i):
-        return 3 * bench.idx[i % bench.n] + i // bench.n
-
-    rows = np.r_[flatten(cells), flatten(np.flatnonzero(bench.rest))]
+    cells = np.repeat(bench.b[use] - offsets, length) + np.arange(length.sum())
+    hold_time = {}
+    for k, mask in bench.effort.items():
+        long = np.repeat((mask & (bench.duration >= 500))[use], length)
+        w = bench.dt[cells] * long
+        if w.sum():
+            hold_time[k] = w / w.sum()
+    soft_events = bench.effort.get("soft", np.zeros_like(use))[use]
+    end = len(cells) + int(bench.rest.sum())
+    i = np.r_[cells, np.flatnonzero(bench.rest), np.flatnonzero(bench.motion_rest)]
+    rows = 3 * bench.idx[i % bench.n] + i // bench.n
 
     def score(pred):
         q = metrics.quantize(pred)
         peak = np.maximum.reduceat(q[: len(cells)], offsets)
-        quiet = q[len(cells) :]
+        quiet = q[len(cells) : end]
         exposure = np.bincount(quiet + 1, weights=bench.dt[bench.rest], minlength=102)
         occupancy = np.r_[np.cumsum(exposure[:0:-1])[::-1], 0] / bench.rest_time
-        recall = []
+        values = dict(weak=[], soft=[], hold=[], motion_high=[], thresholds=[])
+        utility = []
         for limit in metrics.BUDGETS:
-            t = np.flatnonzero(occupancy <= limit / 100)[0]
-            recall.append(float(np.average(peak >= t, weights=mass)))
-        return recall
+            t = int(np.flatnonzero(occupancy <= limit / 100)[0])
+            values["thresholds"].append(t)
+            hit = peak >= t
+            active = q[: len(cells)] >= t
+            recall = float(np.average(hit[weak[use]], weights=mass))
+            soft_recall = float(hit[soft_events].mean()) if soft_events.any() else None
+            coverage = (
+                float(np.mean([w[active].sum() for w in hold_time.values()])) if hold_time else None
+            )
+            high = float((q[end:] >= t).mean()) if len(q) > end else None
+            for key, value in zip(
+                ("weak", "soft", "hold", "motion_high"), (recall, soft_recall, coverage, high)
+            ):
+                values[key].append(value)
+            terms = [
+                (recall, 0.40),
+                (soft_recall, 0.25),
+                (coverage, 0.25),
+                (1 - high if high is not None else None, 0.10),
+            ]
+            kept = [(v, w) for v, w in terms if v is not None]
+            utility.append(sum(v * w for v, w in kept) / sum(w for v, w in kept))
+        return values, float(np.average(utility, weights=[1, 2, 2]))
 
     return rows, score
 
 
-def search(m, a, meta, x, v, y, folder, trials, reviewed, progress):
+def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
     if not 1 <= trials <= 100000:
         raise ValueError("Invalid Optuna trial count")
     flat = x.reshape(-1, encoder.DIM)
-    sample = samples(m, a, y)
+    sample = soft.select(m, a, plan)
+    sampling = soft.audit(m, plan, sample)
     sx = flat[sample]
-    sy = y[sample]
+    sy = plan["target"][sample]
     files = meta["file"][sample // 3]
     fold = meta["fold"][sample // 3]
+    validation = validation_rows(m, a, y)
+    truth = y[validation]
+    validation_weight = weights(truth, meta["file"][validation // 3])
     if set(np.unique(fold)) != set(FOLDS):
         raise ValueError("Need labelled files in each development fold")
     dev = np.flatnonzero((meta["fold"] > 0) & ~meta["stress"])
     bench = metrics.Local(a, meta, dev, reviewed)
-    score_rows, score = weak_evaluation(bench)
+    score_rows, score = event_evaluation(bench)
     cut = bench.cut
-    all_rows = np.r_[sample, score_rows]
+    all_rows = np.r_[validation, score_rows]
     check_x = flat[all_rows]
     check_fold = meta["fold"][all_rows // 3]
     available = v.ravel()[all_rows].astype(bool)
@@ -168,7 +207,7 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress):
         progress("RFE · file fold", f, len(FOLDS))
         tr = np.flatnonzero(fold != f)
         va = np.flatnonzero(check_fold == f)
-        w = weights(sy[tr], files[tr], 1.0)
+        w = weights(sy[tr], files[tr], plan, sample[tr])
         choices = common.eliminate(sx[tr], sy[tr], w, WIDTHS, threads())
         rfe[str(f)] = {str(width): idx.tolist() for width, idx in choices.items()}
         splits.append((tr, va, choices))
@@ -182,28 +221,36 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress):
         trial.suggest_int("min_child_samples", 16, 170, log=True)
         trial.suggest_float("reg_lambda", 0.05, 25.0, log=True)
         trial.suggest_float("colsample_bytree", 0.6, 1.0)
-        boost = trial.suggest_float("weak_boost", 1.0, 4.0)
+        boost = trial.suggest_float("weak_boost", 1.0, 5.0)
+        soft_mass = trial.suggest_float("soft_mass", 3.0, 10.0)
         params = parameters(trial.params)
         prediction = np.empty(len(all_rows), "f4")
         sizes = []
         for tr, va, choices in splits:
             cols = choices[width]
             model = common._fit(
-                sx[np.ix_(tr, cols)], sy[tr], weights(sy[tr], files[tr], boost), threads(), params
+                sx[np.ix_(tr, cols)],
+                sy[tr],
+                weights(sy[tr], files[tr], plan, sample[tr], boost, soft_mass),
+                threads(),
+                params,
             )
             sizes.append(EX.estimate_compact_tree_payload(model)["total_static_data_bytes"])
             if sizes[-1] > TREE_BUDGET:
                 raise optuna.TrialPruned()
             prediction[va] = common._predict(model, check_x[np.ix_(va, cols)], threads())
         prediction[~available] = -1
-        recall = score(prediction[len(sample) :])
+        scores, utility = score(prediction[len(validation) :])
         rmse = float(
-            np.sqrt(np.average((prediction[: len(sample)] - sy) ** 2, weights=weights(sy, files, 1.0)))
+            np.sqrt(
+                np.average((prediction[: len(validation)] - truth) ** 2, weights=validation_weight)
+            )
         )
-        trial.set_user_attr("weak", recall)
+        for k, value in scores.items():
+            trial.set_user_attr(k, value)
         trial.set_user_attr("rmse", rmse)
         trial.set_user_attr("tree_bytes", max(sizes))
-        return rmse + 0.5 * (1.0 - np.average(recall, weights=[1, 2, 1]))
+        return rmse + 0.65 * (1.0 - utility)
 
     def callback(study, t):
         best = study.best_value if t.value is not None else None
@@ -226,6 +273,20 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress):
             reg_lambda=2.0,
             colsample_bytree=0.9,
             weak_boost=1.5,
+            soft_mass=6.0,
+        )
+    )
+    study.enqueue_trial(
+        dict(
+            width=64,
+            num_leaves=7,
+            capacity=0.805,
+            learning_rate=0.142,
+            min_child_samples=122,
+            reg_lambda=0.10,
+            colsample_bytree=0.95,
+            weak_boost=1.32,
+            soft_mass=4.0,
         )
     )
     study.optimize(objective, n_trials=trials, callbacks=[callback])
@@ -240,7 +301,12 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress):
     if not completed:
         raise RuntimeError("No completed trial within the flash budget")
     result = dict(
-        trials=trials, completed=completed, search_rows=len(sample), cut=cut, reviewed=reviewed
+        trials=trials,
+        completed=completed,
+        search_rows=len(sample),
+        cut=cut,
+        reviewed=reviewed,
+        sampling=sampling,
     )
     lp.atomic_json(folder / "trials.json", result)
     return result
@@ -256,14 +322,15 @@ def predict(model, x, cols, idx, valid):
     return np.where(valid[idx], pred, -1).astype("f4")
 
 
-def refit(m, a, meta, x, v, y, folder, study, progress):
+def refit(m, a, meta, x, v, plan, folder, study, progress):
     # Freeze the best loss before touching fold 0. Repeat the fold fits to
     # recover full-resolution OOF scores and thresholds for the chosen trial.
     chosen = study["completed"][0]
     config = chosen["params"]
     width = config["width"]
     params = parameters(config)
-    sample = samples(m, a, y)
+    sample = soft.select(m, a, plan)
+    y = plan["target"]
     folds = meta["fold"][sample // 3]
     fold_rfe = lp.read_json(folder / "fold_rfe.json")
     dev = np.flatnonzero((meta["fold"] > 0) & ~meta["stress"])
@@ -273,11 +340,13 @@ def refit(m, a, meta, x, v, y, folder, study, progress):
         cols = fold_rfe[str(f)][str(width)]
         tr = sample[folds != f]
         va = np.flatnonzero((meta["fold"] == f) & ~meta["stress"])
-        w = weights(y[tr], meta["file"][tr // 3], config["weak_boost"])
+        w = weights(
+            y[tr], meta["file"][tr // 3], plan, tr, config["weak_boost"], config["soft_mass"]
+        )
         model = common._fit(matrix(x, tr, cols), y[tr], w, threads(), params)
         oof[dev.searchsorted(va)] = predict(model, x, cols, va, v)
     progress("Final RFE on development files", 0, 1)
-    base = weights(y[sample], meta["file"][sample // 3], 1.0)
+    base = weights(y[sample], meta["file"][sample // 3], plan, sample)
     final = common.eliminate(
         matrix(x, sample, np.arange(encoder.DIM)), y[sample], base, WIDTHS, threads()
     )
@@ -292,7 +361,7 @@ def refit(m, a, meta, x, v, y, folder, study, progress):
         ),
     )
     tr = np.flatnonzero((y >= 0) & np.repeat(meta["fold"] > 0, 3))
-    w = weights(y[tr], meta["file"][tr // 3], config["weak_boost"])
+    w = weights(y[tr], meta["file"][tr // 3], plan, tr, config["weak_boost"], config["soft_mass"])
     progress("Fit LightGBM regression on all eligible development samples", 0, 1)
     model = common._fit(matrix(x, tr, inputs), y[tr], w, threads(), params)
     return model, inputs, len(tr), dev, oof
