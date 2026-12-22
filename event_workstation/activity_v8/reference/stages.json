@@ -1,0 +1,250 @@
+{
+  "v5": {
+    "CONNECTED": {
+      "frames": 15962,
+      "plateau": {
+        "base": 0,
+        "filtered": 0,
+        "shared": 0,
+        "support": 0,
+        "with_support": 0,
+        "final": 0
+      },
+      "valid_pair": 15956
+    },
+    "DRAG_AND_DROP": {
+      "frames": 64428,
+      "plateau": {
+        "base": 638,
+        "filtered": 701,
+        "shared": 414,
+        "support": 0,
+        "with_support": 414,
+        "final": 414
+      },
+      "valid_pair": 62628
+    },
+    "MID_LONG_PRESS": {
+      "frames": 76662,
+      "plateau": {
+        "base": 809,
+        "filtered": 820,
+        "shared": 598,
+        "support": 0,
+        "with_support": 598,
+        "final": 598
+      },
+      "valid_pair": 76662
+    },
+    "SOFT_LONG_PRESS": {
+      "frames": 60365,
+      "plateau": {
+        "base": 241,
+        "filtered": 214,
+        "shared": 387,
+        "support": 0,
+        "with_support": 387,
+        "final": 387
+      },
+      "valid_pair": 60365
+    },
+    "STRONG_LONG_PRESS": {
+      "frames": 41425,
+      "plateau": {
+        "base": 1190,
+        "filtered": 1152,
+        "shared": 220,
+        "support": 0,
+        "with_support": 220,
+        "final": 220
+      },
+      "valid_pair": 41258
+    }
+  },
+  "v6": {
+    "CONNECTED": {
+      "frames": 15962,
+      "plateau": {
+        "base": 0,
+        "filtered": 0,
+        "shared": 0,
+        "support": 0,
+        "with_support": 0,
+        "final": 0
+      },
+      "valid_pair": 15956
+    },
+    "DRAG_AND_DROP": {
+      "frames": 64428,
+      "plateau": {
+        "base": 625,
+        "filtered": 695,
+        "shared": 462,
+        "support": 0,
+        "with_support": 462,
+        "final": 462
+      },
+      "valid_pair": 62628
+    },
+    "MID_LONG_PRESS": {
+      "frames": 76662,
+      "plateau": {
+        "base": 887,
+        "filtered": 830,
+        "shared": 616,
+        "support": 0,
+        "with_support": 616,
+        "final": 616
+      },
+      "valid_pair": 76662
+    },
+    "SOFT_LONG_PRESS": {
+      "frames": 60365,
+      "plateau": {
+        "base": 275,
+        "filtered": 261,
+        "shared": 437,
+        "support": 0,
+        "with_support": 437,
+        "final": 437
+      },
+      "valid_pair": 60365
+    },
+    "STRONG_LONG_PRESS": {
+      "frames": 41425,
+      "plateau": {
+        "base": 1107,
+        "filtered": 1202,
+        "shared": 242,
+        "support": 0,
+        "with_support": 242,
+        "final": 242
+      },
+      "valid_pair": 41258
+    }
+  },
+  "v7": {
+    "CONNECTED": {
+      "frames": 15962,
+      "plateau": {
+        "base": 1,
+        "filtered": 0,
+        "shared": 0,
+        "support": 13,
+        "with_support": 13,
+        "final": 13
+      },
+      "valid_pair": 15956
+    },
+    "DRAG_AND_DROP": {
+      "frames": 64428,
+      "plateau": {
+        "base": 589,
+        "filtered": 655,
+        "shared": 448,
+        "support": 18677,
+        "with_support": 4896,
+        "final": 4884
+      },
+      "valid_pair": 62628
+    },
+    "MID_LONG_PRESS": {
+      "frames": 76662,
+      "plateau": {
+        "base": 679,
+        "filtered": 751,
+        "shared": 592,
+        "support": 27434,
+        "with_support": 10527,
+        "final": 10522
+      },
+      "valid_pair": 76662
+    },
+    "SOFT_LONG_PRESS": {
+      "frames": 60365,
+      "plateau": {
+        "base": 243,
+        "filtered": 262,
+        "shared": 404,
+        "support": 9946,
+        "with_support": 6067,
+        "final": 6062
+      },
+      "valid_pair": 60365
+    },
+    "STRONG_LONG_PRESS": {
+      "frames": 41425,
+      "plateau": {
+        "base": 979,
+        "filtered": 1162,
+        "shared": 226,
+        "support": 18438,
+        "with_support": 2206,
+        "final": 2197
+      },
+      "valid_pair": 41258
+    }
+  },
+  "v7_without_support": {
+    "CONNECTED": {
+      "frames": 15962,
+      "plateau": {
+        "base": 1,
+        "filtered": 0,
+        "shared": 0,
+        "support": 0,
+        "with_support": 0,
+        "final": 0
+      },
+      "valid_pair": 15956
+    },
+    "DRAG_AND_DROP": {
+      "frames": 64428,
+      "plateau": {
+        "base": 589,
+        "filtered": 655,
+        "shared": 448,
+        "support": 0,
+        "with_support": 448,
+        "final": 437
+      },
+      "valid_pair": 62628
+    },
+    "MID_LONG_PRESS": {
+      "frames": 76662,
+      "plateau": {
+        "base": 679,
+        "filtered": 751,
+        "shared": 592,
+        "support": 0,
+        "with_support": 592,
+        "final": 593
+      },
+      "valid_pair": 76662
+    },
+    "SOFT_LONG_PRESS": {
+      "frames": 60365,
+      "plateau": {
+        "base": 243,
+        "filtered": 262,
+        "shared": 404,
+        "support": 0,
+        "with_support": 404,
+        "final": 404
+      },
+      "valid_pair": 60365
+    },
+    "STRONG_LONG_PRESS": {
+      "frames": 41425,
+      "plateau": {
+        "base": 979,
+        "filtered": 1162,
+        "shared": 226,
+        "support": 0,
+        "with_support": 226,
+        "final": 221
+      },
+      "valid_pair": 41258
+    }
+  }
+}

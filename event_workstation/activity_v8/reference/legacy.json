@@ -1,0 +1,378 @@
+{
+  "v5_base": {
+    "threshold": 48,
+    "weak": {
+      "hits": 104,
+      "events": 2518,
+      "recall": 0.04130262112787927
+    },
+    "overall": {
+      "hits": 3682,
+      "events": 10061,
+      "recall": 0.3659675976543087
+    },
+    "efforts": {
+      "SOFT_LONG_PRESS": {
+        "hits": 37,
+        "events": 468,
+        "recall": 0.07905982905982906
+      },
+      "MID_LONG_PRESS": {
+        "hits": 132,
+        "events": 350,
+        "recall": 0.37714285714285717
+      },
+      "STRONG_LONG_PRESS": {
+        "hits": 76,
+        "events": 266,
+        "recall": 0.2857142857142857
+      }
+    },
+    "rest": {
+      "alarms": 0,
+      "minutes": 1.7574166666666666,
+      "per_min": 0.0,
+      "false_fraction": 0.0,
+      "longest_ms": 0.0,
+      "upper95_per_min": 1.7046226602801402
+    },
+    "weak_macro": 0.04073546235738254,
+    "onset_ms": [
+      75.0,
+      245.9
+    ],
+    "offset_ms": [
+      -165.0,
+      0.0
+    ]
+  },
+  "v5_final": {
+    "threshold": 46,
+    "weak": {
+      "hits": 70,
+      "events": 2518,
+      "recall": 0.02779984114376489
+    },
+    "overall": {
+      "hits": 3739,
+      "events": 10061,
+      "recall": 0.3716330384653613
+    },
+    "efforts": {
+      "SOFT_LONG_PRESS": {
+        "hits": 77,
+        "events": 468,
+        "recall": 0.16452991452991453
+      },
+      "MID_LONG_PRESS": {
+        "hits": 74,
+        "events": 350,
+        "recall": 0.21142857142857144
+      },
+      "STRONG_LONG_PRESS": {
+        "hits": 65,
+        "events": 266,
+        "recall": 0.24436090225563908
+      }
+    },
+    "rest": {
+      "alarms": 0,
+      "minutes": 1.7574166666666666,
+      "per_min": 0.0,
+      "false_fraction": 0.0,
+      "longest_ms": 0.0,
+      "upper95_per_min": 1.7046226602801402
+    },
+    "weak_macro": 0.021840831966487426,
+    "onset_ms": [
+      81.0,
+      243.2
+    ],
+    "offset_ms": [
+      -52.0,
+      63.0
+    ]
+  },
+  "v6_base": {
+    "threshold": 48,
+    "weak": {
+      "hits": 89,
+      "events": 2518,
+      "recall": 0.03534551231135822
+    },
+    "overall": {
+      "hits": 3676,
+      "events": 10061,
+      "recall": 0.3653712354636716
+    },
+    "efforts": {
+      "SOFT_LONG_PRESS": {
+        "hits": 36,
+        "events": 468,
+        "recall": 0.07692307692307693
+      },
+      "MID_LONG_PRESS": {
+        "hits": 120,
+        "events": 350,
+        "recall": 0.34285714285714286
+      },
+      "STRONG_LONG_PRESS": {
+        "hits": 74,
+        "events": 266,
+        "recall": 0.2781954887218045
+      }
+    },
+    "rest": {
+      "alarms": 0,
+      "minutes": 1.7574166666666666,
+      "per_min": 0.0,
+      "false_fraction": 0.0,
+      "longest_ms": 0.0,
+      "upper95_per_min": 1.7046226602801402
+    },
+    "weak_macro": 0.026762207990039505,
+    "onset_ms": [
+      74.0,
+      244.5
+    ],
+    "offset_ms": [
+      -165.0,
+      0.0
+    ]
+  },
+  "v6_final": {
+    "threshold": 47,
+    "weak": {
+      "hits": 84,
+      "events": 2518,
+      "recall": 0.03335980937251787
+    },
+    "overall": {
+      "hits": 3862,
+      "events": 10061,
+      "recall": 0.3838584633734221
+    },
+    "efforts": {
+      "SOFT_LONG_PRESS": {
+        "hits": 70,
+        "events": 468,
+        "recall": 0.14957264957264957
+      },
+      "MID_LONG_PRESS": {
+        "hits": 79,
+        "events": 350,
+        "recall": 0.2257142857142857
+      },
+      "STRONG_LONG_PRESS": {
+        "hits": 64,
+        "events": 266,
+        "recall": 0.24060150375939848
+      }
+    },
+    "rest": {
+      "alarms": 3,
+      "minutes": 1.7574166666666666,
+      "per_min": 1.7070510692778227,
+      "false_fraction": 0.0032813314998340368,
+      "longest_ms": 144.0,
+      "upper95_per_min": 4.411962555606843
+    },
+    "weak_macro": 0.024213296775963133,
+    "onset_ms": [
+      81.0,
+      242.0
+    ],
+    "offset_ms": [
+      -41.0,
+      68.0
+    ]
+  },
+  "v7_base": {
+    "threshold": 48,
+    "weak": {
+      "hits": 93,
+      "events": 2518,
+      "recall": 0.036934074662430504
+    },
+    "overall": {
+      "hits": 3738,
+      "events": 10061,
+      "recall": 0.3715336447669218
+    },
+    "efforts": {
+      "SOFT_LONG_PRESS": {
+        "hits": 44,
+        "events": 468,
+        "recall": 0.09401709401709402
+      },
+      "MID_LONG_PRESS": {
+        "hits": 123,
+        "events": 350,
+        "recall": 0.3514285714285714
+      },
+      "STRONG_LONG_PRESS": {
+        "hits": 77,
+        "events": 266,
+        "recall": 0.2894736842105263
+      }
+    },
+    "rest": {
+      "alarms": 0,
+      "minutes": 1.7574166666666666,
+      "per_min": 0.0,
+      "false_fraction": 0.0,
+      "longest_ms": 0.0,
+      "upper95_per_min": 1.7046226602801402
+    },
+    "weak_macro": 0.036534444941087194,
+    "onset_ms": [
+      75.0,
+      243.3
+    ],
+    "offset_ms": [
+      -159.0,
+      0.0
+    ]
+  },
+  "v7_final": {
+    "threshold": 47,
+    "weak": {
+      "hits": 87,
+      "events": 2518,
+      "recall": 0.034551231135822084
+    },
+    "overall": {
+      "hits": 3914,
+      "events": 10061,
+      "recall": 0.3890269356922771
+    },
+    "efforts": {
+      "SOFT_LONG_PRESS": {
+        "hits": 70,
+        "events": 468,
+        "recall": 0.14957264957264957
+      },
+      "MID_LONG_PRESS": {
+        "hits": 80,
+        "events": 350,
+        "recall": 0.22857142857142856
+      },
+      "STRONG_LONG_PRESS": {
+        "hits": 65,
+        "events": 266,
+        "recall": 0.24436090225563908
+      }
+    },
+    "rest": {
+      "alarms": 3,
+      "minutes": 1.7574166666666666,
+      "per_min": 1.7070510692778227,
+      "false_fraction": 0.0032813314998340368,
+      "longest_ms": 144.0,
+      "upper95_per_min": 4.411962555606843
+    },
+    "weak_macro": 0.02646110614263521,
+    "onset_ms": [
+      81.0,
+      240.0
+    ],
+    "offset_ms": [
+      -56.0,
+      59.0
+    ]
+  },
+  "v7_without_support_base": {
+    "threshold": 48,
+    "weak": {
+      "hits": 93,
+      "events": 2518,
+      "recall": 0.036934074662430504
+    },
+    "overall": {
+      "hits": 3738,
+      "events": 10061,
+      "recall": 0.3715336447669218
+    },
+    "efforts": {
+      "SOFT_LONG_PRESS": {
+        "hits": 44,
+        "events": 468,
+        "recall": 0.09401709401709402
+      },
+      "MID_LONG_PRESS": {
+        "hits": 123,
+        "events": 350,
+        "recall": 0.3514285714285714
+      },
+      "STRONG_LONG_PRESS": {
+        "hits": 77,
+        "events": 266,
+        "recall": 0.2894736842105263
+      }
+    },
+    "rest": {
+      "alarms": 0,
+      "minutes": 1.7574166666666666,
+      "per_min": 0.0,
+      "false_fraction": 0.0,
+      "longest_ms": 0.0,
+      "upper95_per_min": 1.7046226602801402
+    },
+    "weak_macro": 0.036534444941087194,
+    "onset_ms": [
+      75.0,
+      243.3
+    ],
+    "offset_ms": [
+      -159.0,
+      0.0
+    ]
+  },
+  "v7_without_support_final": {
+    "threshold": 47,
+    "weak": {
+      "hits": 87,
+      "events": 2518,
+      "recall": 0.034551231135822084
+    },
+    "overall": {
+      "hits": 3914,
+      "events": 10061,
+      "recall": 0.3890269356922771
+    },
+    "efforts": {
+      "SOFT_LONG_PRESS": {
+        "hits": 70,
+        "events": 468,
+        "recall": 0.14957264957264957
+      },
+      "MID_LONG_PRESS": {
+        "hits": 80,
+        "events": 350,
+        "recall": 0.22857142857142856
+      },
+      "STRONG_LONG_PRESS": {
+        "hits": 65,
+        "events": 266,
+        "recall": 0.24436090225563908
+      }
+    },
+    "rest": {
+      "alarms": 3,
+      "minutes": 1.7574166666666666,
+      "per_min": 1.7070510692778227,
+      "false_fraction": 0.0032813314998340368,
+      "longest_ms": 144.0,
+      "upper95_per_min": 4.411962555606843
+    },
+    "weak_macro": 0.02646110614263521,
+    "onset_ms": [
+      81.0,
+      240.0
+    ],
+    "offset_ms": [
+      -56.0,
+      59.0
+    ]
+  }
+}

@@ -47,6 +47,33 @@ def read_json(path,default=None):
     except (FileNotFoundError,json.JSONDecodeError):return default
 
 
+def validate_detection_header(folder):
+    """A V8 score must never be served as a V3–V7 intensity model."""
+    from .activity_v8 import SCHEMA, TEACHER, FEATURES
+    from .activity_v8.encoder import NAMES
+    folder = Path(folder)
+    report = read_json(folder / "report.json", {})
+    path = folder / "LP_ACTIVITY.h"
+    header = path.read_bytes()
+    parity = report.get("parity", {})
+    size = parity.get("hardware", {}).get("linked_bytes")
+    fields = report.get("selected_features", [])
+    if ((report.get("schema"), report.get("teacher"), report.get("features"), report.get("runtime"))
+            != (SCHEMA, TEACHER, FEATURES, 8)
+            or report.get("snapshot", {}).get("schema") != SCHEMA
+            or not fields or not set(fields).issubset(NAMES)
+            or parity.get("percent_mismatches") != 0 or parity.get("event_mismatches") != 0
+            or not 0 < parity.get("frames", 0) or parity.get("max_error", 1) > 1e-5
+            or (size is not None and not 0 < size <= MAX_BYTES)
+            or hashlib.sha256(header).hexdigest() != parity.get("sha256")
+            or b"#define LP_ACTIVITY_RUNTIME_VERSION 8" not in header.splitlines()
+            or b"#define LP_ACTIVITY_LOCAL_DETECTION 1" not in header.splitlines()
+            or b"lp_activity_v8_reset(" not in header or b"lp_activity_v8_update(" not in header
+            or b"lp_activity_v8_predict(" not in header):
+        raise ValueError("Incompatible detection model or incomplete stream verification")
+    return path
+
+
 def run_id():
     return time.strftime("%Y%m%d-%H%M%S")+"-"+uuid.uuid4().hex[:12]
 

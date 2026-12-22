@@ -1,0 +1,3679 @@
+{
+  "schema": "lp-detection-v8.1",
+  "runtime": 8,
+  "feature_list": [
+    "rise",
+    "median3_rise",
+    "lag1_rise",
+    "lag2_rise",
+    "fast_rise",
+    "slow_rise",
+    "delta",
+    "above_slow",
+    "above_center",
+    "center_rise",
+    "anchored_rise",
+    "anchored_median3_rise",
+    "delta_zone1",
+    "delta_zone2",
+    "delta_zone3",
+    "delta_zone4",
+    "z1",
+    "z2",
+    "z3",
+    "z4",
+    "mean_z",
+    "min_z",
+    "range_z",
+    "delta_db",
+    "high_low",
+    "low_excess",
+    "slope",
+    "quick",
+    "slow",
+    "quick_slow",
+    "previous",
+    "db"
+  ],
+  "teacher": "quiet-mad-v1",
+  "features": "local-causal-v1",
+  "seed": 8041,
+  "snapshot": {
+    "folds": {
+      "-1": {
+        "files": 135,
+        "groups": 22,
+        "frames": 76122,
+        "sha256": "f727984ef43f77a5a4e4ce5972e2aaef40e4e55d68cc9fee78585b16cda14c6e"
+      },
+      "0": {
+        "files": 490,
+        "groups": 12,
+        "frames": 304090,
+        "sha256": "cb925c63ca7567c99160b50488f45b09137e06508f92e60425c22d3a9b86f882"
+      },
+      "1": {
+        "files": 915,
+        "groups": 11,
+        "frames": 585779,
+        "sha256": "34ce07c625ea4a5e095cad93594285da60f2cbee1ddfc9e0eafe455e66d71221"
+      },
+      "2": {
+        "files": 650,
+        "groups": 12,
+        "frames": 388765,
+        "sha256": "96ab5662ffdf11c48ac8b1a101eac432197d6e408a15f44057339985e4b96060"
+      },
+      "3": {
+        "files": 438,
+        "groups": 12,
+        "frames": 207466,
+        "sha256": "b0df51b4b10129c2fcc00fe17ad679bcb77f7e8a08fb0233d9024357939f4ad6"
+      },
+      "4": {
+        "files": 565,
+        "groups": 12,
+        "frames": 318618,
+        "sha256": "1d2270d409f2477dfd1765ed8de174934f1e24c609e724875e30fe3a4790059b"
+      }
+    },
+    "schema": "lp-detection-v8.1",
+    "id": "3a10f496a1594d1f9cf4e2ab9ec82cb892b462dfb1f124cc9648380bfc114e8a",
+    "frames": 1880840,
+    "queue": 512,
+    "recordings": 3193,
+    "files": 5491,
+    "participants": 59,
+    "minutes": 664.69065,
+    "queue_sha": "d7f292933e56d1f41e3a70ffacdcd56295eaf000ef9f80bdbadd3f925404bf45",
+    "labels": {
+      "ACTIVE": 2582259,
+      "REST": 1235145,
+      "ARTIFACT": 0,
+      "INVALID": 21244,
+      "UNCERTAIN": 1803872
+    },
+    "target_sha256": "a3197c084b9f44281c4ca6c959c9b76be348b085073a3480d95fc816cd942c0d"
+  },
+  "review_revision": 0,
+  "review_sha": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "winner": "local_logistic",
+  "threshold": 88,
+  "weak_cutoff": 2.2339396476745605,
+  "selected_features": [
+    "z1",
+    "z2",
+    "z3",
+    "z4",
+    "mean_z",
+    "min_z",
+    "range_z",
+    "delta_db"
+  ],
+  "selection_evidence": "provisional",
+  "decision": "HOLD",
+  "parity": {
+    "frames": 304090,
+    "independent_python_max_error": 0.0,
+    "max_error": 0.0,
+    "percent_mismatches": 0,
+    "event_mismatches": 0,
+    "repeated_rows_exact": true,
+    "channel_permutation_exact": true,
+    "host_us_per_frame": 0.39706242230856037,
+    "sha256": "d33d816159cbb614f2055ef7d2822d4638e3d90e840054bab092c913e88d6e4a",
+    "hardware": {
+      "verified": true,
+      "linked_bytes": 1908,
+      "bss_bytes": 2412,
+      "ram_bytes": 2412,
+      "stack_upper_bytes": 288,
+      "stack_frames": [
+        "path.c:3:update\t288\tstatic"
+      ],
+      "toolchain": "clang version 19.1.7 (https://github.com/ziglang/zig-bootstrap de1b01a8c1dddf75a560123ac1c2ab182b4830da)"
+    }
+  },
+  "historical": {
+    "threshold": 88,
+    "rest": {
+      "alarms": 3,
+      "minutes": 1.7574166666666666,
+      "per_min": 1.7070510692778227,
+      "false_fraction": 0.001469960642989236,
+      "longest_ms": 70.0,
+      "upper95_per_min": 4.411962555606843
+    },
+    "overall": {
+      "hits": 1383,
+      "events": 10061,
+      "recall": 0.1374614849418547
+    },
+    "precision": 0.678273663560569,
+    "unscored_starts": 72,
+    "weak": {
+      "hits": 7,
+      "events": 2518,
+      "recall": 0.0027799841143764893
+    },
+    "weak_macro": 0.005227887986508676,
+    "weak_worst": 0.0,
+    "weak_wearers": {
+      "17": [
+        0,
+        16
+      ],
+      "20": [
+        0,
+        50
+      ],
+      "21": [
+        0,
+        98
+      ],
+      "23": [
+        2,
+        42
+      ],
+      "26": [
+        5,
+        1073
+      ],
+      "32": [
+        0,
+        26
+      ],
+      "39": [
+        0,
+        95
+      ],
+      "40": [
+        0,
+        422
+      ],
+      "50": [
+        0,
+        533
+      ],
+      "54": [
+        0,
+        163
+      ]
+    },
+    "weak_ci95": [
+      0.0,
+      0.015217680734922112
+    ],
+    "below_3_5_db": {
+      "hits": 0,
+      "events": 2168,
+      "recall": 0.0
+    },
+    "below_6_25_db": {
+      "hits": 2,
+      "events": 3909,
+      "recall": 0.0005116398055768739
+    },
+    "isolated": {
+      "hits": 34,
+      "events": 3014,
+      "recall": 0.0112806901128069
+    },
+    "single": {
+      "hits": 0,
+      "events": 350,
+      "recall": 0.0
+    },
+    "short": {
+      "hits": 4,
+      "events": 1717,
+      "recall": 0.0023296447291788003
+    },
+    "medium_duration": {
+      "hits": 453,
+      "events": 6231,
+      "recall": 0.07270101107366393
+    },
+    "sustained": {
+      "hits": 926,
+      "events": 2113,
+      "recall": 0.43823946994794133
+    },
+    "continuous": {
+      "SOFT_LONG_PRESS": {
+        "hits": 7,
+        "events": 65,
+        "recall": 0.1076923076923077
+      },
+      "MID_LONG_PRESS": {
+        "hits": 15,
+        "events": 88,
+        "recall": 0.17045454545454544
+      },
+      "STRONG_LONG_PRESS": {
+        "hits": 5,
+        "events": 61,
+        "recall": 0.08196721311475409
+      }
+    },
+    "efforts": {
+      "SOFT_LONG_PRESS": {
+        "hits": 39,
+        "events": 468,
+        "recall": 0.08333333333333333
+      },
+      "MID_LONG_PRESS": {
+        "hits": 51,
+        "events": 350,
+        "recall": 0.1457142857142857
+      },
+      "STRONG_LONG_PRESS": {
+        "hits": 30,
+        "events": 266,
+        "recall": 0.11278195488721804
+      }
+    },
+    "motion": {
+      "hits": 637,
+      "events": 6533,
+      "recall": 0.09750497474360936
+    },
+    "onset_ms": [
+      112.0,
+      443.0
+    ],
+    "offset_ms": [
+      -239.0,
+      -8.6
+    ],
+    "onset_uncertainty_ms": [
+      0.0,
+      0.0
+    ],
+    "offset_uncertainty_ms": [
+      0.0,
+      0.0
+    ],
+    "missed": 8678,
+    "never_cleared": 90,
+    "cleared_early": 1168,
+    "timed_offsets": 1293,
+    "invalid_seconds": 1811.199,
+    "artifact_frames": 0,
+    "artifact_occupancy": null,
+    "artifact_motion_frames": 0,
+    "artifact_motion_occupancy": null,
+    "uncertain_weak_frames": 97931,
+    "misses": [
+      {
+        "row": 242716,
+        "ms": 9258.0,
+        "sha": "3528faf4ebe90f2570ee6ddd52ffe14a722eb4b67067c78b5f6827d42ff24c97",
+        "at": 1007.0,
+        "protocol": "SOFT_LONG_PRESS"
+      },
+      {
+        "row": 172590,
+        "ms": 5530.0,
+        "sha": "d92497b2a49338ef22ee959c3391d15c52c5709eab556a3853f48274078fd4b7",
+        "at": 15563.0,
+        "protocol": "MID_LONG_PRESS"
+      },
+      {
+        "row": 476786,
+        "ms": 5018.0,
+        "sha": "1d5791a7a013ba1ffe5b6a37548d346c463d032e05bfacbbbab49907301947fe",
+        "at": 7659.0,
+        "protocol": "SWIPE"
+      },
+      {
+        "row": 291320,
+        "ms": 4845.0,
+        "sha": "50c1401c9fda9eb0b094b134eb6adbb44b0836adfb2427749625451f51e2b355",
+        "at": 26147.0,
+        "protocol": "STRONG_LONG_PRESS"
+      },
+      {
+        "row": 1659950,
+        "ms": 4281.0,
+        "sha": "f899f4df82a6c1090090df0ea03ac8180b094d36687cbe620366b0946fe64f79",
+        "at": 4690.0,
+        "protocol": "FINGER"
+      },
+      {
+        "row": 71137,
+        "ms": 4255.0,
+        "sha": "887d2d835a554ed9629c670760f71cb83dde45dd4490811fb06b26aab21fda63",
+        "at": 22193.0,
+        "protocol": "DRAG_AND_DROP"
+      },
+      {
+        "row": 70561,
+        "ms": 4220.0,
+        "sha": "887d2d835a554ed9629c670760f71cb83dde45dd4490811fb06b26aab21fda63",
+        "at": 9773.0,
+        "protocol": "DRAG_AND_DROP"
+      },
+      {
+        "row": 173567,
+        "ms": 4035.0,
+        "sha": "d92497b2a49338ef22ee959c3391d15c52c5709eab556a3853f48274078fd4b7",
+        "at": 36820.0,
+        "protocol": "MID_LONG_PRESS"
+      },
+      {
+        "row": 387584,
+        "ms": 3845.0,
+        "sha": "0c9677be27a95f7c6c9b0c73c956a824a770e3ca6446d6fd1132cfdc5a6d4dde",
+        "at": 1014.0,
+        "protocol": "SWIPE"
+      },
+      {
+        "row": 241463,
+        "ms": 3825.0,
+        "sha": "4d94cf216a7c03b74e9c3f6fab79ef2be2e48927c4efcd18ae33b096d66f44a4",
+        "at": 22681.0,
+        "protocol": "SOFT_LONG_PRESS"
+      },
+      {
+        "row": 65336,
+        "ms": 3793.0,
+        "sha": "39e44f2e7c7d1b4d6c47bb98ac9afd5536bc2f4c0bb74fa3317804464add9640",
+        "at": 39322.0,
+        "protocol": "DRAG_AND_DROP"
+      },
+      {
+        "row": 93564,
+        "ms": 3585.0,
+        "sha": "2cf83c8ad4d6e9ba3194d05815df727cfc0f6cbb805eecdeccf3ceb7e2be767f",
+        "at": 25643.0,
+        "protocol": "DRAG_AND_DROP"
+      },
+      {
+        "row": 288969,
+        "ms": 3457.0,
+        "sha": "25e1c9308d3718384c86bc5bd5cbc5a176fdfb19716a9c058bba553730d83b14",
+        "at": 18045.0,
+        "protocol": "STRONG_LONG_PRESS"
+      },
+      {
+        "row": 290168,
+        "ms": 3408.0,
+        "sha": "50c1401c9fda9eb0b094b134eb6adbb44b0836adfb2427749625451f51e2b355",
+        "at": 1015.0,
+        "protocol": "STRONG_LONG_PRESS"
+      },
+      {
+        "row": 514898,
+        "ms": 3343.0,
+        "sha": "6e531227ce45381277ed27a2b6ce7af1a20d8648ced27a0f0503e5419f353c49",
+        "at": 1006.0,
+        "protocol": "SWIPE"
+      },
+      {
+        "row": 177424,
+        "ms": 3311.0,
+        "sha": "7bcb751869d46319f32848d1b0fb6d3124b18bfcefe2f0893650dc730af4b7e3",
+        "at": 9144.0,
+        "protocol": "MID_LONG_PRESS"
+      },
+      {
+        "row": 469532,
+        "ms": 3298.0,
+        "sha": "43f1070cb8b9519142a04b8b6179b514f9df6426dc7d24d71f539c7e54bd8b62",
+        "at": 4572.0,
+        "protocol": "SWIPE"
+      },
+      {
+        "row": 270357,
+        "ms": 3219.0,
+        "sha": "48ec27a6080a4da9ebfc4c85753f57d14c44333a309b6424bb5f76eea8097b95",
+        "at": 4382.0,
+        "protocol": "SOFT_LONG_PRESS"
+      },
+      {
+        "row": 385654,
+        "ms": 3180.0,
+        "sha": "eac3801e00981c10a39a2b156e9fc9392befbee4d096a66a3cb6c8a6057e91e2",
+        "at": 7260.0,
+        "protocol": "SWIPE"
+      },
+      {
+        "row": 173345,
+        "ms": 3098.0,
+        "sha": "d92497b2a49338ef22ee959c3391d15c52c5709eab556a3853f48274078fd4b7",
+        "at": 31952.0,
+        "protocol": "MID_LONG_PRESS"
+      }
+    ],
+    "alarm_traces": [
+      {
+        "row": 15681,
+        "ms": 70.0,
+        "category": "Rest alarm",
+        "sha": "4249a37eaaebc5dd60f826a97b3c19fc90cc6b59a0aa00d1158629e71e8694dc",
+        "at": 2970.0,
+        "protocol": "CONNECTED"
+      },
+      {
+        "row": 11028,
+        "ms": 56.0,
+        "category": "Rest alarm",
+        "sha": "10225b6f050dea3e84b3cd985d3a67344b8319ab6979fc6873b9833401c80c6f",
+        "at": 1499.0,
+        "protocol": "CONNECTED"
+      },
+      {
+        "row": 11809,
+        "ms": 29.0,
+        "category": "Rest alarm",
+        "sha": "1a0ed667fa0dc6ac46fb4c52075317c6df8c6491f619466d7eb214a8417da95e",
+        "at": 8388.0,
+        "protocol": "CONNECTED"
+      }
+    ]
+  },
+  "channels": [
+    {
+      "threshold": 88,
+      "rest": {
+        "alarms": 1,
+        "minutes": 1.7574166666666666,
+        "per_min": 0.5690170230926075,
+        "false_fraction": 0.0005310825548864337,
+        "longest_ms": 56.0,
+        "upper95_per_min": 2.6993396662092524
+      },
+      "overall": {
+        "hits": 1089,
+        "events": 9237,
+        "recall": 0.117895420591101
+      },
+      "precision": 0.7696113074204947,
+      "unscored_starts": 115,
+      "weak": {
+        "hits": 68,
+        "events": 2715,
+        "recall": 0.025046040515653775
+      },
+      "weak_macro": 0.039489226618792964,
+      "weak_worst": 0.0,
+      "weak_wearers": {
+        "17": [
+          0,
+          3
+        ],
+        "20": [
+          0,
+          44
+        ],
+        "21": [
+          7,
+          190
+        ],
+        "23": [
+          35,
+          118
+        ],
+        "26": [
+          22,
+          1149
+        ],
+        "32": [
+          2,
+          53
+        ],
+        "39": [
+          0,
+          100
+        ],
+        "40": [
+          1,
+          366
+        ],
+        "50": [
+          1,
+          548
+        ],
+        "54": [
+          0,
+          144
+        ]
+      },
+      "weak_ci95": [
+        0.004283786007337895,
+        0.09908671892029751
+      ],
+      "below_3_5_db": {
+        "hits": 0,
+        "events": 2046,
+        "recall": 0.0
+      },
+      "below_6_25_db": {
+        "hits": 18,
+        "events": 3719,
+        "recall": 0.004840010755579457
+      },
+      "isolated": {
+        "hits": 1089,
+        "events": 9237,
+        "recall": 0.117895420591101
+      },
+      "single": {
+        "hits": 0,
+        "events": 280,
+        "recall": 0.0
+      },
+      "short": {
+        "hits": 11,
+        "events": 1577,
+        "recall": 0.006975269499048827
+      },
+      "medium_duration": {
+        "hits": 543,
+        "events": 6237,
+        "recall": 0.08706108706108706
+      },
+      "sustained": {
+        "hits": 535,
+        "events": 1423,
+        "recall": 0.3759662684469431
+      },
+      "continuous": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 47,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 9,
+          "events": 54,
+          "recall": 0.16666666666666666
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 8,
+          "events": 47,
+          "recall": 0.1702127659574468
+        }
+      },
+      "efforts": {
+        "SOFT_LONG_PRESS": {
+          "hits": 23,
+          "events": 403,
+          "recall": 0.05707196029776675
+        },
+        "MID_LONG_PRESS": {
+          "hits": 47,
+          "events": 334,
+          "recall": 0.1407185628742515
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 37,
+          "events": 257,
+          "recall": 0.14396887159533073
+        }
+      },
+      "motion": {
+        "hits": 444,
+        "events": 5943,
+        "recall": 0.07470974255426552
+      },
+      "onset_ms": [
+        91.0,
+        268.4
+      ],
+      "offset_ms": [
+        -137.0,
+        17.2
+      ],
+      "onset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "offset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "missed": 8148,
+      "never_cleared": 40,
+      "cleared_early": 895,
+      "timed_offsets": 1049,
+      "invalid_seconds": 1811.199,
+      "artifact_frames": 0,
+      "artifact_occupancy": null,
+      "artifact_motion_frames": 0,
+      "artifact_motion_occupancy": null,
+      "uncertain_weak_frames": 31095
+    },
+    {
+      "threshold": 88,
+      "rest": {
+        "alarms": 0,
+        "minutes": 1.7574166666666666,
+        "per_min": 0.0,
+        "false_fraction": 0.0,
+        "longest_ms": 0.0,
+        "upper95_per_min": 1.7046226602801402
+      },
+      "overall": {
+        "hits": 938,
+        "events": 8973,
+        "recall": 0.10453582971135629
+      },
+      "precision": 0.7288267288267288,
+      "unscored_starts": 228,
+      "weak": {
+        "hits": 38,
+        "events": 2799,
+        "recall": 0.013576277241872096
+      },
+      "weak_macro": 0.01866690112856597,
+      "weak_worst": 0.0,
+      "weak_wearers": {
+        "20": [
+          0,
+          44
+        ],
+        "21": [
+          5,
+          121
+        ],
+        "23": [
+          18,
+          156
+        ],
+        "26": [
+          15,
+          1328
+        ],
+        "32": [
+          0,
+          31
+        ],
+        "39": [
+          0,
+          111
+        ],
+        "40": [
+          0,
+          380
+        ],
+        "50": [
+          0,
+          484
+        ],
+        "54": [
+          0,
+          144
+        ]
+      },
+      "weak_ci95": [
+        0.0012550200803212851,
+        0.04308428219127834
+      ],
+      "below_3_5_db": {
+        "hits": 0,
+        "events": 1939,
+        "recall": 0.0
+      },
+      "below_6_25_db": {
+        "hits": 2,
+        "events": 3747,
+        "recall": 0.0005337603416066186
+      },
+      "isolated": {
+        "hits": 938,
+        "events": 8973,
+        "recall": 0.10453582971135629
+      },
+      "single": {
+        "hits": 0,
+        "events": 289,
+        "recall": 0.0
+      },
+      "short": {
+        "hits": 2,
+        "events": 1560,
+        "recall": 0.001282051282051282
+      },
+      "medium_duration": {
+        "hits": 442,
+        "events": 6168,
+        "recall": 0.07166018158236057
+      },
+      "sustained": {
+        "hits": 494,
+        "events": 1245,
+        "recall": 0.3967871485943775
+      },
+      "continuous": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 36,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 1,
+          "events": 45,
+          "recall": 0.022222222222222223
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 3,
+          "events": 42,
+          "recall": 0.07142857142857142
+        }
+      },
+      "efforts": {
+        "SOFT_LONG_PRESS": {
+          "hits": 15,
+          "events": 393,
+          "recall": 0.03816793893129771
+        },
+        "MID_LONG_PRESS": {
+          "hits": 15,
+          "events": 289,
+          "recall": 0.05190311418685121
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 14,
+          "events": 345,
+          "recall": 0.04057971014492753
+        }
+      },
+      "motion": {
+        "hits": 391,
+        "events": 5735,
+        "recall": 0.06817785527462947
+      },
+      "onset_ms": [
+        92.0,
+        306.9
+      ],
+      "offset_ms": [
+        -166.0,
+        -21.2
+      ],
+      "onset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "offset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "missed": 8035,
+      "never_cleared": 45,
+      "cleared_early": 822,
+      "timed_offsets": 893,
+      "invalid_seconds": 1812.241,
+      "artifact_frames": 0,
+      "artifact_occupancy": null,
+      "artifact_motion_frames": 0,
+      "artifact_motion_occupancy": null,
+      "uncertain_weak_frames": 31946
+    },
+    {
+      "threshold": 88,
+      "rest": {
+        "alarms": 2,
+        "minutes": 1.7574166666666666,
+        "per_min": 1.138034046185215,
+        "false_fraction": 0.0009388780881028024,
+        "longest_ms": 70.0,
+        "upper95_per_min": 3.5824137447230244
+      },
+      "overall": {
+        "hits": 844,
+        "events": 9366,
+        "recall": 0.09011317531496904
+      },
+      "precision": 0.700414937759336,
+      "unscored_starts": 38,
+      "weak": {
+        "hits": 5,
+        "events": 2752,
+        "recall": 0.001816860465116279
+      },
+      "weak_macro": 0.003648963770762177,
+      "weak_worst": 0.0,
+      "weak_wearers": {
+        "17": [
+          0,
+          13
+        ],
+        "20": [
+          0,
+          76
+        ],
+        "21": [
+          1,
+          210
+        ],
+        "23": [
+          2,
+          71
+        ],
+        "26": [
+          0,
+          1226
+        ],
+        "32": [
+          0,
+          43
+        ],
+        "39": [
+          0,
+          89
+        ],
+        "40": [
+          0,
+          316
+        ],
+        "50": [
+          2,
+          562
+        ],
+        "54": [
+          0,
+          146
+        ]
+      },
+      "weak_ci95": [
+        0.0003558718861209964,
+        0.009403085177733066
+      ],
+      "below_3_5_db": {
+        "hits": 0,
+        "events": 2174,
+        "recall": 0.0
+      },
+      "below_6_25_db": {
+        "hits": 4,
+        "events": 4588,
+        "recall": 0.0008718395815170009
+      },
+      "isolated": {
+        "hits": 844,
+        "events": 9366,
+        "recall": 0.09011317531496904
+      },
+      "single": {
+        "hits": 0,
+        "events": 320,
+        "recall": 0.0
+      },
+      "short": {
+        "hits": 0,
+        "events": 1599,
+        "recall": 0.0
+      },
+      "medium_duration": {
+        "hits": 423,
+        "events": 6573,
+        "recall": 0.06435417617526244
+      },
+      "sustained": {
+        "hits": 421,
+        "events": 1194,
+        "recall": 0.3525963149078727
+      },
+      "continuous": {
+        "SOFT_LONG_PRESS": {
+          "hits": 2,
+          "events": 39,
+          "recall": 0.05128205128205128
+        },
+        "MID_LONG_PRESS": {
+          "hits": 6,
+          "events": 69,
+          "recall": 0.08695652173913043
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 3,
+          "events": 43,
+          "recall": 0.06976744186046512
+        }
+      },
+      "efforts": {
+        "SOFT_LONG_PRESS": {
+          "hits": 17,
+          "events": 321,
+          "recall": 0.0529595015576324
+        },
+        "MID_LONG_PRESS": {
+          "hits": 39,
+          "events": 339,
+          "recall": 0.11504424778761062
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 15,
+          "events": 278,
+          "recall": 0.0539568345323741
+        }
+      },
+      "motion": {
+        "hits": 424,
+        "events": 5939,
+        "recall": 0.0713924903182354
+      },
+      "onset_ms": [
+        91.0,
+        337.1
+      ],
+      "offset_ms": [
+        -180.5,
+        -17.0
+      ],
+      "onset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "offset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "missed": 8522,
+      "never_cleared": 32,
+      "cleared_early": 750,
+      "timed_offsets": 812,
+      "invalid_seconds": 1821.17,
+      "artifact_frames": 0,
+      "artifact_occupancy": null,
+      "artifact_motion_frames": 0,
+      "artifact_motion_occupancy": null,
+      "uncertain_weak_frames": 34890
+    }
+  ],
+  "development": {
+    "adaptive_logistic": {
+      "threshold": 95,
+      "rest": {
+        "alarms": 0,
+        "minutes": 3.9579166666666667,
+        "per_min": 0.0,
+        "false_fraction": 0.0,
+        "longest_ms": 0.0,
+        "upper95_per_min": 0.7568962476607616
+      },
+      "overall": {
+        "hits": 7437,
+        "events": 50429,
+        "recall": 0.1474746673541018
+      },
+      "precision": 0.7361179847570029,
+      "unscored_starts": 80,
+      "weak": {
+        "hits": 17,
+        "events": 12608,
+        "recall": 0.0013483502538071065
+      },
+      "weak_macro": 0.0013819336581332923,
+      "weak_worst": 0.0,
+      "weak_wearers": {
+        "0": [
+          0,
+          151
+        ],
+        "1": [
+          0,
+          441
+        ],
+        "2": [
+          0,
+          210
+        ],
+        "3": [
+          0,
+          329
+        ],
+        "5": [
+          0,
+          317
+        ],
+        "7": [
+          0,
+          326
+        ],
+        "8": [
+          0,
+          147
+        ],
+        "9": [
+          0,
+          122
+        ],
+        "10": [
+          2,
+          257
+        ],
+        "11": [
+          0,
+          179
+        ],
+        "12": [
+          0,
+          15
+        ],
+        "13": [
+          0,
+          22
+        ],
+        "14": [
+          0,
+          282
+        ],
+        "15": [
+          0,
+          412
+        ],
+        "16": [
+          3,
+          260
+        ],
+        "18": [
+          0,
+          3
+        ],
+        "19": [
+          0,
+          339
+        ],
+        "22": [
+          0,
+          673
+        ],
+        "24": [
+          5,
+          281
+        ],
+        "25": [
+          0,
+          314
+        ],
+        "27": [
+          2,
+          224
+        ],
+        "28": [
+          2,
+          368
+        ],
+        "29": [
+          0,
+          315
+        ],
+        "30": [
+          0,
+          2458
+        ],
+        "31": [
+          0,
+          10
+        ],
+        "34": [
+          0,
+          326
+        ],
+        "35": [
+          0,
+          158
+        ],
+        "36": [
+          0,
+          25
+        ],
+        "37": [
+          0,
+          83
+        ],
+        "42": [
+          0,
+          135
+        ],
+        "43": [
+          0,
+          178
+        ],
+        "44": [
+          1,
+          464
+        ],
+        "45": [
+          0,
+          761
+        ],
+        "46": [
+          1,
+          390
+        ],
+        "47": [
+          0,
+          48
+        ],
+        "48": [
+          0,
+          23
+        ],
+        "49": [
+          0,
+          32
+        ],
+        "51": [
+          0,
+          299
+        ],
+        "52": [
+          0,
+          527
+        ],
+        "53": [
+          0,
+          80
+        ],
+        "55": [
+          0,
+          1
+        ],
+        "56": [
+          1,
+          217
+        ],
+        "57": [
+          0,
+          292
+        ],
+        "58": [
+          0,
+          114
+        ]
+      },
+      "weak_ci95": [
+        0.00038683089019818763,
+        0.0025247155573025716
+      ],
+      "below_3_5_db": {
+        "hits": 0,
+        "events": 10078,
+        "recall": 0.0
+      },
+      "below_6_25_db": {
+        "hits": 1,
+        "events": 18950,
+        "recall": 5.277044854881267e-05
+      },
+      "isolated": {
+        "hits": 43,
+        "events": 13118,
+        "recall": 0.003277938710169233
+      },
+      "single": {
+        "hits": 1,
+        "events": 774,
+        "recall": 0.0012919896640826874
+      },
+      "short": {
+        "hits": 4,
+        "events": 5959,
+        "recall": 0.0006712535660345696
+      },
+      "medium_duration": {
+        "hits": 2828,
+        "events": 32501,
+        "recall": 0.0870127073013138
+      },
+      "sustained": {
+        "hits": 4605,
+        "events": 11969,
+        "recall": 0.3847439217979781
+      },
+      "continuous": {
+        "SOFT_LONG_PRESS": {
+          "hits": 9,
+          "events": 310,
+          "recall": 0.02903225806451613
+        },
+        "MID_LONG_PRESS": {
+          "hits": 4,
+          "events": 382,
+          "recall": 0.010471204188481676
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 1,
+          "events": 172,
+          "recall": 0.005813953488372093
+        }
+      },
+      "efforts": {
+        "SOFT_LONG_PRESS": {
+          "hits": 121,
+          "events": 1739,
+          "recall": 0.06958021851638872
+        },
+        "MID_LONG_PRESS": {
+          "hits": 142,
+          "events": 2152,
+          "recall": 0.06598513011152417
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 82,
+          "events": 935,
+          "recall": 0.0877005347593583
+        }
+      },
+      "motion": {
+        "hits": 2209,
+        "events": 27115,
+        "recall": 0.08146782223861332
+      },
+      "onset_ms": [
+        115.0,
+        373.0
+      ],
+      "offset_ms": [
+        -255.0,
+        -84.0
+      ],
+      "onset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "offset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "missed": 42992,
+      "never_cleared": 131,
+      "cleared_early": 7225,
+      "timed_offsets": 7306,
+      "invalid_seconds": 6709.388,
+      "artifact_frames": 0,
+      "artifact_occupancy": null,
+      "artifact_motion_frames": 0,
+      "artifact_motion_occupancy": null,
+      "uncertain_weak_frames": 520280
+    },
+    "local_logistic": {
+      "threshold": 88,
+      "rest": {
+        "alarms": 0,
+        "minutes": 3.9579166666666667,
+        "per_min": 0.0,
+        "false_fraction": 0.0,
+        "longest_ms": 0.0,
+        "upper95_per_min": 0.7568962476607616
+      },
+      "overall": {
+        "hits": 11438,
+        "events": 50429,
+        "recall": 0.22681393642546946
+      },
+      "precision": 0.7285814383081725,
+      "unscored_starts": 248,
+      "weak": {
+        "hits": 88,
+        "events": 12608,
+        "recall": 0.006979695431472081
+      },
+      "weak_macro": 0.006794341612514045,
+      "weak_worst": 0.0,
+      "weak_wearers": {
+        "0": [
+          0,
+          151
+        ],
+        "1": [
+          0,
+          441
+        ],
+        "2": [
+          0,
+          210
+        ],
+        "3": [
+          0,
+          329
+        ],
+        "5": [
+          0,
+          317
+        ],
+        "7": [
+          0,
+          326
+        ],
+        "8": [
+          4,
+          147
+        ],
+        "9": [
+          0,
+          122
+        ],
+        "10": [
+          2,
+          257
+        ],
+        "11": [
+          0,
+          179
+        ],
+        "12": [
+          0,
+          15
+        ],
+        "13": [
+          0,
+          22
+        ],
+        "14": [
+          1,
+          282
+        ],
+        "15": [
+          0,
+          412
+        ],
+        "16": [
+          2,
+          260
+        ],
+        "18": [
+          0,
+          3
+        ],
+        "19": [
+          0,
+          339
+        ],
+        "22": [
+          12,
+          673
+        ],
+        "24": [
+          16,
+          281
+        ],
+        "25": [
+          5,
+          314
+        ],
+        "27": [
+          11,
+          224
+        ],
+        "28": [
+          4,
+          368
+        ],
+        "29": [
+          0,
+          315
+        ],
+        "30": [
+          11,
+          2458
+        ],
+        "31": [
+          0,
+          10
+        ],
+        "34": [
+          6,
+          326
+        ],
+        "35": [
+          0,
+          158
+        ],
+        "36": [
+          0,
+          25
+        ],
+        "37": [
+          3,
+          83
+        ],
+        "42": [
+          0,
+          135
+        ],
+        "43": [
+          4,
+          178
+        ],
+        "44": [
+          2,
+          464
+        ],
+        "45": [
+          0,
+          761
+        ],
+        "46": [
+          2,
+          390
+        ],
+        "47": [
+          0,
+          48
+        ],
+        "48": [
+          0,
+          23
+        ],
+        "49": [
+          0,
+          32
+        ],
+        "51": [
+          0,
+          299
+        ],
+        "52": [
+          1,
+          527
+        ],
+        "53": [
+          0,
+          80
+        ],
+        "55": [
+          0,
+          1
+        ],
+        "56": [
+          2,
+          217
+        ],
+        "57": [
+          0,
+          292
+        ],
+        "58": [
+          0,
+          114
+        ]
+      },
+      "weak_ci95": [
+        0.0031933730316255717,
+        0.010807816015578718
+      ],
+      "below_3_5_db": {
+        "hits": 8,
+        "events": 10078,
+        "recall": 0.0007938082952966859
+      },
+      "below_6_25_db": {
+        "hits": 63,
+        "events": 18950,
+        "recall": 0.003324538258575198
+      },
+      "isolated": {
+        "hits": 161,
+        "events": 13118,
+        "recall": 0.012273212379935965
+      },
+      "single": {
+        "hits": 1,
+        "events": 774,
+        "recall": 0.0012919896640826874
+      },
+      "short": {
+        "hits": 17,
+        "events": 5959,
+        "recall": 0.0028528276556469205
+      },
+      "medium_duration": {
+        "hits": 4858,
+        "events": 32501,
+        "recall": 0.14947232392849452
+      },
+      "sustained": {
+        "hits": 6563,
+        "events": 11969,
+        "recall": 0.5483331940847188
+      },
+      "continuous": {
+        "SOFT_LONG_PRESS": {
+          "hits": 31,
+          "events": 310,
+          "recall": 0.1
+        },
+        "MID_LONG_PRESS": {
+          "hits": 32,
+          "events": 382,
+          "recall": 0.08376963350785341
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 17,
+          "events": 172,
+          "recall": 0.09883720930232558
+        }
+      },
+      "efforts": {
+        "SOFT_LONG_PRESS": {
+          "hits": 220,
+          "events": 1739,
+          "recall": 0.12650948821161587
+        },
+        "MID_LONG_PRESS": {
+          "hits": 339,
+          "events": 2152,
+          "recall": 0.1575278810408922
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 98,
+          "events": 935,
+          "recall": 0.10481283422459893
+        }
+      },
+      "motion": {
+        "hits": 4216,
+        "events": 27115,
+        "recall": 0.1554858934169279
+      },
+      "onset_ms": [
+        105.0,
+        347.0
+      ],
+      "offset_ms": [
+        -195.0,
+        -40.0
+      ],
+      "onset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "offset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "missed": 38991,
+      "never_cleared": 301,
+      "cleared_early": 10626,
+      "timed_offsets": 11137,
+      "invalid_seconds": 6709.388,
+      "artifact_frames": 0,
+      "artifact_occupancy": null,
+      "artifact_motion_frames": 0,
+      "artifact_motion_occupancy": null,
+      "uncertain_weak_frames": 520280
+    },
+    "legacy_targets": {
+      "threshold": 86,
+      "rest": {
+        "alarms": 0,
+        "minutes": 3.9579166666666667,
+        "per_min": 0.0,
+        "false_fraction": 0.0,
+        "longest_ms": 0.0,
+        "upper95_per_min": 0.7568962476607616
+      },
+      "overall": {
+        "hits": 0,
+        "events": 50429,
+        "recall": 0.0
+      },
+      "precision": null,
+      "unscored_starts": 0,
+      "weak": {
+        "hits": 0,
+        "events": 12608,
+        "recall": 0.0
+      },
+      "weak_macro": 0.0,
+      "weak_worst": 0.0,
+      "weak_wearers": {
+        "0": [
+          0,
+          151
+        ],
+        "1": [
+          0,
+          441
+        ],
+        "2": [
+          0,
+          210
+        ],
+        "3": [
+          0,
+          329
+        ],
+        "5": [
+          0,
+          317
+        ],
+        "7": [
+          0,
+          326
+        ],
+        "8": [
+          0,
+          147
+        ],
+        "9": [
+          0,
+          122
+        ],
+        "10": [
+          0,
+          257
+        ],
+        "11": [
+          0,
+          179
+        ],
+        "12": [
+          0,
+          15
+        ],
+        "13": [
+          0,
+          22
+        ],
+        "14": [
+          0,
+          282
+        ],
+        "15": [
+          0,
+          412
+        ],
+        "16": [
+          0,
+          260
+        ],
+        "18": [
+          0,
+          3
+        ],
+        "19": [
+          0,
+          339
+        ],
+        "22": [
+          0,
+          673
+        ],
+        "24": [
+          0,
+          281
+        ],
+        "25": [
+          0,
+          314
+        ],
+        "27": [
+          0,
+          224
+        ],
+        "28": [
+          0,
+          368
+        ],
+        "29": [
+          0,
+          315
+        ],
+        "30": [
+          0,
+          2458
+        ],
+        "31": [
+          0,
+          10
+        ],
+        "34": [
+          0,
+          326
+        ],
+        "35": [
+          0,
+          158
+        ],
+        "36": [
+          0,
+          25
+        ],
+        "37": [
+          0,
+          83
+        ],
+        "42": [
+          0,
+          135
+        ],
+        "43": [
+          0,
+          178
+        ],
+        "44": [
+          0,
+          464
+        ],
+        "45": [
+          0,
+          761
+        ],
+        "46": [
+          0,
+          390
+        ],
+        "47": [
+          0,
+          48
+        ],
+        "48": [
+          0,
+          23
+        ],
+        "49": [
+          0,
+          32
+        ],
+        "51": [
+          0,
+          299
+        ],
+        "52": [
+          0,
+          527
+        ],
+        "53": [
+          0,
+          80
+        ],
+        "55": [
+          0,
+          1
+        ],
+        "56": [
+          0,
+          217
+        ],
+        "57": [
+          0,
+          292
+        ],
+        "58": [
+          0,
+          114
+        ]
+      },
+      "weak_ci95": [
+        0.0,
+        0.0
+      ],
+      "below_3_5_db": {
+        "hits": 0,
+        "events": 10078,
+        "recall": 0.0
+      },
+      "below_6_25_db": {
+        "hits": 0,
+        "events": 18950,
+        "recall": 0.0
+      },
+      "isolated": {
+        "hits": 0,
+        "events": 13118,
+        "recall": 0.0
+      },
+      "single": {
+        "hits": 0,
+        "events": 774,
+        "recall": 0.0
+      },
+      "short": {
+        "hits": 0,
+        "events": 5959,
+        "recall": 0.0
+      },
+      "medium_duration": {
+        "hits": 0,
+        "events": 32501,
+        "recall": 0.0
+      },
+      "sustained": {
+        "hits": 0,
+        "events": 11969,
+        "recall": 0.0
+      },
+      "continuous": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 310,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 382,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 172,
+          "recall": 0.0
+        }
+      },
+      "efforts": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 1739,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 2152,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 935,
+          "recall": 0.0
+        }
+      },
+      "motion": {
+        "hits": 0,
+        "events": 27115,
+        "recall": 0.0
+      },
+      "onset_ms": [
+        null,
+        null
+      ],
+      "offset_ms": [
+        null,
+        null
+      ],
+      "onset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "offset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "missed": 50429,
+      "never_cleared": 0,
+      "cleared_early": 0,
+      "timed_offsets": 0,
+      "invalid_seconds": 6709.388,
+      "artifact_frames": 0,
+      "artifact_occupancy": null,
+      "artifact_motion_frames": 0,
+      "artifact_motion_occupancy": null,
+      "uncertain_weak_frames": 520280
+    },
+    "local_labels": {
+      "threshold": 85,
+      "rest": {
+        "alarms": 0,
+        "minutes": 3.9579166666666667,
+        "per_min": 0.0,
+        "false_fraction": 0.0,
+        "longest_ms": 0.0,
+        "upper95_per_min": 0.7568962476607616
+      },
+      "overall": {
+        "hits": 0,
+        "events": 50429,
+        "recall": 0.0
+      },
+      "precision": null,
+      "unscored_starts": 0,
+      "weak": {
+        "hits": 0,
+        "events": 12608,
+        "recall": 0.0
+      },
+      "weak_macro": 0.0,
+      "weak_worst": 0.0,
+      "weak_wearers": {
+        "0": [
+          0,
+          151
+        ],
+        "1": [
+          0,
+          441
+        ],
+        "2": [
+          0,
+          210
+        ],
+        "3": [
+          0,
+          329
+        ],
+        "5": [
+          0,
+          317
+        ],
+        "7": [
+          0,
+          326
+        ],
+        "8": [
+          0,
+          147
+        ],
+        "9": [
+          0,
+          122
+        ],
+        "10": [
+          0,
+          257
+        ],
+        "11": [
+          0,
+          179
+        ],
+        "12": [
+          0,
+          15
+        ],
+        "13": [
+          0,
+          22
+        ],
+        "14": [
+          0,
+          282
+        ],
+        "15": [
+          0,
+          412
+        ],
+        "16": [
+          0,
+          260
+        ],
+        "18": [
+          0,
+          3
+        ],
+        "19": [
+          0,
+          339
+        ],
+        "22": [
+          0,
+          673
+        ],
+        "24": [
+          0,
+          281
+        ],
+        "25": [
+          0,
+          314
+        ],
+        "27": [
+          0,
+          224
+        ],
+        "28": [
+          0,
+          368
+        ],
+        "29": [
+          0,
+          315
+        ],
+        "30": [
+          0,
+          2458
+        ],
+        "31": [
+          0,
+          10
+        ],
+        "34": [
+          0,
+          326
+        ],
+        "35": [
+          0,
+          158
+        ],
+        "36": [
+          0,
+          25
+        ],
+        "37": [
+          0,
+          83
+        ],
+        "42": [
+          0,
+          135
+        ],
+        "43": [
+          0,
+          178
+        ],
+        "44": [
+          0,
+          464
+        ],
+        "45": [
+          0,
+          761
+        ],
+        "46": [
+          0,
+          390
+        ],
+        "47": [
+          0,
+          48
+        ],
+        "48": [
+          0,
+          23
+        ],
+        "49": [
+          0,
+          32
+        ],
+        "51": [
+          0,
+          299
+        ],
+        "52": [
+          0,
+          527
+        ],
+        "53": [
+          0,
+          80
+        ],
+        "55": [
+          0,
+          1
+        ],
+        "56": [
+          0,
+          217
+        ],
+        "57": [
+          0,
+          292
+        ],
+        "58": [
+          0,
+          114
+        ]
+      },
+      "weak_ci95": [
+        0.0,
+        0.0
+      ],
+      "below_3_5_db": {
+        "hits": 0,
+        "events": 10078,
+        "recall": 0.0
+      },
+      "below_6_25_db": {
+        "hits": 0,
+        "events": 18950,
+        "recall": 0.0
+      },
+      "isolated": {
+        "hits": 0,
+        "events": 13118,
+        "recall": 0.0
+      },
+      "single": {
+        "hits": 0,
+        "events": 774,
+        "recall": 0.0
+      },
+      "short": {
+        "hits": 0,
+        "events": 5959,
+        "recall": 0.0
+      },
+      "medium_duration": {
+        "hits": 0,
+        "events": 32501,
+        "recall": 0.0
+      },
+      "sustained": {
+        "hits": 0,
+        "events": 11969,
+        "recall": 0.0
+      },
+      "continuous": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 310,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 382,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 172,
+          "recall": 0.0
+        }
+      },
+      "efforts": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 1739,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 2152,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 935,
+          "recall": 0.0
+        }
+      },
+      "motion": {
+        "hits": 0,
+        "events": 27115,
+        "recall": 0.0
+      },
+      "onset_ms": [
+        null,
+        null
+      ],
+      "offset_ms": [
+        null,
+        null
+      ],
+      "onset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "offset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "missed": 50429,
+      "never_cleared": 0,
+      "cleared_early": 0,
+      "timed_offsets": 0,
+      "invalid_seconds": 6709.388,
+      "artifact_frames": 0,
+      "artifact_occupancy": null,
+      "artifact_motion_frames": 0,
+      "artifact_motion_occupancy": null,
+      "uncertain_weak_frames": 520280
+    },
+    "current": {
+      "threshold": 84,
+      "rest": {
+        "alarms": 0,
+        "minutes": 3.9579166666666667,
+        "per_min": 0.0,
+        "false_fraction": 0.0,
+        "longest_ms": 0.0,
+        "upper95_per_min": 0.7568962476607616
+      },
+      "overall": {
+        "hits": 0,
+        "events": 50429,
+        "recall": 0.0
+      },
+      "precision": null,
+      "unscored_starts": 0,
+      "weak": {
+        "hits": 0,
+        "events": 12608,
+        "recall": 0.0
+      },
+      "weak_macro": 0.0,
+      "weak_worst": 0.0,
+      "weak_wearers": {
+        "0": [
+          0,
+          151
+        ],
+        "1": [
+          0,
+          441
+        ],
+        "2": [
+          0,
+          210
+        ],
+        "3": [
+          0,
+          329
+        ],
+        "5": [
+          0,
+          317
+        ],
+        "7": [
+          0,
+          326
+        ],
+        "8": [
+          0,
+          147
+        ],
+        "9": [
+          0,
+          122
+        ],
+        "10": [
+          0,
+          257
+        ],
+        "11": [
+          0,
+          179
+        ],
+        "12": [
+          0,
+          15
+        ],
+        "13": [
+          0,
+          22
+        ],
+        "14": [
+          0,
+          282
+        ],
+        "15": [
+          0,
+          412
+        ],
+        "16": [
+          0,
+          260
+        ],
+        "18": [
+          0,
+          3
+        ],
+        "19": [
+          0,
+          339
+        ],
+        "22": [
+          0,
+          673
+        ],
+        "24": [
+          0,
+          281
+        ],
+        "25": [
+          0,
+          314
+        ],
+        "27": [
+          0,
+          224
+        ],
+        "28": [
+          0,
+          368
+        ],
+        "29": [
+          0,
+          315
+        ],
+        "30": [
+          0,
+          2458
+        ],
+        "31": [
+          0,
+          10
+        ],
+        "34": [
+          0,
+          326
+        ],
+        "35": [
+          0,
+          158
+        ],
+        "36": [
+          0,
+          25
+        ],
+        "37": [
+          0,
+          83
+        ],
+        "42": [
+          0,
+          135
+        ],
+        "43": [
+          0,
+          178
+        ],
+        "44": [
+          0,
+          464
+        ],
+        "45": [
+          0,
+          761
+        ],
+        "46": [
+          0,
+          390
+        ],
+        "47": [
+          0,
+          48
+        ],
+        "48": [
+          0,
+          23
+        ],
+        "49": [
+          0,
+          32
+        ],
+        "51": [
+          0,
+          299
+        ],
+        "52": [
+          0,
+          527
+        ],
+        "53": [
+          0,
+          80
+        ],
+        "55": [
+          0,
+          1
+        ],
+        "56": [
+          0,
+          217
+        ],
+        "57": [
+          0,
+          292
+        ],
+        "58": [
+          0,
+          114
+        ]
+      },
+      "weak_ci95": [
+        0.0,
+        0.0
+      ],
+      "below_3_5_db": {
+        "hits": 0,
+        "events": 10078,
+        "recall": 0.0
+      },
+      "below_6_25_db": {
+        "hits": 0,
+        "events": 18950,
+        "recall": 0.0
+      },
+      "isolated": {
+        "hits": 0,
+        "events": 13118,
+        "recall": 0.0
+      },
+      "single": {
+        "hits": 0,
+        "events": 774,
+        "recall": 0.0
+      },
+      "short": {
+        "hits": 0,
+        "events": 5959,
+        "recall": 0.0
+      },
+      "medium_duration": {
+        "hits": 0,
+        "events": 32501,
+        "recall": 0.0
+      },
+      "sustained": {
+        "hits": 0,
+        "events": 11969,
+        "recall": 0.0
+      },
+      "continuous": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 310,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 382,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 172,
+          "recall": 0.0
+        }
+      },
+      "efforts": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 1739,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 2152,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 935,
+          "recall": 0.0
+        }
+      },
+      "motion": {
+        "hits": 0,
+        "events": 27115,
+        "recall": 0.0
+      },
+      "onset_ms": [
+        null,
+        null
+      ],
+      "offset_ms": [
+        null,
+        null
+      ],
+      "onset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "offset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "missed": 50429,
+      "never_cleared": 0,
+      "cleared_early": 0,
+      "timed_offsets": 0,
+      "invalid_seconds": 6709.388,
+      "artifact_frames": 0,
+      "artifact_occupancy": null,
+      "artifact_motion_frames": 0,
+      "artifact_motion_occupancy": null,
+      "uncertain_weak_frames": 520280
+    },
+    "history": {
+      "threshold": 85,
+      "rest": {
+        "alarms": 0,
+        "minutes": 3.9579166666666667,
+        "per_min": 0.0,
+        "false_fraction": 0.0,
+        "longest_ms": 0.0,
+        "upper95_per_min": 0.7568962476607616
+      },
+      "overall": {
+        "hits": 0,
+        "events": 50429,
+        "recall": 0.0
+      },
+      "precision": null,
+      "unscored_starts": 0,
+      "weak": {
+        "hits": 0,
+        "events": 12608,
+        "recall": 0.0
+      },
+      "weak_macro": 0.0,
+      "weak_worst": 0.0,
+      "weak_wearers": {
+        "0": [
+          0,
+          151
+        ],
+        "1": [
+          0,
+          441
+        ],
+        "2": [
+          0,
+          210
+        ],
+        "3": [
+          0,
+          329
+        ],
+        "5": [
+          0,
+          317
+        ],
+        "7": [
+          0,
+          326
+        ],
+        "8": [
+          0,
+          147
+        ],
+        "9": [
+          0,
+          122
+        ],
+        "10": [
+          0,
+          257
+        ],
+        "11": [
+          0,
+          179
+        ],
+        "12": [
+          0,
+          15
+        ],
+        "13": [
+          0,
+          22
+        ],
+        "14": [
+          0,
+          282
+        ],
+        "15": [
+          0,
+          412
+        ],
+        "16": [
+          0,
+          260
+        ],
+        "18": [
+          0,
+          3
+        ],
+        "19": [
+          0,
+          339
+        ],
+        "22": [
+          0,
+          673
+        ],
+        "24": [
+          0,
+          281
+        ],
+        "25": [
+          0,
+          314
+        ],
+        "27": [
+          0,
+          224
+        ],
+        "28": [
+          0,
+          368
+        ],
+        "29": [
+          0,
+          315
+        ],
+        "30": [
+          0,
+          2458
+        ],
+        "31": [
+          0,
+          10
+        ],
+        "34": [
+          0,
+          326
+        ],
+        "35": [
+          0,
+          158
+        ],
+        "36": [
+          0,
+          25
+        ],
+        "37": [
+          0,
+          83
+        ],
+        "42": [
+          0,
+          135
+        ],
+        "43": [
+          0,
+          178
+        ],
+        "44": [
+          0,
+          464
+        ],
+        "45": [
+          0,
+          761
+        ],
+        "46": [
+          0,
+          390
+        ],
+        "47": [
+          0,
+          48
+        ],
+        "48": [
+          0,
+          23
+        ],
+        "49": [
+          0,
+          32
+        ],
+        "51": [
+          0,
+          299
+        ],
+        "52": [
+          0,
+          527
+        ],
+        "53": [
+          0,
+          80
+        ],
+        "55": [
+          0,
+          1
+        ],
+        "56": [
+          0,
+          217
+        ],
+        "57": [
+          0,
+          292
+        ],
+        "58": [
+          0,
+          114
+        ]
+      },
+      "weak_ci95": [
+        0.0,
+        0.0
+      ],
+      "below_3_5_db": {
+        "hits": 0,
+        "events": 10078,
+        "recall": 0.0
+      },
+      "below_6_25_db": {
+        "hits": 0,
+        "events": 18950,
+        "recall": 0.0
+      },
+      "isolated": {
+        "hits": 0,
+        "events": 13118,
+        "recall": 0.0
+      },
+      "single": {
+        "hits": 0,
+        "events": 774,
+        "recall": 0.0
+      },
+      "short": {
+        "hits": 0,
+        "events": 5959,
+        "recall": 0.0
+      },
+      "medium_duration": {
+        "hits": 0,
+        "events": 32501,
+        "recall": 0.0
+      },
+      "sustained": {
+        "hits": 0,
+        "events": 11969,
+        "recall": 0.0
+      },
+      "continuous": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 310,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 382,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 172,
+          "recall": 0.0
+        }
+      },
+      "efforts": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 1739,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 2152,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 935,
+          "recall": 0.0
+        }
+      },
+      "motion": {
+        "hits": 0,
+        "events": 27115,
+        "recall": 0.0
+      },
+      "onset_ms": [
+        null,
+        null
+      ],
+      "offset_ms": [
+        null,
+        null
+      ],
+      "onset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "offset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "missed": 50429,
+      "never_cleared": 0,
+      "cleared_early": 0,
+      "timed_offsets": 0,
+      "invalid_seconds": 6709.388,
+      "artifact_frames": 0,
+      "artifact_occupancy": null,
+      "artifact_motion_frames": 0,
+      "artifact_motion_occupancy": null,
+      "uncertain_weak_frames": 520280
+    },
+    "quality": {
+      "threshold": 85,
+      "rest": {
+        "alarms": 0,
+        "minutes": 3.9579166666666667,
+        "per_min": 0.0,
+        "false_fraction": 0.0,
+        "longest_ms": 0.0,
+        "upper95_per_min": 0.7568962476607616
+      },
+      "overall": {
+        "hits": 0,
+        "events": 50429,
+        "recall": 0.0
+      },
+      "precision": null,
+      "unscored_starts": 0,
+      "weak": {
+        "hits": 0,
+        "events": 12608,
+        "recall": 0.0
+      },
+      "weak_macro": 0.0,
+      "weak_worst": 0.0,
+      "weak_wearers": {
+        "0": [
+          0,
+          151
+        ],
+        "1": [
+          0,
+          441
+        ],
+        "2": [
+          0,
+          210
+        ],
+        "3": [
+          0,
+          329
+        ],
+        "5": [
+          0,
+          317
+        ],
+        "7": [
+          0,
+          326
+        ],
+        "8": [
+          0,
+          147
+        ],
+        "9": [
+          0,
+          122
+        ],
+        "10": [
+          0,
+          257
+        ],
+        "11": [
+          0,
+          179
+        ],
+        "12": [
+          0,
+          15
+        ],
+        "13": [
+          0,
+          22
+        ],
+        "14": [
+          0,
+          282
+        ],
+        "15": [
+          0,
+          412
+        ],
+        "16": [
+          0,
+          260
+        ],
+        "18": [
+          0,
+          3
+        ],
+        "19": [
+          0,
+          339
+        ],
+        "22": [
+          0,
+          673
+        ],
+        "24": [
+          0,
+          281
+        ],
+        "25": [
+          0,
+          314
+        ],
+        "27": [
+          0,
+          224
+        ],
+        "28": [
+          0,
+          368
+        ],
+        "29": [
+          0,
+          315
+        ],
+        "30": [
+          0,
+          2458
+        ],
+        "31": [
+          0,
+          10
+        ],
+        "34": [
+          0,
+          326
+        ],
+        "35": [
+          0,
+          158
+        ],
+        "36": [
+          0,
+          25
+        ],
+        "37": [
+          0,
+          83
+        ],
+        "42": [
+          0,
+          135
+        ],
+        "43": [
+          0,
+          178
+        ],
+        "44": [
+          0,
+          464
+        ],
+        "45": [
+          0,
+          761
+        ],
+        "46": [
+          0,
+          390
+        ],
+        "47": [
+          0,
+          48
+        ],
+        "48": [
+          0,
+          23
+        ],
+        "49": [
+          0,
+          32
+        ],
+        "51": [
+          0,
+          299
+        ],
+        "52": [
+          0,
+          527
+        ],
+        "53": [
+          0,
+          80
+        ],
+        "55": [
+          0,
+          1
+        ],
+        "56": [
+          0,
+          217
+        ],
+        "57": [
+          0,
+          292
+        ],
+        "58": [
+          0,
+          114
+        ]
+      },
+      "weak_ci95": [
+        0.0,
+        0.0
+      ],
+      "below_3_5_db": {
+        "hits": 0,
+        "events": 10078,
+        "recall": 0.0
+      },
+      "below_6_25_db": {
+        "hits": 0,
+        "events": 18950,
+        "recall": 0.0
+      },
+      "isolated": {
+        "hits": 0,
+        "events": 13118,
+        "recall": 0.0
+      },
+      "single": {
+        "hits": 0,
+        "events": 774,
+        "recall": 0.0
+      },
+      "short": {
+        "hits": 0,
+        "events": 5959,
+        "recall": 0.0
+      },
+      "medium_duration": {
+        "hits": 0,
+        "events": 32501,
+        "recall": 0.0
+      },
+      "sustained": {
+        "hits": 0,
+        "events": 11969,
+        "recall": 0.0
+      },
+      "continuous": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 310,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 382,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 172,
+          "recall": 0.0
+        }
+      },
+      "efforts": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 1739,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 2152,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 935,
+          "recall": 0.0
+        }
+      },
+      "motion": {
+        "hits": 0,
+        "events": 27115,
+        "recall": 0.0
+      },
+      "onset_ms": [
+        null,
+        null
+      ],
+      "offset_ms": [
+        null,
+        null
+      ],
+      "onset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "offset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "missed": 50429,
+      "never_cleared": 0,
+      "cleared_early": 0,
+      "timed_offsets": 0,
+      "invalid_seconds": 6721.583,
+      "artifact_frames": 0,
+      "artifact_occupancy": null,
+      "artifact_motion_frames": 0,
+      "artifact_motion_occupancy": null,
+      "uncertain_weak_frames": 520280
+    },
+    "filtered": {
+      "threshold": 85,
+      "rest": {
+        "alarms": 0,
+        "minutes": 3.9579166666666667,
+        "per_min": 0.0,
+        "false_fraction": 0.0,
+        "longest_ms": 0.0,
+        "upper95_per_min": 0.7568962476607616
+      },
+      "overall": {
+        "hits": 0,
+        "events": 50429,
+        "recall": 0.0
+      },
+      "precision": null,
+      "unscored_starts": 0,
+      "weak": {
+        "hits": 0,
+        "events": 12608,
+        "recall": 0.0
+      },
+      "weak_macro": 0.0,
+      "weak_worst": 0.0,
+      "weak_wearers": {
+        "0": [
+          0,
+          151
+        ],
+        "1": [
+          0,
+          441
+        ],
+        "2": [
+          0,
+          210
+        ],
+        "3": [
+          0,
+          329
+        ],
+        "5": [
+          0,
+          317
+        ],
+        "7": [
+          0,
+          326
+        ],
+        "8": [
+          0,
+          147
+        ],
+        "9": [
+          0,
+          122
+        ],
+        "10": [
+          0,
+          257
+        ],
+        "11": [
+          0,
+          179
+        ],
+        "12": [
+          0,
+          15
+        ],
+        "13": [
+          0,
+          22
+        ],
+        "14": [
+          0,
+          282
+        ],
+        "15": [
+          0,
+          412
+        ],
+        "16": [
+          0,
+          260
+        ],
+        "18": [
+          0,
+          3
+        ],
+        "19": [
+          0,
+          339
+        ],
+        "22": [
+          0,
+          673
+        ],
+        "24": [
+          0,
+          281
+        ],
+        "25": [
+          0,
+          314
+        ],
+        "27": [
+          0,
+          224
+        ],
+        "28": [
+          0,
+          368
+        ],
+        "29": [
+          0,
+          315
+        ],
+        "30": [
+          0,
+          2458
+        ],
+        "31": [
+          0,
+          10
+        ],
+        "34": [
+          0,
+          326
+        ],
+        "35": [
+          0,
+          158
+        ],
+        "36": [
+          0,
+          25
+        ],
+        "37": [
+          0,
+          83
+        ],
+        "42": [
+          0,
+          135
+        ],
+        "43": [
+          0,
+          178
+        ],
+        "44": [
+          0,
+          464
+        ],
+        "45": [
+          0,
+          761
+        ],
+        "46": [
+          0,
+          390
+        ],
+        "47": [
+          0,
+          48
+        ],
+        "48": [
+          0,
+          23
+        ],
+        "49": [
+          0,
+          32
+        ],
+        "51": [
+          0,
+          299
+        ],
+        "52": [
+          0,
+          527
+        ],
+        "53": [
+          0,
+          80
+        ],
+        "55": [
+          0,
+          1
+        ],
+        "56": [
+          0,
+          217
+        ],
+        "57": [
+          0,
+          292
+        ],
+        "58": [
+          0,
+          114
+        ]
+      },
+      "weak_ci95": [
+        0.0,
+        0.0
+      ],
+      "below_3_5_db": {
+        "hits": 0,
+        "events": 10078,
+        "recall": 0.0
+      },
+      "below_6_25_db": {
+        "hits": 0,
+        "events": 18950,
+        "recall": 0.0
+      },
+      "isolated": {
+        "hits": 0,
+        "events": 13118,
+        "recall": 0.0
+      },
+      "single": {
+        "hits": 0,
+        "events": 774,
+        "recall": 0.0
+      },
+      "short": {
+        "hits": 0,
+        "events": 5959,
+        "recall": 0.0
+      },
+      "medium_duration": {
+        "hits": 0,
+        "events": 32501,
+        "recall": 0.0
+      },
+      "sustained": {
+        "hits": 0,
+        "events": 11969,
+        "recall": 0.0
+      },
+      "continuous": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 310,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 382,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 172,
+          "recall": 0.0
+        }
+      },
+      "efforts": {
+        "SOFT_LONG_PRESS": {
+          "hits": 0,
+          "events": 1739,
+          "recall": 0.0
+        },
+        "MID_LONG_PRESS": {
+          "hits": 0,
+          "events": 2152,
+          "recall": 0.0
+        },
+        "STRONG_LONG_PRESS": {
+          "hits": 0,
+          "events": 935,
+          "recall": 0.0
+        }
+      },
+      "motion": {
+        "hits": 0,
+        "events": 27115,
+        "recall": 0.0
+      },
+      "onset_ms": [
+        null,
+        null
+      ],
+      "offset_ms": [
+        null,
+        null
+      ],
+      "onset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "offset_uncertainty_ms": [
+        0.0,
+        0.0
+      ],
+      "missed": 50429,
+      "never_cleared": 0,
+      "cleared_early": 0,
+      "timed_offsets": 0,
+      "invalid_seconds": 6709.388,
+      "artifact_frames": 0,
+      "artifact_occupancy": null,
+      "artifact_motion_frames": 0,
+      "artifact_motion_occupancy": null,
+      "uncertain_weak_frames": 520280
+    }
+  },
+  "stress": {
+    "TABLE": {
+      "frames": 4132,
+      "invalid": 506,
+      "above": 0
+    },
+    "DISCONNECTED": {
+      "frames": 19378,
+      "invalid": 3864,
+      "above": 317
+    },
+    "LOOSE": {
+      "frames": 19309,
+      "invalid": 4561,
+      "above": 665
+    },
+    "BAND": {
+      "frames": 33303,
+      "invalid": 19329,
+      "above": 2494
+    }
+  },
+  "teacher_development": {
+    "all": {
+      "active": 2170487,
+      "old_zero": 178455,
+      "old_below_point15": 696838,
+      "old_unusable": 151246
+    },
+    "below_3_5": {
+      "active": 408583,
+      "old_zero": 170761,
+      "old_below_point15": 376134,
+      "old_unusable": 30199
+    },
+    "below_6_25": {
+      "active": 960476,
+      "old_zero": 175826,
+      "old_below_point15": 686916,
+      "old_unusable": 69736
+    }
+  },
+  "reviewed": {
+    "status": "No independent labels. Reviewed-only control unavailable."
+  },
+  "v6": {
+    "protocol": "One simulated confirmed start per pointer interval >=400 ms, after 1.3 s warmup. Latest recorded PSD at each 150 Hz tick, scores truncated to percent. Fixed V6 release logic. First release relative to pointer-up. Early < -300 ms, late > +400 ms. Strict counts only 0 to +400 ms. Unobserved means no release before next start or recording end. Median and p90 include in-window and late releases only. The clean subset excludes trials with PSD older than 100 ms at any tick. Drag-and-drop is a motion proxy. Actual TAP detection and physical release time are unknown.",
+    "hz": 150,
+    "groups": {
+      "DRAG_AND_DROP": {
+        "trials": 143,
+        "early": 57,
+        "in_window": 23,
+        "strict": 20,
+        "late": 12,
+        "unobserved": 51,
+        "timed": 35,
+        "median_ms": 270.33333333333576,
+        "p90_ms": 1185.9333333333336,
+        "reasons": {
+          "guard": 26,
+          "quiet": 29,
+          "firm drop": 19,
+          "unobserved": 51,
+          "gradual": 18
+        }
+      },
+      "MID_LONG_PRESS": {
+        "trials": 54,
+        "early": 22,
+        "in_window": 10,
+        "strict": 7,
+        "late": 2,
+        "unobserved": 20,
+        "timed": 12,
+        "median_ms": 223.33333333333576,
+        "p90_ms": 471.06666666666683,
+        "reasons": {
+          "unobserved": 20,
+          "quiet": 12,
+          "firm drop": 16,
+          "guard": 2,
+          "gradual": 4
+        }
+      },
+      "SOFT_LONG_PRESS": {
+        "trials": 49,
+        "early": 29,
+        "in_window": 3,
+        "strict": 1,
+        "late": 3,
+        "unobserved": 14,
+        "timed": 6,
+        "median_ms": 367.5,
+        "p90_ms": 649.5,
+        "reasons": {
+          "unobserved": 14,
+          "quiet": 14,
+          "firm drop": 13,
+          "guard": 3,
+          "gradual": 5
+        }
+      },
+      "STRONG_LONG_PRESS": {
+        "trials": 48,
+        "early": 20,
+        "in_window": 16,
+        "strict": 11,
+        "late": 1,
+        "unobserved": 11,
+        "timed": 17,
+        "median_ms": 241.66666666666697,
+        "p90_ms": 378.7333333333358,
+        "reasons": {
+          "unobserved": 11,
+          "quiet": 14,
+          "firm drop": 11,
+          "gradual": 9,
+          "guard": 3
+        }
+      },
+      "MID_STRONG": {
+        "trials": 102,
+        "early": 42,
+        "in_window": 26,
+        "strict": 18,
+        "late": 3,
+        "unobserved": 31,
+        "timed": 29,
+        "median_ms": 241.66666666666697,
+        "p90_ms": 415.53333333333427,
+        "reasons": {
+          "unobserved": 31,
+          "quiet": 26,
+          "firm drop": 27,
+          "guard": 5,
+          "gradual": 13
+        }
+      }
+    },
+    "clean": {
+      "DRAG_AND_DROP": {
+        "trials": 140,
+        "early": 55,
+        "in_window": 22,
+        "strict": 19,
+        "late": 12,
+        "unobserved": 51,
+        "timed": 34,
+        "median_ms": 288.83333333333485,
+        "p90_ms": 1192.8666666666668,
+        "reasons": {
+          "guard": 26,
+          "quiet": 26,
+          "firm drop": 19,
+          "unobserved": 51,
+          "gradual": 18
+        }
+      },
+      "MID_LONG_PRESS": {
+        "trials": 45,
+        "early": 14,
+        "in_window": 9,
+        "strict": 6,
+        "late": 2,
+        "unobserved": 20,
+        "timed": 11,
+        "median_ms": 269.33333333333576,
+        "p90_ms": 479.0,
+        "reasons": {
+          "unobserved": 20,
+          "quiet": 5,
+          "firm drop": 15,
+          "guard": 2,
+          "gradual": 3
+        }
+      },
+      "SOFT_LONG_PRESS": {
+        "trials": 41,
+        "early": 21,
+        "in_window": 3,
+        "strict": 1,
+        "late": 3,
+        "unobserved": 14,
+        "timed": 6,
+        "median_ms": 367.5,
+        "p90_ms": 649.5,
+        "reasons": {
+          "unobserved": 14,
+          "quiet": 7,
+          "firm drop": 12,
+          "guard": 3,
+          "gradual": 5
+        }
+      },
+      "STRONG_LONG_PRESS": {
+        "trials": 36,
+        "early": 12,
+        "in_window": 12,
+        "strict": 10,
+        "late": 1,
+        "unobserved": 11,
+        "timed": 13,
+        "median_ms": 323.0,
+        "p90_ms": 387.13333333333577,
+        "reasons": {
+          "unobserved": 11,
+          "quiet": 7,
+          "firm drop": 9,
+          "gradual": 8,
+          "guard": 1
+        }
+      },
+      "MID_STRONG": {
+        "trials": 81,
+        "early": 26,
+        "in_window": 21,
+        "strict": 16,
+        "late": 3,
+        "unobserved": 31,
+        "timed": 24,
+        "median_ms": 296.1666666666679,
+        "p90_ms": 455.20000000000033,
+        "reasons": {
+          "unobserved": 31,
+          "quiet": 12,
+          "firm drop": 24,
+          "guard": 3,
+          "gradual": 11
+        }
+      }
+    },
+    "missed_start": null
+  }
+}

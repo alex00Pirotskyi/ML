@@ -35,6 +35,12 @@ Keep the optional one-time relaxed fit check separate. See the
 [fit-check pipeline](FIT_CHECK.md). Muscle activity and fit check share a worker
 lock. Finish one job before starting the other.
 
+### Experimental local activity detection
+
+Open [Muscle activity → V8](http://127.0.0.1:8765/muscle-activity/v8) for blind interval review, grouped training and threshold curves.
+The [V8 experiment](activity_v8/README.md) missed the sensitivity and false alarm goals. Keep the V7 default.
+V8 has a separate API, header, review history and `lp_activity_v8/` state.
+
 ## Resume existing runs
 
 Stop other workstation processes using the same directories. In the original
