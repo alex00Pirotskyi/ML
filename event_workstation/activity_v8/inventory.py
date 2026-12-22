@@ -44,12 +44,14 @@ def signatures(raw):
     return active[varied] @ a[:12]
 
 
-def read(path, raw):
+def read(path, raw, *, spectra_only=False):
     fields = (
         set(psd.RAW)
         | set(COUNTERS + DEVICE)
         | {"Timestamp", "MonotonicTimeUs", "psd_mean_applied", "PointerState"}
     )
+    if spectra_only:
+        fields.discard("PointerState")
     df = pd.read_csv(io.BytesIO(raw), usecols=fields.__contains__, low_memory=False)
     if "psd_mean_applied" in df and not df.psd_mean_applied.eq(0).all():
         raise ValueError("mean-subtracted PSD")
@@ -79,6 +81,8 @@ def read(path, raw):
         channel_minutes=(duration @ usable[:-1] / 60000).tolist(),
         minutes=float(duration @ usable[:-1].any(axis=1) / 60000),
     )
+    if spectra_only:
+        return meta, dict(t=t[ix], raw=codes, gap=limits)
     presses = labels.lp.presses(df.PointerState.to_numpy(), t) if "PointerState" in df else []
     return meta, dict(t=t[ix], raw=codes, gap=limits, presses=np.asarray(presses).reshape(-1, 2))
 

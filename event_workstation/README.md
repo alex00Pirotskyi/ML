@@ -37,6 +37,10 @@ lock. Finish one job before starting the other.
 
 ### Experimental local activity detection
 
+Open [V9 standalone muscle activity](http://127.0.0.1:8765/muscle-activity/v9) for the
+[local PSD study](activity_v9/README.md), blind review, grouped training and the experimental header.
+V9 uses the original function name and a different score scale. Use it for logging only.
+
 Open [Muscle activity → V8](http://127.0.0.1:8765/muscle-activity/v8) for blind interval review, grouped training and threshold curves.
 The [V8 experiment](activity_v8/README.md) missed the sensitivity and false alarm goals. Keep the V7 default.
 V8 has a separate API, header, review history and `lp_activity_v8/` state.

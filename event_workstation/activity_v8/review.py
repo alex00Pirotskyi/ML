@@ -16,7 +16,7 @@ def current(rows):
     return list({(r["sha"], r["channel"], r["event"], r["reviewer"]): r for r in rows}.values())
 
 
-def validate(row, task, rows):
+def validate(row, task, rows, *, schema=SCHEMA):
     if row["id"] != task["id"] or row["label"] not in CODES or row["channel"] not in (0, 1, 2):
         raise ValueError("Choose a clip, channel and label")
     for name in ("reviewer", "event", "reason"):
@@ -28,15 +28,15 @@ def validate(row, task, rows):
         raise ValueError("Use ordered times within this clip (ms)")
     if row["source"] not in ("human", "external") or row["confidence"] not in ("high", "medium", "low"):
         raise ValueError("Missing label provenance")
-    return dict(row, sha=task["sha"], schema=SCHEMA, revision=len(rows) + 1, saved=time.time())
+    return dict(row, sha=task["sha"], schema=schema, revision=len(rows) + 1, saved=time.time())
 
 
-def apply(m, a, rows):
+def apply(m, a, rows, *, schema=SCHEMA, proposal_fn=propose):
     if not rows:
         return a
     by_file = defaultdict(list)
     for r in current(rows):
-        if r["schema"] != SCHEMA:
+        if r["schema"] != schema:
             raise ValueError("Mismatched review schema")
         by_file[r["sha"]].append(r)
     y = a["y"].copy()
@@ -67,10 +67,10 @@ def apply(m, a, rows):
             manual[sl, c] |= outer
         ref = manual[sl] & (y[sl] == REST)
         if ref.any():
-            proposal = propose(a["raw"][sl], t, a["gap"][sl], ref)
+            proposal = proposal_fn(a["raw"][sl], t, a["gap"][sl], ref)
             z[sl] = proposal["z"]
             rise[sl] = proposal["rise"]
-            if r["fold"] and not r["stress"]:
+            if r["fold"] and not r["stress"] and not r.get("quiet", False):
                 y[sl] = np.where(manual[sl], y[sl], proposal["y"])
     return dict(a, y=y, z=z, rise=rise, manual=manual, conflict=conflict, boundary=boundary & ~conflict)
 

@@ -98,106 +98,8 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         return FileResponse(folder / file, filename=file, headers={"Cache-Control": "no-store"})
 
 
-    @app.post(base + "/jobs/{action}", dependencies=protected)
-    def launch(action: str):
-        if action not in ("run", "label", "train", "hold"):
-            raise HTTPException(404)
-        with jobs.mutex, jobs.lock.open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise HTTPException(409, "A fit or activity job is running")
-            if action in ("train", "hold"):
-                snapshot()
-            lp.atomic_json(state / "job.json", dict(schema=SCHEMA, status="running", stage="Starting"))
-            with (state / "job.log").open("wb") as log:
-                jobs.process = subprocess.Popen(
-                    [
-                        sys.executable,
-                        "-u",
-                        "-m",
-                        "event_workstation.activity_v8.pipeline",
-                        str(state),
-                        action,
-                    ],
-                    cwd=lp.ROOT,
-                    pass_fds=(lock.fileno(),),
-                    start_new_session=True,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    env={
-                        **os.environ,
-                        "OPENBLAS_NUM_THREADS": "1",
-                        "OMP_NUM_THREADS": "1",
-                        "OMP_WAIT_POLICY": "PASSIVE",
-                    },
-                )
-        return dict(started=action)
-
-    @app.get(base + "/clip", dependencies=protected)
-    def clip(reviewer: str = "", index: int = -1):
-        root, _, rows, s = snapshot()
-        tasks = lp.read_json(root / "queue.json")
-        if not tasks:
-            raise HTTPException(409, "Empty review queue")
-        own = [r for r in review.current(rows) if r["reviewer"] == reviewer.strip() and reviewer.strip()]
-        done = {r["id"] for r in own}
-        if index < 0:
-            index = next((i for i, t in enumerate(tasks) if t["id"] not in done), 0)
-        index %= len(tasks)
-        task = tasks[index]
-        # Reveal peer decisions only after this reviewer has committed a first pass.
-        peers = (
-            [
-                r
-                for r in review.current(rows)
-                if r["id"] == task["id"] and r["reviewer"] != reviewer.strip()
-            ]
-            if task["id"] in done
-            else []
-        )
-        return dict(
-            review.trace(*labels.open_cache(root), task),
-            index=index,
-            count=len(tasks),
-            peers=peers,
-            completed=len(done),
-            queue=s["queue_sha"],
-            revision=len(rows),
-            own=[r for r in own if r["id"] == task["id"]],
-        )
-
-    @app.post(base + "/review", dependencies=protected)
-    def save(body: Decision):
-        with (state / "review.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            root, path, rows, s = snapshot()
-            if body.queue != s["queue_sha"] or body.revision != len(rows):
-                raise HTTPException(409, "Review changed. Reload this clip before saving.")
-            task = next((t for t in lp.read_json(root / "queue.json") if t["id"] == body.id), None)
-            if not task:
-                raise HTTPException(404)
-            try:
-                row = review.validate(body.model_dump(), task, rows)
-            except ValueError as exc:
-                raise HTTPException(422, str(exc)) from exc
-            m, a = labels.open_cache(root)
-            r = next(r for r in m["records"] if r["sha"] == task["sha"])
-            t = a["t"][r["offset"] : r["offset"] + r["frames"]]
-            if not np.any((t >= body.start) & (t <= body.end)):
-                raise HTTPException(422, "The interval contains no fresh frames")
-            rows.append(row)
-            lp.atomic_json(path, rows)
-            return dict(revision=len(rows))
-
-    @app.get(base + "/snapshot/{file}", dependencies=protected)
-    def data(file: str):
-        root, path, rows, _ = snapshot()
-        if file == "reviews.json":
-            return rows
-        if file != "manifest.json":
-            raise HTTPException(404)
-        return FileResponse(root / file, filename=file)
+    register_review(app, base, protected, state, snapshot, jobs, labels.open_cache, SCHEMA,
+                    "event_workstation.activity_v8.pipeline", ("run", "label", "train", "hold"))
 
     @app.get(base + "/runs/{run}/miss/{case}", dependencies=protected)
     def miss(run: str, case: int):
@@ -253,3 +155,107 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
             filename=file,
             headers={"Cache-Control": "no-store", "X-LP-Activity-Pipeline": SCHEMA},
         )
+
+
+def register_review(app, base, protected, state, snapshot, jobs, open_cache, schema, worker, actions, decision_type=Decision):
+    """Share job locking and blind review while keeping model data separate."""
+    @app.post(base + "/jobs/{action}", dependencies=protected)
+    def launch(action: str):
+        if action not in actions:
+            raise HTTPException(404)
+        with jobs.mutex, jobs.lock.open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise HTTPException(409, "A fit or activity job is running")
+            if action in ("train", "hold"):
+                snapshot()
+            lp.atomic_json(state / "job.json", dict(schema=schema, status="running", stage="Starting"))
+            with (state / "job.log").open("wb") as log:
+                jobs.process = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-u",
+                        "-m",
+                        worker,
+                        str(state),
+                        action,
+                    ],
+                    cwd=lp.ROOT,
+                    pass_fds=(lock.fileno(),),
+                    start_new_session=True,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    env={
+                        **os.environ,
+                        "OPENBLAS_NUM_THREADS": "1",
+                        "OMP_NUM_THREADS": "1",
+                        "OMP_WAIT_POLICY": "PASSIVE",
+                    },
+                )
+        return dict(started=action)
+
+    @app.get(base + "/clip", dependencies=protected)
+    def clip(reviewer: str = "", index: int = -1):
+        root, _, rows, s = snapshot()
+        tasks = lp.read_json(root / "queue.json")
+        if not tasks:
+            raise HTTPException(409, "Empty review queue")
+        own = [r for r in review.current(rows) if r["reviewer"] == reviewer.strip() and reviewer.strip()]
+        done = {r["id"] for r in own}
+        if index < 0:
+            index = next((i for i, t in enumerate(tasks) if t["id"] not in done), 0)
+        index %= len(tasks)
+        task = tasks[index]
+        # Reveal peer decisions only after this reviewer has committed a first pass.
+        peers = (
+            [
+                r
+                for r in review.current(rows)
+                if r["id"] == task["id"] and r["reviewer"] != reviewer.strip()
+            ]
+            if task["id"] in done
+            else []
+        )
+        return dict(
+            review.trace(*open_cache(root), task),
+            index=index,
+            count=len(tasks),
+            peers=peers,
+            completed=len(done),
+            queue=s["queue_sha"],
+            revision=len(rows),
+            own=[r for r in own if r["id"] == task["id"]],
+        )
+
+    @app.post(base + "/review", dependencies=protected)
+    def save(body: decision_type):
+        with (state / "review.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            root, path, rows, s = snapshot()
+            if body.queue != s["queue_sha"] or body.revision != len(rows):
+                raise HTTPException(409, "Review changed. Reload this clip before saving.")
+            task = next((t for t in lp.read_json(root / "queue.json") if t["id"] == body.id), None)
+            if not task:
+                raise HTTPException(404)
+            try:
+                row = review.validate(body.model_dump(), task, rows, schema=schema)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            m, a = open_cache(root)
+            r = next(r for r in m["records"] if r["sha"] == task["sha"])
+            t = a["t"][r["offset"] : r["offset"] + r["frames"]]
+            if not np.any((t >= body.start) & (t <= body.end)):
+                raise HTTPException(422, "The interval contains no fresh frames")
+            rows.append(row)
+            lp.atomic_json(path, rows)
+            return dict(revision=len(rows))
+
+    @app.get(base + "/snapshot/{file}", dependencies=protected)
+    def data(file: str):
+        root, path, rows, _ = snapshot()
+        if file == "reviews.json":
+            return rows
+        if file not in ("manifest.json", "queue.json"):
+            raise HTTPException(404)
+        return FileResponse(root / file, filename=file)

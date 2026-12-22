@@ -202,8 +202,10 @@ def reference_header():
 
 def register(app, directory, protected, no_auth, *, show_v2):
     from .activity_v8 import web as detection
+    from .activity_v9 import web as local
     jobs = LPActivityJobs(directory)
     detection.register(app, directory, protected, no_auth, jobs, show_v2)
+    local.register(app, directory, protected, no_auth, jobs, show_v2)
 
     @app.get("/muscle-activity", response_class=HTMLResponse)
     def lp_activity_home():
