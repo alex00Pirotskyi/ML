@@ -157,10 +157,17 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         )
 
 
-def register_review(app, base, protected, state, snapshot, jobs, open_cache, schema, worker, actions, decision_type=Decision):
+class JobOptions(BaseModel):
+    trials: int | None = Field(default=None, ge=1, le=100000, strict=True)
+
+
+def register_review(
+    app, base, protected, state, snapshot, jobs, open_cache, schema, worker, actions,
+    decision_type=Decision, *, trial_default=None, snapshot_view=None, job_schema=None,
+):
     """Share job locking and blind review while keeping model data separate."""
     @app.post(base + "/jobs/{action}", dependencies=protected)
-    def launch(action: str):
+    def launch(action: str, options: JobOptions | None = None):
         if action not in actions:
             raise HTTPException(404)
         with jobs.mutex, jobs.lock.open("a") as lock:
@@ -170,7 +177,13 @@ def register_review(app, base, protected, state, snapshot, jobs, open_cache, sch
                 raise HTTPException(409, "A fit or activity job is running")
             if action in ("train", "hold"):
                 snapshot()
-            lp.atomic_json(state / "job.json", dict(schema=schema, status="running", stage="Starting"))
+            extra = []
+            config = {}
+            if trial_default is not None and action in ("train", "run"):
+                trials = options.trials if options and options.trials is not None else trial_default
+                extra = ["--trials", str(trials)]
+                config["trials"] = trials
+            lp.atomic_json(state / "job.json", dict(schema=job_schema or schema, status="running", stage="Starting", **config))
             with (state / "job.log").open("wb") as log:
                 jobs.process = subprocess.Popen(
                     [
@@ -180,6 +193,7 @@ def register_review(app, base, protected, state, snapshot, jobs, open_cache, sch
                         worker,
                         str(state),
                         action,
+                        *extra,
                     ],
                     cwd=lp.ROOT,
                     pass_fds=(lock.fileno(),),
@@ -193,7 +207,7 @@ def register_review(app, base, protected, state, snapshot, jobs, open_cache, sch
                         "OMP_WAIT_POLICY": "PASSIVE",
                     },
                 )
-        return dict(started=action)
+        return dict(started=action, **config)
 
     @app.get(base + "/clip", dependencies=protected)
     def clip(reviewer: str = "", index: int = -1):
@@ -258,4 +272,6 @@ def register_review(app, base, protected, state, snapshot, jobs, open_cache, sch
             return rows
         if file not in ("manifest.json", "queue.json"):
             raise HTTPException(404)
+        if snapshot_view is not None:
+            return snapshot_view(root, file)
         return FileResponse(root / file, filename=file)

@@ -9,7 +9,7 @@ from ..activity_v8.labels import ACTIVE, REST, UNCERTAIN, INVALID, ARTIFACT, spa
 from ..activity_v8.inventory import fingerprint
 from ..activity_v8.encoder import breaks
 from .. import lp_activity as lp
-from . import SCHEMA, FEATURES, TEACHER, SEED
+from . import SCHEMA, FEATURES, TEACHER, SEED, data as sources
 
 FIELDS = {name: spec for name, spec in base.FIELDS.items() if name not in ("x", "valid")}
 VERSION = (SCHEMA, TEACHER, FEATURES)
@@ -60,12 +60,13 @@ def load(folder):
     for k, (dtype, dims) in FIELDS.items():
         if a[k].shape != (m["frames"], *dims) or a[k].dtype != np.dtype(dtype):
             raise ValueError("Incompatible V9 array " + k)
-    return m, a
+    return sources.partition(m), a
 
 
 def prepare(folder, progress=print):
     m = lp.read_json(folder / "inventory.json", {})
     check(m)
+    m = sources.partition(m)
     records = m["records"]
     n = sum(r["frames"] for r in records)
     a = {

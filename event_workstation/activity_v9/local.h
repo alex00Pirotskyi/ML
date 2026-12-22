@@ -1,12 +1,11 @@
 /* Every persistent field belongs to a single electrode. */
 #define MA9_WARM 32
-#define MA9_DIM 32
+#define MA9_DIM 100
 typedef struct {
     float init[4][MA9_WARM], center[4], scale[4], fast, slow, last;
-    uint8_t used;
-#ifdef MA9_COMPARISON
+    float history[9][6];
+    uint8_t used, head;
     lp_psd_channel_t prior;
-#endif
 } ma9_local;
 
 static inline float ma9_abs(float x){return x<0.f?-x:x;}
@@ -22,6 +21,48 @@ static inline float ma9_median(float *v){
     }
     return .5f*(v[15]+v[16]);
 }
+/* Causal per-electrode log-PSD differences. Seed missing lags with the first
+ * fresh observation and fill the ring during the 32-spectrum warmup. */
+static inline void ma9_history(ma9_local *s, const uint16_t *raw, const float x[4], float db, float *f){
+    unsigned head=s->used ? (s->head+1u)%9u : 0u;
+    float *now=s->history[head];
+    now[0]=lp_psd_db(raw[0]);
+    for(unsigned b=1;b<5;b++) now[b]=x[b-1];
+    now[5]=db;
+    s->head=(uint8_t)head;
+    if(s->used<MA9_WARM) return;
+    unsigned k=32;
+    for(unsigned b=0;b<5;b++) f[k++]=now[b];
+    for(unsigned b=0;b<4;b++) f[k++]=x[b]-s->center[b];
+    for(unsigned b=0;b<4;b++) f[k++]=s->scale[b];
+    for(unsigned b=0;b<4;b++) for(unsigned j=b+1;j<4;j++) f[k++]=x[j]-x[b];
+    for(unsigned lag=1;lag<=8;lag*=2){
+        const float *old=s->history[(head+9u-lag)%9u];
+        for(unsigned b=0;b<6;b++) f[k++]=now[b]-old[b];
+        f[k++]=(db-old[5])/(1.f+ma9_abs(db)+ma9_abs(old[5]));
+    }
+    float sum=0.f,sq=0.f,lo=db,hi=db,change=0.f,last=db;
+    for(unsigned i=0;i<9;i++){
+        float v=s->history[(head+9u-i)%9u][5];
+        sum+=v;
+        sq+=v*v;
+        if(v<lo)lo=v;
+        if(v>hi)hi=v;
+        change+=ma9_abs(v-last);
+        last=v;
+        if(i==2 || i==4 || i==8){
+            float mean=sum/(i+1u);
+            f[k++]=mean;
+            f[k++]=ma9_limit(sq/(i+1u)-mean*mean,0.f,10000.f);
+            f[k++]=hi-lo;
+            f[k++]=db-lo;
+            f[k++]=hi-db;
+            f[k++]=db-mean;
+            f[k++]=change/i;
+        }
+    }
+}
+
 static inline int ma9_encode(ma9_local *s,const uint16_t *raw,float *f){
     float x[4];
     int clipped=raw[0]==65535;
@@ -32,15 +73,12 @@ static inline int ma9_encode(ma9_local *s,const uint16_t *raw,float *f){
     float db=((x[0]+x[3])+2.f*(x[1]+x[2]))/6.f;
     if(clipped || db<=-23.f){
         s->used=0;
-#ifdef MA9_COMPARISON
         s->prior.count=0;
         for(unsigned j=0;j<LP_PSD_BINS;j++)s->prior.hist[j]=0;
-#endif
         return 0;
     }
-#ifdef MA9_COMPARISON
+    ma9_history(s,raw,x,db,f);
     lp_psd_update(&s->prior,raw,f,0);
-#endif
     if(s->used<MA9_WARM){
         for(unsigned b=0;b<4;b++)s->init[b][s->used]=x[b];
         if(++s->used==MA9_WARM){

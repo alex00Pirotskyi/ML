@@ -12,6 +12,41 @@ from ..activity_v8.inventory import BAD_BAND, STRESS, signatures, fingerprint, r
 from . import SCHEMA, TEACHER, FEATURES, SEED
 
 
+def file_fold(sha):
+    """One stable split per decompressed recording. No filename or wearer input."""
+    return int(sha[:16], 16) % 5
+
+
+def partition(manifest):
+    # Reassign older raw snapshots before any review application or training.
+    records = [dict(r, fold=file_fold(r["sha"])) for r in manifest["records"]]
+    if len({r["sha"] for r in records}) != len(records):
+        raise ValueError("Duplicate files in snapshot")
+    return dict(manifest, records=records, split="sha256-file-v1")
+
+
+def fold_summary(m):
+    folds = {}
+    for f in range(5):
+        rows = [r for r in m["records"] if r["fold"] == f]
+        folds[str(f)] = dict(
+            files=len(rows),
+            diagnostics=sum(r["stress"] for r in rows),
+            frames=sum(r["frames"] for r in rows),
+            sha256=fingerprint([r["sha"] for r in rows]),
+        )
+    return folds
+
+
+def snapshot_view(root, file):
+    """Expose the file split without changing an existing review journal's key."""
+    queue = [dict(t, fold=file_fold(t["sha"])) for t in lp.read_json(root / "queue.json")]
+    if file == "queue.json":
+        return queue
+    m = partition(lp.read_json(root / "manifest.json"))
+    return dict(m, source_queue_id=m["queue_id"], queue_id=fingerprint(queue))
+
+
 def sources(repo):
     for name in (
         "DATA/DATA_LONG_PRESS",
@@ -78,7 +113,7 @@ def inventory(folder, repo=lp.ROOT, progress=lambda *a: None):
                 sha=key,
                 user=user,
                 session=session,
-                fold=old.participant_fold(user),
+                fold=file_fold(key),
                 path=path,
                 hand=hand[1].lower() if hand else None,
                 pose=pose[1].lower() if pose else None,

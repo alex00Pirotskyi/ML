@@ -1,238 +1,298 @@
-"""Grouped development fits. Targets are local intervals and every classifier shares weights across electrodes."""
+"""Fold-local recursive elimination, Optuna search and shared PSD regression."""
+
+import os
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
-from .. import lp_activity as lp
-from ..activity_v8.models import layout
-from ..activity_v8.oracle import decode
-from . import SEED, encoder
-from .labels import ACTIVE, REST, ARTIFACT, spans
+import optuna
+import export_plus as EX
 
-SPECS = {
-    "existing": list(range(16)),
-    "normalized": list(range(16, 24)),
-    "dynamics": list(range(16, 32)),
-    "augmented": list(range(16, 32)),
-    "dual_reference": [0, 1, 4, 5, 8, 9, 10, 11] + list(range(16, 24)),
-}
+from .. import activity_training as common, lp_activity as lp
+from . import SEED, encoder, metrics
+from .labels import ACTIVE, REST, ARTIFACT
+
 FOLDS = (1, 2, 3, 4)
+WIDTHS = (12, 24, 40, 64)
+MAX_BYTES = 20480
+TREE_BUDGET = MAX_BYTES - 5120  # Reserve flash for the streaming encoder and prediction code.
+
+
+def threads():
+    return max(1, int(os.environ.get("LP_ACTIVITY_THREADS", min(8, os.cpu_count() or 1))))
 
 
 def index(m, a):
-    meta = layout(m)
-    for key in ("quiet", "reverse", "counted"):
-        meta[key] = np.zeros(len(a["t"]), bool)
-    reset = meta["reset"] = np.zeros(len(a["t"]), bool)
-    for r in m["records"]:
-        i = r["offset"]
-        sl = slice(i, i + r["frames"])
+    n = len(a["t"])
+    meta = {k: np.zeros(n, bool) for k in ("quiet", "reverse", "counted", "reset", "stress")}
+    for key in ("file", "protocol", "fold"):
+        meta[key] = np.empty(n, "i4")
+    meta["kinds"] = sorted({r["kind"] for r in m["records"]})
+    start = 0
+    for fid, r in enumerate(m["records"]):
+        if r["offset"] != start:
+            raise ValueError("Recording offsets differ from the snapshot")
+        sl = slice(start, start + r["frames"])
+        start += r["frames"]
+        meta["file"][sl] = fid
+        meta["protocol"][sl] = meta["kinds"].index(r["kind"])
+        meta["fold"][sl] = r["fold"]
+        meta["stress"][sl] = r["stress"]
         meta["quiet"][sl] = r["quiet"]
         meta["reverse"][sl] = r["pose"] == "reverse"
         meta["counted"][sl] = r["clock"] != "changed PSD"
         dt = np.diff(a["t"][sl])
-        reset[sl] = np.r_[True, (dt <= 0) | (dt > 150)] | (a["gap"][sl] & meta["counted"][sl])
+        meta["reset"][sl] = np.r_[True, (dt <= 0) | (dt > 150)] | (a["gap"][sl] & meta["counted"][sl])
+    if start != n:
+        raise ValueError("Incomplete file index")
     return meta
 
 
-def pool(m, a, valid):
-    rng = np.random.default_rng(SEED)
-    ids = []
-    labels = []
-    mass = []
-    for r in m["records"]:
-        if r["fold"] == 0 or (r["stress"] and "manual" not in a):
-            continue
-        i = r["offset"]
-        sl = slice(i, i + r["frames"])
-        y = a["y"][sl].copy()
-        if r["stress"]:
-            y[y != ARTIFACT] = -1
-        y[y == ARTIFACT] = REST
-        y[valid[sl] == 0] = -1
-        event_rows = []
-        for c in range(3):
-            for label in (REST, ACTIVE):
-                for b, e in spans(y[:, c] == label, a["gap"][sl]):
-                    # Keep both edges and all short bursts. Every event has equal total mass.
-                    pos = np.unique(np.r_[b, e - 1, rng.integers(b, e, size=min(4, e - b))])
-                    event_rows.append(((i + pos) * 3 + c, label))
-        if not event_rows:
-            continue
-        for ix, label in event_rows:
-            ids.extend(ix)
-            labels.extend([label] * len(ix))
-            mass.extend([1.0 / (len(ix) * len(event_rows))] * len(ix))
-    return np.array(ids, int), np.array(labels, "i1"), np.asarray(mass)
-
-
-def statistics(m, a):
-    # Only local automatic or reviewed rest can set the perturbation limits.
-    rows = []
-    for k, r in enumerate(m["records"]):
-        if not r["fold"] or r["stress"]:
-            continue
-        j = r["offset"]
-        sl = slice(j, j + r["frames"])
-        for c in range(3):
-            rest = a["y"][sl, c] == REST
-            if rest.sum() < 20:
-                continue
-            x = decode(a["raw"][sl, c, 1:][rest])
-            center = np.median(x, axis=0)
-            spread = 1.4826 * np.median(abs(x - center), axis=0)
-            drift = abs(np.median(x[-10:]) - np.median(x[:10]))
-            rows.append((k, c, r["user"], center, spread, drift))
-    return rows
-
-
-def limits(stats, records):
-    grouped = {}
-    noise = []
-    drift = []
-    for k, c, user, center, spread, d in stats:
-        if k not in records:
-            continue
-        grouped.setdefault((user, c), []).append(center)
-        noise.append(spread)
-        drift.append(d)
-    diffs = np.vstack([np.diff(x, axis=0) for x in grouped.values() if len(x) > 1])
-    common = diffs.mean(1)
-    return dict(
-        gain=float(np.percentile(abs(common), 75)),
-        band=float(np.percentile(abs(diffs - common[:, None]), 75)),
-        noise=float(np.percentile(noise, 50)),
-        drift=float(np.percentile(drift, 75)),
-    )
-
-
-def perturb(raw, centers, bounds, rng):
-    db = decode(raw[:, :, 1:])
-    rand = lambda shape: rng.uniform(-1, 1, shape).astype("f4")
-    gain = rand((1, 3, 1)) * bounds["gain"]
-    tilt = rand((1, 3, 4)) * bounds["band"]
-    noise = rand(db.shape) * bounds["noise"]
-    drift = rand((1, 3, 1)) * bounds["drift"] * np.linspace(0, 1, len(raw), dtype="f4")[:, None, None]
-    # Attenuate the power above rest in one or more bands by at most the
-    # measured inter-session variation, instead of shifting target labels.
-    loss = rng.uniform(0, bounds["band"], size=(1, 3, 4)).astype("f4")
-    contracted = centers + (db - centers) * np.power(10.0, -loss / 10.0)
-    altered = contracted + gain + tilt + noise + drift
-    out = raw.copy()
-    out[:, :, 1:] = np.rint(10000 * np.log10(0.999 + 10 ** (altered / 10.0))).clip(0, 65535).astype("u2")
-    valid = (raw.max(2) < 65535) & (db.mean(2) > -23)
-    out[~valid] = raw[~valid]
-    return out, (contracted + noise - centers).mean(2)
-
-
-def augment(m, a, meta, stats, records, pool, bounds):
-    ids, y, w = pool
-    rng = np.random.default_rng(SEED)
-    centers = {}
-    for k, c, _, mu, _, _ in stats:
-        if k in records:
-            centers.setdefault(k, np.full((3, 4), np.nan, "f4"))[c] = mu
-    xs = []
-    ix = []
-    for k, values in centers.items():
-        r = m["records"][k]
-        i = r["offset"]
-        j = i + r["frames"]
-        sl = slice(i, j)
-        b, e = ids.searchsorted([3 * i, 3 * j])
-        if b == e:
-            continue
-        raw, delta = perturb(a["raw"][sl], np.nan_to_num(values), bounds, rng)
-        x, valid = encoder.encode(raw, meta["reset"][sl], meta["counted"][sl])
-        ok = (valid > 0) & np.isfinite(values[:, 0])[None, :]
-        at = ids[b:e] - 3 * i
-        # Reject ambiguous attenuated responses, perturbed nonquiet negatives,
-        # and invalid examples. Never perturb adjudicated artifacts as rest.
-        dy = delta.ravel()[at]
-        keep = ok.ravel()[at] & np.where(y[b:e] == 1, dy > 0.65, abs(dy) < 1.0)
-        keep &= a["y"][sl].ravel()[at] != ARTIFACT
-        if keep.any():
-            ix.append(np.arange(b, e)[keep])
-            xs.append(x.reshape(-1, 32)[at[keep]])
-    if not ix:
-        raise ValueError("Insufficient quiet references for perturbation")
-    return np.concatenate(ix), np.vstack(xs)
-
-
-def predict(model, x):
-    z = np.full(len(x), model["bias"], "f4")
-    for key, w in zip(model["inputs"], model["weights"]):
-        z += np.float32(w) * x[:, key]
-    return np.float32(0.5) + np.float32(0.5) * z / (np.float32(4.0) + np.abs(z))
-
-
-def fit(x, pool, meta, use, features, extra=None):
-    ids, y, w = pool
-    keep = use[ids // 3]
-    ix = np.flatnonzero(keep)
-    xx = x.reshape(-1, 32)[ids[ix]][:, features]
-    if extra is not None:
-        add, aug = extra
-        assert keep[add].all()
-        xx = np.vstack((xx, aug[:, features]))
-        ix = np.r_[ix, add]
-    balance = w[ix] / np.bincount(ix, minlength=len(ids))[ix]
-    owner = meta["person"][ids[ix] // 3]
-    balance /= np.bincount(owner, weights=balance)[owner]
-    balance /= np.bincount(y[ix], weights=balance)[y[ix]]
-    clf = LogisticRegression(C=0.1, max_iter=600, random_state=SEED)
-    clf.fit(xx, y[ix], sample_weight=balance / balance.mean())
-    return dict(
-        inputs=features,
-        weights=clf.coef_[0].astype("f4").tolist(),
-        bias=float(np.float32(clf.intercept_[0])),
-        training_rows=len(ix),
-    )
-
-
-def fit_partition(m, a, meta, x, valid, training, stats, use, test, folder):
-    allowed = set(np.unique(meta["file"][use]))
-    bounds = limits(stats, allowed)
-    extra = augment(m, a, meta, stats, allowed, training, bounds)
+def targets(a, v):
+    """Local activation evidence, with uncertainty masked. No cue or gesture input."""
+    y = a["y"]
+    out = np.full(y.shape, -1, "f4")
+    active = y == ACTIVE
+    out[active] = -np.expm1(-0.5 * np.maximum(a["z"][active], 0))
     if "manual" in a:
-        # Adjudicated artifacts on the training wearers are hard negatives.
-        # Do not expose held-out wearers or poses via the diagnostic set.
-        artifacts = (meta["fold"] < 0) & (a["y"] == ARTIFACT).any(1)
-        artifacts &= np.isin(meta["person"], np.unique(meta["person"][use]))
-        if not meta["reverse"][use].any():
-            artifacts &= ~meta["reverse"]
-        use = use | artifacts
-    models = {}
-    values = {}
-    xval = x[test].reshape(-1, 32)
-    for name, features in SPECS.items():
-        model = fit(x, training, meta, use, features, extra if name == "augmented" else None)
-        models[name] = model
-        values[name] = np.where(valid[test] > 0, predict(model, xval).reshape(-1, 3), -1.0)
-    lp.atomic_json(folder.with_suffix(".json"), dict(bounds=bounds, models=models))
-    np.savez(folder.with_suffix(".npz"), idx=np.flatnonzero(test), **values)
+        out[active & a["manual"]] = 1.0
+    out[(y == REST) | (y == ARTIFACT)] = 0.0
+    out[v == 0] = -1.0
+    return out.ravel()
 
 
-def prepare(m, a, folder, progress=print):
-    folder.mkdir(exist_ok=True, parents=True)
-    meta = index(m, a)
-    x, valid = encoder.encode(a["raw"], meta["reset"], meta["counted"])
-    training = pool(m, a, valid)
-    order = training[0].argsort()
-    training = tuple(arr[order] for arr in training)
-    stats = statistics(m, a)
-    dev = meta["fold"] > 0
+def samples(m, a, y):
+    """Uniform per-file cap for the search. Keep every reviewed training row."""
+    rng = np.random.default_rng(SEED)
+    selected = []
+    for r in m["records"]:
+        if r["fold"] == 0:
+            continue
+        start = 3 * r["offset"]
+        sl = slice(start, start + 3 * r["frames"])
+        eligible = y[sl] >= 0
+        if "manual" in a:
+            manual = a["manual"].reshape(-1)[sl]
+            selected.append(start + np.flatnonzero(eligible & manual))
+            eligible &= ~manual
+        ids = np.flatnonzero(eligible)
+        if len(ids) > 48:
+            ids = rng.choice(ids, 48, replace=False)
+        selected.append(start + ids)
+    return np.sort(np.concatenate(selected))
+
+
+def weights(y, files, weak_boost):
+    # Equal file mass, then equal active and quiet mass. Apply weak emphasis
+    # after balancing so the hyperparameter cannot cancel out.
+    pos = y > 0
+    if not pos.any() or pos.all():
+        raise ValueError("Need quiet and active training files")
+    w = 1.0 / np.bincount(files)[files]
+    w /= np.bincount(pos.astype(int), weights=w)[pos.astype(int)]
+    w[pos & (y < 0.60)] *= weak_boost
+    return (w / w.mean()).astype("f4")
+
+
+def parameters(p, budget=TREE_BUDGET):
+    leaves = p["num_leaves"]
+    # export_plus packs <=32-leaf LightGBM trees at six bytes per node.
+    cap = budget // (6 * (2 * leaves - 1) + 2)
+    return dict(
+        n_estimators=max(1, int(cap * p["capacity"])),
+        **{
+            k: p[k]
+            for k in (
+                "num_leaves",
+                "learning_rate",
+                "min_child_samples",
+                "reg_lambda",
+                "colsample_bytree",
+            )
+        },
+    )
+
+
+def weak_evaluation(bench):
+    if bench.cut is None or bench.rest_time <= 0:
+        raise ValueError("Need active intervals and quiet exposure on development files")
+    weak = (bench.strength <= bench.cut) | bench.faint
+    owner = bench.owner[weak]
+    mass = 1.0 / np.bincount(owner)[owner]
+    length = bench.length[weak]
+    offsets = np.cumsum(length) - length
+    cells = np.repeat(bench.b[weak] - offsets, length) + np.arange(length.sum())
+
+    def flatten(i):
+        return 3 * bench.idx[i % bench.n] + i // bench.n
+
+    rows = np.r_[flatten(cells), flatten(np.flatnonzero(bench.rest))]
+
+    def score(pred):
+        q = metrics.quantize(pred)
+        peak = np.maximum.reduceat(q[: len(cells)], offsets)
+        quiet = q[len(cells) :]
+        exposure = np.bincount(quiet + 1, weights=bench.dt[bench.rest], minlength=102)
+        occupancy = np.r_[np.cumsum(exposure[:0:-1])[::-1], 0] / bench.rest_time
+        recall = []
+        for limit in metrics.BUDGETS:
+            t = np.flatnonzero(occupancy <= limit / 100)[0]
+            recall.append(float(np.average(peak >= t, weights=mass)))
+        return recall
+
+    return rows, score
+
+
+def search(m, a, meta, x, v, y, folder, trials, reviewed, progress):
+    if not 1 <= trials <= 100000:
+        raise ValueError("Invalid Optuna trial count")
+    flat = x.reshape(-1, encoder.DIM)
+    sample = samples(m, a, y)
+    sx = flat[sample]
+    sy = y[sample]
+    files = meta["file"][sample // 3]
+    fold = meta["fold"][sample // 3]
+    if set(np.unique(fold)) != set(FOLDS):
+        raise ValueError("Need labelled files in each development fold")
+    dev = np.flatnonzero((meta["fold"] > 0) & ~meta["stress"])
+    bench = metrics.Local(a, meta, dev, reviewed)
+    score_rows, score = weak_evaluation(bench)
+    cut = bench.cut
+    all_rows = np.r_[sample, score_rows]
+    check_x = flat[all_rows]
+    check_fold = meta["fold"][all_rows // 3]
+    available = v.ravel()[all_rows].astype(bool)
+    if not np.isin(check_fold, FOLDS).all():
+        raise ValueError("Reserved file entered model selection")
+    splits = []
+    rfe = {}
     for f in FOLDS:
-        progress("Wearer held out", f, 4)
-        fit_partition(
-            m,
-            a,
-            meta,
-            x,
-            valid,
-            training,
-            stats,
-            dev & (meta["fold"] != f),
-            meta["fold"] == f,
-            folder / str(f),
+        progress("RFE · file fold", f, len(FOLDS))
+        tr = np.flatnonzero(fold != f)
+        va = np.flatnonzero(check_fold == f)
+        w = weights(sy[tr], files[tr], 1.0)
+        choices = common.eliminate(sx[tr], sy[tr], w, WIDTHS, threads())
+        rfe[str(f)] = {str(width): idx.tolist() for width, idx in choices.items()}
+        splits.append((tr, va, choices))
+    lp.atomic_json(folder / "fold_rfe.json", rfe)
+
+    def objective(trial):
+        width = trial.suggest_categorical("width", WIDTHS)
+        trial.suggest_int("num_leaves", 7, 31)
+        trial.suggest_float("capacity", 0.55, 1.0)
+        trial.suggest_float("learning_rate", 0.035, 0.20, log=True)
+        trial.suggest_int("min_child_samples", 16, 170, log=True)
+        trial.suggest_float("reg_lambda", 0.05, 25.0, log=True)
+        trial.suggest_float("colsample_bytree", 0.6, 1.0)
+        boost = trial.suggest_float("weak_boost", 1.0, 4.0)
+        params = parameters(trial.params)
+        prediction = np.empty(len(all_rows), "f4")
+        sizes = []
+        for tr, va, choices in splits:
+            cols = choices[width]
+            model = common._fit(
+                sx[np.ix_(tr, cols)], sy[tr], weights(sy[tr], files[tr], boost), threads(), params
+            )
+            sizes.append(EX.estimate_compact_tree_payload(model)["total_static_data_bytes"])
+            if sizes[-1] > TREE_BUDGET:
+                raise optuna.TrialPruned()
+            prediction[va] = common._predict(model, check_x[np.ix_(va, cols)], threads())
+        prediction[~available] = -1
+        recall = score(prediction[len(sample) :])
+        rmse = float(
+            np.sqrt(np.average((prediction[: len(sample)] - sy) ** 2, weights=weights(sy, files, 1.0)))
         )
-    return meta, x, valid, training, stats
+        trial.set_user_attr("weak", recall)
+        trial.set_user_attr("rmse", rmse)
+        trial.set_user_attr("tree_bytes", max(sizes))
+        return rmse + 0.5 * (1.0 - np.average(recall, weights=[1, 2, 1]))
+
+    def callback(study, t):
+        best = study.best_value if t.value is not None else None
+        progress(
+            "Optuna · file CV" + (f" · best loss {best:.5f}" if best is not None else ""),
+            t.number + 1,
+            trials,
+        )
+        print("V9", t.number + 1, t.value, t.user_attrs, flush=True)
+
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
+    study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=SEED))
+    study.enqueue_trial(
+        dict(
+            width=24,
+            num_leaves=15,
+            capacity=0.98,
+            learning_rate=0.095,
+            min_child_samples=48,
+            reg_lambda=2.0,
+            colsample_bytree=0.9,
+            weak_boost=1.5,
+        )
+    )
+    study.optimize(objective, n_trials=trials, callbacks=[callback])
+    completed = sorted(
+        (
+            dict(number=t.number + 1, loss=t.value, params=t.params, **t.user_attrs)
+            for t in study.trials
+            if t.state == optuna.trial.TrialState.COMPLETE
+        ),
+        key=lambda t: t["loss"],
+    )
+    if not completed:
+        raise RuntimeError("No completed trial within the flash budget")
+    result = dict(
+        trials=trials, completed=completed, search_rows=len(sample), cut=cut, reviewed=reviewed
+    )
+    lp.atomic_json(folder / "trials.json", result)
+    return result
+
+
+def matrix(x, cells, cols):
+    return x.reshape(-1, encoder.DIM)[np.ix_(cells, cols)]
+
+
+def predict(model, x, cols, idx, valid):
+    cells = (3 * idx[:, None] + np.arange(3)).ravel()
+    pred = common._predict(model, matrix(x, cells, cols), threads()).reshape(-1, 3)
+    return np.where(valid[idx], pred, -1).astype("f4")
+
+
+def refit(m, a, meta, x, v, y, folder, study, progress):
+    # Freeze the best loss before touching fold 0. Repeat the fold fits to
+    # recover full-resolution OOF scores and thresholds for the chosen trial.
+    chosen = study["completed"][0]
+    config = chosen["params"]
+    width = config["width"]
+    params = parameters(config)
+    sample = samples(m, a, y)
+    folds = meta["fold"][sample // 3]
+    fold_rfe = lp.read_json(folder / "fold_rfe.json")
+    dev = np.flatnonzero((meta["fold"] > 0) & ~meta["stress"])
+    oof = np.empty((len(dev), 3), "f4")
+    for f in FOLDS:
+        progress("Replay selected regression · validation files", f, len(FOLDS))
+        cols = fold_rfe[str(f)][str(width)]
+        tr = sample[folds != f]
+        va = np.flatnonzero((meta["fold"] == f) & ~meta["stress"])
+        w = weights(y[tr], meta["file"][tr // 3], config["weak_boost"])
+        model = common._fit(matrix(x, tr, cols), y[tr], w, threads(), params)
+        oof[dev.searchsorted(va)] = predict(model, x, cols, va, v)
+    progress("Final RFE on development files", 0, 1)
+    base = weights(y[sample], meta["file"][sample // 3], 1.0)
+    final = common.eliminate(
+        matrix(x, sample, np.arange(encoder.DIM)), y[sample], base, WIDTHS, threads()
+    )
+    inputs = final[width].tolist()
+    lp.atomic_json(
+        folder / "rfe_report.json",
+        dict(
+            feature_names=encoder.NAMES,
+            by_validation_fold=fold_rfe,
+            final={str(k): v.tolist() for k, v in final.items()},
+            selected=inputs,
+        ),
+    )
+    tr = np.flatnonzero((y >= 0) & np.repeat(meta["fold"] > 0, 3))
+    w = weights(y[tr], meta["file"][tr // 3], config["weak_boost"])
+    progress("Fit LightGBM regression on all eligible development samples", 0, 1)
+    model = common._fit(matrix(x, tr, inputs), y[tr], w, threads(), params)
+    return model, inputs, len(tr), dev, oof

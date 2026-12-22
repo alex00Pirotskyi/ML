@@ -2,18 +2,44 @@
 
 from hashlib import sha256
 import numpy as np
-from .. import lp_activity as lp
 from ..activity_v8.oracle import decode
 from . import metrics, train, encoder
 
 
 def scores(raw, reset, counted, model):
     x, v = encoder.encode(raw, reset, counted)
-    return metrics.quantize(np.where(v, train.predict(model, x.reshape(-1, 32)).reshape(v.shape), -1.0))
+    regressor, inputs = model
+    return metrics.quantize(train.predict(regressor, x, inputs, np.arange(len(v)), v))
+
+
+def regression(y, pred):
+    use = (y >= 0) & (pred >= 0)
+    if not use.any():
+        return dict(n=0, rmse=None, mae=None)
+    residual = pred[use].astype("f8") - y[use]
+    return dict(
+        n=int(use.sum()), rmse=float(np.sqrt(np.mean(residual**2))), mae=float(np.mean(abs(residual)))
+    )
+
+
+def table(a, meta, idx, q, selection, reviewed=False):
+    local = metrics.Local(a, meta, idx, reviewed=reviewed)
+    name = selection["winner"]
+    rows = {
+        p: local.report(q, row["threshold"], selection["cut"], detail=True)
+        for p, row in selection["table"][name].items()
+    }
+    return dict(
+        models={name: rows},
+        frames=len(idx),
+        files=len(np.unique(meta["file"][idx])),
+        audit=local.audit,
+        frame_sha256=sha256(idx.tobytes()).hexdigest(),
+    )
 
 
 def stress(a, meta, model, t):
-    idx = np.flatnonzero(meta["fold"] < 0)
+    idx = np.flatnonzero(meta["stress"])
     if not len(idx):
         return {}
     v = scores(a["raw"][idx], meta["reset"][idx], meta["counted"][idx], model)
@@ -22,10 +48,7 @@ def stress(a, meta, model, t):
         q = v[meta["protocol"][idx] == i]
         files = idx[meta["protocol"][idx] == i]
         artifact = a["y"][files] == metrics.ARTIFACT
-        held = (
-            artifact
-            & ~np.isin(meta["person"][files], np.unique(meta["person"][meta["fold"] > 0]))[:, None]
-        )
+        held = artifact & (meta["fold"][files] == 0)[:, None]
         result[meta["kinds"][i]] = dict(
             samples=q.size,
             unavailable=int((q < 0).sum()),
@@ -34,28 +57,6 @@ def stress(a, meta, model, t):
             artifact_response=metrics.fraction(((q >= t) & held).sum(), held.sum()),
         )
     return result
-
-
-def table(a, meta, cv, key, selection, reviewed=False):
-    with np.load(cv / (key + ".npz")) as data:
-        idx = data["idx"]
-        local = metrics.Local(a, meta, idx, reviewed=reviewed)
-        out = {}
-        for name, rows in selection["table"].items():
-            q = metrics.quantize(data[name])
-            out[name] = {
-                p: local.report(
-                    q, row["threshold"], selection["cut"], detail=name == selection["winner"]
-                )
-                for p, row in rows.items()
-            }
-        return dict(
-            models=out,
-            frames=len(idx),
-            people=len(set(meta["person"][idx].tolist())),
-            audit=local.audit,
-            frame_sha256=sha256(idx.tobytes()).hexdigest(),
-        )
 
 
 def change(raw, offset):

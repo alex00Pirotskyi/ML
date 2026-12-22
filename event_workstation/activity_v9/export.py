@@ -1,6 +1,8 @@
-"""One streaming classifier, measured as linked code plus constants."""
+"""One streaming regressor, measured as linked code plus constants."""
 
 import ctypes
+import re
+import export_plus as EX
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,13 +11,30 @@ import numpy as np
 from ..activity_v8 import export as previous
 from ..activity_export import _compile
 from .. import lp_activity as lp
-from . import SCHEMA, FEATURES, TEACHER, encoder, train, metrics
+from . import MODEL_SCHEMA, MODEL_FEATURES, TARGET, encoder, train, metrics, oracle
 
 
-def header(model):
-    lit = previous.literal
-    terms = "\n".join(f"    m += {lit(w)} * f[{i}];" for i, w in zip(model["inputs"], model["weights"]))
-    return """#ifndef LP_ACTIVITY_V9_H
+def write_header(folder, model, inputs):
+    """Use export_plus scalar trees with only the local PSD adapter."""
+    info = dict(group_name="lp_activity", selected_indices=inputs, preprocessing="none")
+    artifact = dict(model=model, indices=inputs, preprocessing="none", shared_scalar=True)
+    schema = folder / "feature_schema.json"
+    lp.atomic_json(
+        schema,
+        dict(
+            features=MODEL_FEATURES, feature_map=dict(enumerate(encoder.NAMES)), selected_indices=inputs
+        ),
+    )
+    path = folder / "LP_ACTIVITY.h"
+    result = EX.export_to_c_header(artifact, info, path, schema, scalar_array_input=True, validate=True)
+    size = result["total_static_data_bytes"]
+    if not 0 < size <= train.TREE_BUDGET:
+        raise ValueError("Tree payload exceeds the V9 regression budget")
+    generated = path.read_text()
+    # The timestamp is the only non-reproducible line in export_plus.
+    generated = re.sub(r"(?m)^ \* Generated: .*?$", " * V9 shared PSD regression", generated)
+    indices = ",".join(map(str, inputs))
+    path.write_text("""#ifndef LP_ACTIVITY_V9_H
 #define LP_ACTIVITY_V9_H
 /* %s / %s / %s
  * Experimental local activation evidence. Uncalibrated. Raw PSD before centering.
@@ -23,11 +42,14 @@ def header(model):
  * Warmup and invalid spectra return zero. Use validity bits to distinguish these.
  * Compile with -ffp-contract=off and without fast-math for reproducible scores. */
 #define LP_ACTIVITY_RUNTIME_VERSION 9
+#define LP_ACTIVITY_REGRESSION_REVISION 2
 #define LP_ACTIVITY_NUM_OUTPUTS 3
+#define LP_ACTIVITY_STATIC_MODEL_BYTES %du
 #include "core_type_def.h"
 #if NUM_EMG_ZONES != 5
 #error "Five raw PSD zones required"
 #endif
+%s
 %s
 typedef struct {
     ma9_local state;
@@ -38,9 +60,10 @@ typedef struct {
 static ma9_unit ma9_channels[3];
 
 static inline float ma9_score(const float *f){
-    float m = %s;
-%s
-    return .5f + .5f*m/(4.f+ma9_abs(m));
+    static const uint8_t selected[LP_ACTIVITY_SCALAR_INPUTS]={%s};
+    float input[LP_ACTIVITY_SCALAR_INPUTS];
+    for(unsigned j=0;j<LP_ACTIVITY_SCALAR_INPUTS;j++)input[j]=f[selected[j]];
+    return ma9_limit(lp_activity_predict_raw_score(input),0.f,1.f);
 }
 static inline void lp_activity_reset(void){
     volatile uint8_t *p=(volatile uint8_t*)ma9_channels;
@@ -72,7 +95,8 @@ static inline void lp_activity_predict_probabilities(const t_core *p_core,float 
     (void)lp_activity_v9_update(p_core,0,out);
 }
 #endif
-""" % (SCHEMA, FEATURES, TEACHER, encoder.kernel(min(model["inputs"]) < 16), lit(model["bias"]), terms)
+""" % (MODEL_SCHEMA, MODEL_FEATURES, TARGET, size, generated, encoder.kernel(), indices))
+    return size
 
 
 def compile_stream(path, build):
@@ -131,9 +155,10 @@ uint8_t update(const t_core *core,float *scores,int counted,int reset){
 """
 
 
-def verify(folder, model, a, meta, idx, values):
+def verify(folder, model, inputs, a, meta, idx, x, valid):
     path = folder / "LP_ACTIVITY.h"
-    path.write_text(header(model))
+    margin = oracle.predict(model, x)
+    values = np.where(valid, margin.reshape(valid.shape).clip(0, 1), -1.0)
     raw = a["raw"][idx]
     reset = meta["reset"][idx]
     counted = meta["counted"][idx]
@@ -165,15 +190,6 @@ def verify(folder, model, a, meta, idx, values):
         np.testing.assert_array_equal(p, q.repeat(2, axis=0))
         np.testing.assert_array_equal(run(raw, reset, counted)[0], y)
         size = previous.size(root, probe=PROBE)
-    independent_error = None
-    if model["inputs"] == list(range(16, 24)):
-        from .oracle import replay
-
-        independent = replay(model, raw, reset, counted)
-        independent_error = float(np.max(abs(independent - values)))
-        np.testing.assert_allclose(independent, values, atol=1e-6, rtol=0)
-        np.testing.assert_array_equal(metrics.quantize(independent), q)
-    x, _ = encoder.encode(raw, reset, counted)
     trace = []
     for c in range(3):
         for score in (15, 39, 40, 75):
@@ -181,26 +197,21 @@ def verify(folder, model, a, meta, idx, values):
             if not len(ix):
                 continue
             j = ix[0]
-            f = x[j, c]
-            margin = np.float32(model["bias"])
-            for k, w in zip(model["inputs"], model["weights"]):
-                margin += np.float32(w) * f[k]
             trace.append(
                 dict(
                     frame=int(idx[j]),
                     channel=c,
                     raw=raw[j, c].tolist(),
-                    features=f[model["inputs"]].tolist(),
-                    margin=float(margin),
+                    features=x[j * 3 + c].tolist(),
+                    margin=float(margin[j * 3 + c]),
                     python=float(values[j, c]),
                     exported=float(y[j, c]),
                     percent=int(q[j, c]),
                 )
             )
-    return dict(
+    return q, dict(
         frames=len(raw),
         max_error=0,
-        numpy_error=independent_error,
         integer_mismatches=0,
         permutation=True,
         reset=True,
@@ -219,12 +230,13 @@ def validate(folder):
     model = lp.read_json(folder / "model.json")
     path = folder / "LP_ACTIVITY.h"
     if (
-        report["schema"] != SCHEMA
-        or model["features"] != FEATURES
-        or model["teacher"] != TEACHER
+        report["schema"] != MODEL_SCHEMA
+        or model["features"] != MODEL_FEATURES
+        or model["target"] != TARGET
         or model["snapshot"] != report["snapshot"]["id"]
-        or path.read_text() != header(model)
+        or model["inputs"] != report["selected_indices"]
+        or "#define LP_ACTIVITY_REGRESSION_REVISION 2" not in path.read_text()
         or sha256(path.read_bytes()).hexdigest() != report["parity"]["header_sha256"]
     ):
-        raise ValueError("Incompatible V9 export")
+        raise ValueError("Incompatible V9 regression export")
     return path

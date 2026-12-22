@@ -29,25 +29,57 @@ NAMES = psd.NAMES + (
 )
 
 
-def kernel(legacy=False):
-    h = (ROOT.parent / "activity_psd.h").read_text()
-    i = h.index("static inline float lp_psd_db")
-    if legacy:
-        source = (
-            "#define MA9_COMPARISON\n"
-            + h[h.index("#define LP_PSD_COUNT") : h.index("/* Only the streaming")]
-            + h[i : h.index("static inline void lp_psd_step")]
+NAMES += (
+    *(f"db_zone{i}" for i in range(5)),
+    *(f"relative_zone{i}" for i in range(1, 5)),
+    *(f"spread_zone{i}" for i in range(1, 5)),
+    *(f"shape_zone{j}_minus_{i}" for i in range(1, 5) for j in range(i + 1, 5)),
+    *(
+        f"{name}_lag{lag}"
+        for lag in (1, 2, 4, 8)
+        for name in (
+            "diff_zone0",
+            "diff_zone1",
+            "diff_zone2",
+            "diff_zone3",
+            "diff_zone4",
+            "diff_db",
+            "diff_ratio",
         )
-    else:
-        source = h[i : h.index("static inline void lp_psd_order")]
-    return "#include <stdint.h>\n" + source + (ROOT / "local.h").read_text()
+    ),
+    *(
+        f"{name}_{width}"
+        for width in (3, 5, 9)
+        for name in (
+            "mean_db",
+            "variance_db",
+            "range_db",
+            "above_min",
+            "below_max",
+            "above_mean",
+            "mean_abs_diff",
+        )
+    ),
+)
+DIM = len(NAMES)
+
+
+def kernel():
+    h = (ROOT.parent / "activity_psd.h").read_text()
+    # Reuse only the original single-electrode PSD statistics.
+    source = h[h.index("#define LP_PSD_COUNT") : h.index("/* Only the streaming")]
+    source += h[h.index("static inline float lp_psd_db") : h.index("static inline void lp_psd_step")]
+    local = (ROOT / "local.h").read_text()
+    if f"#define MA9_DIM {DIM}\n" not in local:
+        raise ValueError("PSD feature schema differs from the streaming kernel")
+    return "#include <stdint.h>\n" + source + local
 
 
 @lru_cache(None)
 def library():
     with TemporaryDirectory() as tmp:
         build = Path(tmp)
-        (build / "encode.c").write_text(kernel(True) + """
+        (build / "encode.c").write_text(kernel() + """
 void extract(unsigned n,const uint16_t *raw,const uint8_t *reset,const uint8_t *counted,float *x,uint8_t *valid){
     ma9_local s[3]={0};
     for(unsigned i=0;i<n;i++){
@@ -55,13 +87,13 @@ void extract(unsigned n,const uint16_t *raw,const uint8_t *reset,const uint8_t *
             volatile uint8_t *p=(volatile uint8_t*)s;
             for(unsigned k=0;k<sizeof(s);k++)p[k]=0;
         }
-        for(unsigned c=0;c<3;c++,raw+=5,x+=32,valid++){
+        for(unsigned c=0;c<3;c++,raw+=5,x+=MA9_DIM,valid++){
             int fresh=reset[i]||counted[i];
             if(!fresh)for(int b=0;b<5;b++)fresh|=raw[b]!=raw[b-15];
             if(fresh)*valid=ma9_encode(&s[c],raw,x);
             else {
                 *valid=valid[-3];
-                for(int k=0;k<32;k++)x[k]=x[k-96];
+                for(int k=0;k<MA9_DIM;k++)x[k]=x[k-3*MA9_DIM];
             }
         }
     }
@@ -78,7 +110,7 @@ void extract(unsigned n,const uint16_t *raw,const uint8_t *reset,const uint8_t *
 def encode(raw, reset, counted=None):
     if not len(raw) or not reset[0] or raw.shape != (len(reset), 3, 5):
         raise ValueError("Start a new local stream at the first spectrum")
-    x = np.zeros((len(raw), 3, 32), "f4")
+    x = np.zeros((len(raw), 3, DIM), "f4")
     valid = np.empty((len(raw), 3), "u1")
     count = np.zeros(len(raw), "u1") if counted is None else np.broadcast_to(counted, (len(raw),))
     library()(

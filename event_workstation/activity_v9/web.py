@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from .. import lp_activity as lp
 from ..navigation import render_page
 from ..activity_v8.web import register_review, Decision
-from . import ROOT, SCHEMA, labels
+from . import ROOT, SCHEMA, MODEL_SCHEMA, DEFAULT_TRIALS, labels, data
 
 
 class LocalDecision(Decision):
@@ -32,8 +32,8 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
     def run_dir(run):
         if run == "reference":
             return ROOT / "reference"
-        if RUN_ID.fullmatch(run) and (state / "runs" / run / "report.json").exists():
-            return state / "runs" / run
+        if RUN_ID.fullmatch(run) and (state / "regression_runs" / run / "report.json").exists():
+            return state / "regression_runs" / run
         raise HTTPException(404, "Unknown run")
 
     @app.get("/muscle-activity", response_class=HTMLResponse)
@@ -50,14 +50,17 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         if latest.get("schema") != SCHEMA:
             latest = None
         else:
-            _, _, rows, _ = snapshot()
+            root, _, rows, _ = snapshot()
+            if "split" not in latest:
+                m = data.partition(lp.read_json(root / "manifest.json"))
+                latest.update(split=m["split"], folds=data.fold_summary(m))
             latest.update(revisions=len(rows), reviewed=len({r["id"] for r in rows}))
         runs = [
             p.parent.name
-            for p in sorted((state / "runs").glob("*/report.json"), reverse=True)
+            for p in sorted((state / "regression_runs").glob("*/report.json"), reverse=True)
             if RUN_ID.fullmatch(p.parent.name)
         ]
-        return dict(job=job, snapshot=latest, runs=runs + ["reference"])
+        return dict(job=job, snapshot=latest, runs=runs + ["reference"], default_trials=DEFAULT_TRIALS)
 
     register_review(
         app,
@@ -71,6 +74,9 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         "event_workstation.activity_v9.pipeline",
         ("run", "label", "train"),
         LocalDecision,
+        trial_default=DEFAULT_TRIALS,
+        snapshot_view=data.snapshot_view,
+        job_schema=MODEL_SCHEMA,
     )
 
     @app.get(base + "/runs/{run}/{file}", dependencies=protected)
@@ -81,6 +87,10 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
             not in (
                 "report.json",
                 "selection.json",
+                "trials.json",
+                "rfe_report.json",
+                "feature_schema.json",
+                "model.txt",
                 "LP_ACTIVITY.h",
                 "curves.json",
                 "model.json",
@@ -101,5 +111,5 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         return FileResponse(
             folder / file,
             filename=file,
-            headers={"Cache-Control": "no-store", "X-LP-Activity-Pipeline": SCHEMA},
+            headers={"Cache-Control": "no-store", "X-LP-Activity-Pipeline": MODEL_SCHEMA},
         )

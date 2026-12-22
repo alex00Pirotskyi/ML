@@ -3,9 +3,8 @@
 import numpy as np
 import pandas as pd
 from ..activity_v8.scoring import pct, rate, group_rates, fraction
-from .. import lp_activity as lp
 from .labels import ACTIVE, REST, INVALID, UNCERTAIN, ARTIFACT
-from . import SEED, train
+from . import SEED
 
 BUDGETS = (1, 3, 5)
 
@@ -36,7 +35,7 @@ def groups(owners, hit, mask):
         macro=float(np.mean(v)) if v else None,
         worst=float(min(adequate)) if adequate else None,
         ci95=limits(v),
-        wearers=rates
+        files=rates
     )
 
 
@@ -79,7 +78,7 @@ class Local:
         self.length = self.e - self.b
         self.duration = self.t[self.e - 1] - self.t[self.b] + self.dt[self.e - 1]
         self.channel = self.b // self.n
-        self.owner = meta["person"][idx[self.b % self.n]]
+        self.owner = meta["file"][idx[self.b % self.n]]
         protocol = meta["protocol"][idx[self.b % self.n]]
         self.pose = meta["reverse"][idx[self.b % self.n]]
         self.effort = {
@@ -229,7 +228,7 @@ class Local:
             ):
                 mask = (self.strength >= low) & (self.strength < high)
                 stat = groups(self.owner, hit, mask)
-                stat["people"] = len(stat.pop("wearers"))
+                stat["file_count"] = len(stat.pop("files"))
                 stat["coverage"] = coverage(mask)
                 result["rise_bins"][str(low)] = stat
             result["reverse_weak"] = rate(weak & self.pose, hit)
@@ -248,7 +247,7 @@ class Local:
                 for i in order
             ]
         else:
-            result["weak"].pop("wearers")
+            result["weak"].pop("files")
         return result
 
 
@@ -260,43 +259,3 @@ def thresholds(curve):
         )
         for p in BUDGETS
     }
-
-
-def oof(meta, folder, names):
-    dev = np.flatnonzero(meta["fold"] > 0)
-    result = {name: np.full((len(dev), 3), -1, "i2") for name in names}
-    for f in train.FOLDS:
-        with np.load(folder / (str(f) + ".npz")) as z:
-            np.testing.assert_array_equal(z["idx"], np.flatnonzero(meta["fold"] == f))
-            for name in names:
-                result[name][dev.searchsorted(z["idx"])] = quantize(z[name])
-    return result
-
-
-def compare(m, a, meta, folder, names, reviewed=False, progress=print):
-    dev = Local(a, meta, np.flatnonzero(meta["fold"] > 0), reviewed=reviewed)
-    if dev.cut is None or dev.rest_time <= 0:
-        raise ValueError("Need weak events and quiet time")
-    scores = oof(meta, folder, names)
-    curves = {}
-    table = {}
-    for j, (name, q) in enumerate(scores.items()):
-        progress("Matched quiet time · " + name, j + 1, len(names))
-        curve = curves[name] = dev.curve(q, dev.cut)
-        table[name] = {key: dev.report(q, t, dev.cut) for key, t in thresholds(curve).items()}
-
-    def rank(name):
-        rows = table[name]
-        val = lambda p: rows[p]["weak"]["macro"]
-        return (
-            0.25 * val("1") + 0.5 * val("3") + 0.25 * val("5"),
-            rows["3"]["weak"]["worst"] or 0,
-            -len(train.SPECS[name]),
-        )
-
-    selection = dict(
-        winner=max(table, key=rank), cut=dev.cut, table=table, audit=dev.audit, reviewed=reviewed
-    )
-    lp.atomic_json(folder / "selection.json", selection)
-    lp.atomic_json(folder / "curves.json", curves)
-    return selection
