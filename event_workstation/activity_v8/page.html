@@ -37,6 +37,18 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 <div id="job" aria-live="polite"></div><progress hidden id="progress"></progress>
 <small>Each run freezes the saved reviews at launch. Rebuilding the same snapshot retains the review history.</small>
 </section>
+<section id="holds">
+<div class="bar"><h2 class="grow">Hold and release after TAP</h2><select id="holdRuns" aria-label="Hold run"></select></div>
+<p>Only TAP starts a press. This separate model uses raw PSD and pointer intervals to decide when to release. It ignores the idle activity alarm limit. Build a snapshot above to train without reviewing electrode labels.</p>
+<div class="actions"><button class="primary" id="trainHold" disabled>Train TAP hold</button>
+<button id="holdHeader" disabled>Download TAP_HOLD.h</button><button id="holdReport" disabled>Hold report</button></div>
+<p class="amber">Experimental · Use a test build. Early releases and sticky short taps remain possible. Keep the existing release handler available for rollback.</p>
+<div class="bar"><h3 class="grow">Historical replay</h3><select id="holdProfile" aria-label="Hold setting"></select></div>
+<p id="holdInfo"></p>
+<div class="scroll"><table><thead><tr><th>Protocol</th><th>Trials</th><th>Early</th><th>Just before</th><th>0–400 ms</th><th>Late</th><th>Unobserved</th><th>P50 / P90 ms</th></tr></thead><tbody id="holdTable"></tbody></table></div>
+<p>Times use pointer-up as a proxy. Early means over 300 ms before it. Late means over 400 ms after it. Timing percentiles include releases at or after pointer-up. Unobserved trials ended before the model released.</p>
+<small id="holdCheck"></small>
+</section>
 <section id="review" hidden>
 <div class="bar"><h2 class="grow">Blind review</h2><span id="count"></span></div>
 <div class="actions"><input id="reviewer" maxlength="64" placeholder="Your reviewer ID" aria-label="Reviewer ID"><button id="resume">Resume my queue</button>
@@ -123,6 +135,11 @@ async function poll(){
   $('review').hidden=!snap;$('manifest').disabled=$('journal').disabled=!snap;
   if(clip&&clip.queue!==snap?.queue_sha){clip=null;$('editor').hidden=true}
   if(running)watch=setTimeout(poll,2200);
+  $('trainHold').disabled=!snap||running;
+  if(state?.holds.join()!==s.holds.join()){
+   options($('holdRuns'),s.holds.map(k=>[k,k==='reference'?'Bundled comparison':k]));
+   await loadHold()
+  }
   const changed=state?.runs.join()!==s.runs.join();state=s;
   if(changed){
    options($('runs'),s.runs.map(k=>[k,k==='reference'?'Bundled reference':k]));
@@ -131,6 +148,28 @@ async function poll(){
   $('inspect').disabled=snap?.id!==report?.snapshot.id
  }catch(e){error(e)}
 }
+let holdResult;
+const holdPath=()=>'hold/'+$('holdRuns').value+'/';
+async function loadHold(){
+ const path=holdPath(),r=await get(path+'report.json');if(holdPath()!==path)return;
+ holdResult=r;
+ const names={balanced:'Selected · embedded',hold:'Prioritize holds',quick:'Prioritize speed',relaxed:'Lower release threshold'};
+ options($('holdProfile'),[...Object.keys(r.profiles).map(k=>[k,names[k]||k]),['baseline','V7 + V6 handler']]);
+ $('holdHeader').disabled=$('holdReport').disabled=false;showHold()
+}
+function showHold(){
+ const r=holdResult,key=$('holdProfile').value,b=r.profiles[key],g=b?b.historical:r.baseline;
+ $('holdInfo').textContent=b?'Threshold '+b.threshold+' · '+b.count+' low votes · '+(key==='balanced'?'downloaded setting':'preview only')+'. '+b.idle_probe.past400_or_missing+' / '+b.idle_probe.probes+' simulated idle TAPs had no release within 400 ms.':'Original V7 activity with V6 release logic at 150 Hz.';
+ $('holdTable').replaceChildren();
+ for(const [k,name] of Object.entries({mid:'Mid',strong:'Strong',drag:'Drag',swipe:'Swipe',soft:'Soft',short:'Short tap'})){
+  const v=g[k],row=$('holdTable').insertRow();
+  for(const value of [name,v.trials,v.early,v.before,v.strict,v.late,v.unobserved,v.after_ms.map(x=>x==null?'—':Math.round(x)).join(' / ')])row.insertCell().textContent=value
+ }
+ const hw=r.parity.hardware;
+ $('holdCheck').textContent=(hw.verified?hw.linked_bytes+' linked bytes · '+hw.ram_bytes+' bytes RAM':'ARM size unverified')+' · '+r.parity.trials+' trials checked against C. Download always uses the selected setting.'
+}
+$('holdRuns').onchange=()=>loadHold().catch(error);$('holdProfile').onchange=showHold;
+bind('trainHold',()=>start('hold'));bind('holdHeader',()=>download(holdPath()+'TAP_HOLD.h'));bind('holdReport',()=>download(holdPath()+'report.json'));
 async function start(action){await request('jobs/'+action,{});await poll()}
 bind('run',()=>start('run'));bind('train',()=>start('train'));bind('build',()=>start('label'));
 bind('manifest',()=>download('snapshot/manifest.json'));bind('journal',()=>download('snapshot/reviews.json'));

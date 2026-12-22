@@ -150,12 +150,12 @@ def compile_stream(path, build):
     return run
 
 
-def size(build):
+def size(build, probe=None):
     if not (shutil.which("clang") and shutil.which("ld.lld") and shutil.which("size")):
         return dict(
             verified=False, reason="Install clang, lld and binutils for the Cortex-M4F link check."
         )
-    (build / "path.c").write_text("""
+    (build / "path.c").write_text(probe or """
 #include "LP_ACTIVITY.h"
 uint8_t update(const t_core *p,float *scores,int counted,int reset) {
     if(reset)lp_activity_v8_reset();

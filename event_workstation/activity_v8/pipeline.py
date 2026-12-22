@@ -231,13 +231,17 @@ def execute(state, action):
             labels.prepare(root, progress)
             summary = summarize(*labels.open_cache(root))
             lp.atomic_json(state / "latest.json", dict(summary, folder=job))
-        if action in ("train", "run"):
+        if action in ("train", "run", "hold"):
             latest = lp.read_json(state / "latest.json", {})
             if latest.get("schema") != SCHEMA:
                 raise ValueError("Rebuild V8 labels first")
             root = state / "snapshots" / latest["folder"]
             rows = lp.read_json(state / (latest["queue_sha"] + ".json"), [])
-            train(root, state / "runs" / job, rows, progress)
+            if action == "hold":
+                from ..tap_hold.pipeline import train as train_hold
+                train_hold(root, state / "hold_runs" / job, progress)
+            else:
+                train(root, state / "runs" / job, rows, progress)
         progress("Finished", 1, 1, "done")
     except Exception as exc:
         progress(str(exc), 0, 1, "failed")
@@ -247,6 +251,6 @@ def execute(state, action):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("state", type=Path)
-    parser.add_argument("action", choices=["label", "train", "run"])
+    parser.add_argument("action", choices=["label", "train", "run", "hold"])
     args = parser.parse_args()
     execute(args.state, args.action)

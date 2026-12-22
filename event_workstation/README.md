@@ -41,6 +41,8 @@ Open [Muscle activity → V8](http://127.0.0.1:8765/muscle-activity/v8) for blin
 The [V8 experiment](activity_v8/README.md) missed the sensitivity and false alarm goals. Keep the V7 default.
 V8 has a separate API, header, review history and `lp_activity_v8/` state.
 
+For button testing choose **Hold and release after TAP** on that page. The [TAP hold experiment](tap_hold/README.md) uses its own pointer targets and a separate `TAP_HOLD.h` that can only release an externally initiated press.
+
 ## Resume existing runs
 
 Stop other workstation processes using the same directories. In the original

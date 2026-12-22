@@ -75,18 +75,39 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
             for p in sorted((state / "runs").glob("*/report.json"), reverse=True)
             if RUN_ID.fullmatch(p.parent.name)
         ]
-        return dict(job=job, snapshot=latest, runs=runs + ["reference"])
+        holds = [
+            p.parent.name for p in sorted((state / "hold_runs").glob("*/report.json"), reverse=True)
+            if RUN_ID.fullmatch(p.parent.name)
+        ]
+        return dict(job=job, snapshot=latest, runs=runs + ["reference"], holds=holds + ["reference"])
+
+    @app.get(base + "/hold/{run}/{file}", dependencies=protected)
+    def hold_artifact(run: str, file: str):
+        from ..tap_hold import ROOT as hold_root
+        from ..tap_hold.pipeline import validate
+        if file not in ("TAP_HOLD.h", "report.json") or (run != "reference" and not RUN_ID.fullmatch(run)):
+            raise HTTPException(404)
+        folder = hold_root / "reference" if run == "reference" else state / "hold_runs" / run
+        if not (folder / "report.json").is_file():
+            raise HTTPException(404)
+        try:
+            if file == "TAP_HOLD.h":
+                validate(folder)
+        except (ValueError, OSError, TypeError) as exc:
+            raise HTTPException(409, "Invalid TAP hold export") from exc
+        return FileResponse(folder / file, filename=file, headers={"Cache-Control": "no-store"})
+
 
     @app.post(base + "/jobs/{action}", dependencies=protected)
     def launch(action: str):
-        if action not in ("run", "label", "train"):
+        if action not in ("run", "label", "train", "hold"):
             raise HTTPException(404)
         with jobs.mutex, jobs.lock.open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise HTTPException(409, "A fit or activity job is running")
-            if action == "train":
+            if action in ("train", "hold"):
                 snapshot()
             lp.atomic_json(state / "job.json", dict(schema=SCHEMA, status="running", stage="Starting"))
             with (state / "job.log").open("wb") as log:
