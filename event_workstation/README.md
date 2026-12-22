@@ -24,28 +24,24 @@ Each trainer has its own labels, results and firmware download.
 | Page | Start here | Export | Default model data budget |
 | --- | --- | --- | --- |
 | [TAP](http://127.0.0.1:8765/) | Resume a session or start V10 binary contact review. Uncertain edges stay out of fitting. | `TAP_EVENT.h` in `models.zip` | 14 KiB, adjustable |
-| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Choose **Auto-label & train** to learn a score per electrode from EMG power spectra. | `LP_ACTIVITY.h` | 20 KiB |
+| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Choose **Rebuild & train V9** to train one PSD classifier for three independent electrode scores. | `LP_ACTIVITY.h` | 20 KiB |
 | [Fit check](http://127.0.0.1:8765/fit-check) | Choose **Auto-label**, then **Train model** for three-channel electrode contact regression. | `FIT_3CH.h` | 4 KiB |
 
-Choose **Download reference V7** to test the trained three-channel model. **Hold and release replay** compares the V5, V6 and V7 references and your latest training run under the same 150 Hz release rules.
-Choose **Train from saved labels** for V3 through V6 PSD labels. Rebuild older waveform-length labels once.
-Call `lp_activity_reset()` at stream start. Use `lp_activity_predict_probabilities()` on each new spectrum.
-Keep the optional one-time relaxed fit check separate. See the
-[training guide](LP_ACTIVITY.md), [reference header](reference/LP_ACTIVITY.h) and
-[fit-check pipeline](FIT_CHECK.md). Muscle activity and fit check share a worker
-lock. Finish one job before starting the other.
+### Muscle activity versions
 
-### Experimental local activity detection
+[Muscle activity](http://127.0.0.1:8765/muscle-activity) opens V9. The [V9 bookmark](http://127.0.0.1:8765/muscle-activity/v9) opens the same training, review and export page.
+Choose **Download V9 LP_ACTIVITY.h** for the selected run. Check for
+`#define LP_ACTIVITY_RUNTIME_VERSION 9` before testing. The [V9 header](activity_v9/reference/LP_ACTIVITY.h)
+uses a different score scale from earlier versions. Use it for logging only.
+See the [V9 guide and evaluation](activity_v9/README.md) for startup and timing.
 
-Open [V9 standalone muscle activity](http://127.0.0.1:8765/muscle-activity/v9) for the
-[local PSD study](activity_v9/README.md), blind review, grouped training and the experimental header.
-V9 uses the original function name and a different score scale. Use it for logging only.
+Expand **Older versions** to open the previous workstations and header links.
 
-Open [Muscle activity → V8](http://127.0.0.1:8765/muscle-activity/v8) for blind interval review, grouped training and threshold curves.
-The [V8 experiment](activity_v8/README.md) missed the sensitivity and false alarm goals. Keep the V7 default.
-V8 has a separate API, header, review history and `lp_activity_v8/` state.
+- [V8 activity and TAP hold](http://127.0.0.1:8765/muscle-activity/v8) retains the [V8 experiment](activity_v8/README.md) and [TAP hold testing](tap_hold/README.md) with a separate `TAP_HOLD.h`.
+- [V7 intensity](http://127.0.0.1:8765/muscle-activity/v7) retains [Optuna training and hold replay](LP_ACTIVITY.md), saved V7 runs and the V5 and V6 rollback headers.
 
-For button testing choose **Hold and release after TAP** on that page. The [TAP hold experiment](tap_hold/README.md) uses its own pointer targets and a separate `TAP_HOLD.h` that can only release an externally initiated press.
+V9 uses `/api/muscle-activity/v9/`. The unversioned activity API remains available to existing V7 clients.
+Muscle activity and [fit check](FIT_CHECK.md) share a worker lock. Finish one job before starting the other.
 
 ## Resume existing runs
 
@@ -54,7 +50,7 @@ checkout the combined server uses these existing paths automatically.
 
 - `event_workstation/tap_v10_state/` holds TAP sessions, corrections and models.
 - `event_workstation/state/` holds the separate
-  `lp_activity/` and `fit_check/` directories. The previous row review database stays separate.
+  `lp_activity_v9/`, `lp_activity_v8/`, `lp_activity/` (V7) and `fit_check/` directories. The previous row review database stays separate.
 
 When switching checkouts, point the server at the original directories. Paths
 are printed at startup. Check them before starting a new round.

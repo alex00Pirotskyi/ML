@@ -1,6 +1,6 @@
 # Local muscle activity detection · V8
 
-**Hold deployment. Keep V7 as the default.** V8 answers whether a local electrode shows recruitment. It has its own experimental [header](reference/LP_ACTIVITY.h), state and API. The selected detector fits easily on the M4F. At its frozen threshold it missed nearly all faint proposals and it still fired three times in historical CONNECTED data. There is no demonstrated minimum detectable contraction, no independently verified false alarm rate and no evidence to switch the button handler to these scores.
+**Legacy V8 workstation. Hold deployment.** V8 answers whether a local electrode shows recruitment. It has its own experimental [header](reference/LP_ACTIVITY.h), state and API. The selected detector fits easily on the M4F. At its frozen threshold it missed nearly all faint proposals and it still fired three times in historical CONNECTED data. There is no demonstrated minimum detectable contraction, no independently verified false alarm rate and no evidence to switch the button handler to these scores.
 
 ## Use the workstation
 
@@ -13,11 +13,11 @@ python -m event_workstation --host 0.0.0.0 --no-auth
 
 Open [Muscle activity → V8](http://127.0.0.1:8765/muscle-activity/v8) on the server, or use its network address. The open server permits changes by anyone with access to that port. Use a private network. For the linked build check install Clang, LLD and binutils. Missing cross tools leave the build unverified.
 
-1. The bundled run is available immediately. **Rebuild labels** inventories both source trees and prepares the review queue. **Rebuild & train** also runs the full comparison. A clean build needs several GB of free space. No V7 artifacts are changed.
+1. The bundled run is available immediately. **Rebuild labels** inventories both source trees and prepares the review queue. **Rebuild & train V8** also runs the full comparison. A clean build needs several GB of free space. No V7 artifacts are changed.
 2. Enter a reviewer ID and choose **Resume my queue**. Use the five bands, the white relative-power trace and neighboring time. Hover for raw codes and dB relative to the visible median. Keep the same ID for an event across electrodes. Mark a separate interval for each electrode. Use **Save & stay** to add more intervals. Change the event ID to add an interval or reuse it to revise your vote. Times are milliseconds from recording start. The four time fields specify earliest possible onset, definite start, definite end and latest possible offset.
 3. Choose ACTIVE even for a faint response confined to one channel. Use REST only for credible quiet, ARTIFACT with a cause for non-muscular disturbance, INVALID for unusable data and UNCERTAIN for unresolved evidence. Keep physiological activity during movement positive. Review all three channels throughout quiet periods for whole-band exposure. Each reviewer sees peer votes after submitting a first decision. Low-confidence votes, disagreements and edge ranges are excluded from supervision.
-4. **Train from snapshot** freezes a revision. Use the run selector, threshold preview, full report and traces. Pink lines are exported C scores on the audit view. Keep the first review blind by completing the evaluation queue before inspecting model failures. The audit view cannot submit labels.
-5. The fallback is [V7](../reference/LP_ACTIVITY.h) at commit `7092847ed6af3b9a20b01f8c3a13bf597e32445c`. Use the original Muscle activity page and V7 API to roll back. Never substitute V8 for the intensity function.
+4. **Train V8 from snapshot** freezes a revision. Use the run selector, threshold preview, full report and traces. Pink lines are exported C scores on the audit view. Keep the first review blind by completing the evaluation queue before inspecting model failures. The audit view cannot submit labels.
+5. The fallback is [V7](../reference/LP_ACTIVITY.h) at commit `7092847ed6af3b9a20b01f8c3a13bf597e32445c`. Use the [V7 workstation](http://127.0.0.1:8765/muscle-activity/v7) and V7 API to roll back. Never substitute V8 for the intensity function.
 
 ## Evidence and decision
 

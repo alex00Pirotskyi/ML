@@ -1,3 +1,5 @@
+import re
+
 import numpy as np
 import pytest
 from fastapi import FastAPI
@@ -20,6 +22,36 @@ from event_workstation.activity_v9 import (
 
 REF = ROOT / "reference"
 API = "/api/muscle-activity/v9/"
+
+
+@pytest.mark.parametrize("no_auth", [True, False])
+def test_workstation_default_is_v9_and_legacy_pages_are_separate(tmp_path, no_auth):
+    app = FastAPI()
+    lp_activity_web.register(app, tmp_path, [], no_auth, show_v2=False)
+    with TestClient(app) as client:
+        home = client.get("/muscle-activity")
+        assert home.status_code == 200
+        assert home.content == client.get("/muscle-activity/v9").content
+        assert "Muscle activity · V9" in home.text
+        assert "Rebuild &amp; train V9" in home.text
+        assert "Download V9 LP_ACTIVITY.h" in home.text
+        assert f"fetch('{API}'" in home.text
+        assert "fetch('/api/muscle-activity/'" not in home.text
+        assert "trialCount" not in home.text
+        assert "Older versions" in home.text
+        for version in (7, 8):
+            route = f"/muscle-activity/v{version}"
+            assert f'href="{route}"' in home.text
+            legacy = client.get(route)
+            assert legacy.status_code == 200
+            assert f"Muscle activity · V{version}" in legacy.text
+            assert re.search(r'href="/muscle-activity"[^>]*>Back to V9', legacy.text)
+        for version in (5, 6):
+            assert f"V{version} · Header only" in home.text
+        assert client.get(API + "status").json()["runs"] == ["reference"]
+        header = client.get(API + "runs/reference/LP_ACTIVITY.h")
+        assert header.headers["X-LP-Activity-Pipeline"] == SCHEMA
+        assert "#define LP_ACTIVITY_RUNTIME_VERSION 9" in header.text
 
 
 def test_reference_and_fold_integrity():

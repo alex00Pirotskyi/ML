@@ -11,7 +11,7 @@ python -m pip install -r event_workstation/requirements.txt
 python -m event_workstation --host 0.0.0.0 --no-auth
 ```
 
-Open [Muscle activity → V9](http://127.0.0.1:8765/muscle-activity/v9) using the server address. The bundled run is available immediately. **Rebuild & train** scans the archives, freezes labels and review clips, and runs the comparison. **Rebuild labels** alone enables blind review. **Train from snapshot** freezes the current journal and trains from saved labels. Rebuilding identical source data preserves the journal. V7 stays the default. V9 has its own directory, API and header.
+Open [Muscle activity](http://127.0.0.1:8765/muscle-activity) using the server address. The bundled run is available immediately. **Rebuild & train V9** scans the archives, freezes labels and review clips, and runs the comparison. **Rebuild labels** alone enables blind review. **Train V9 from snapshot** freezes the current journal and trains from saved labels. Rebuilding identical source data preserves the journal. V9 is the workstation default. V7 and V8 remain under **Older versions**, with separate runs and exports.
 
 For a separate CLI reproduction with a fresh journal, use
 

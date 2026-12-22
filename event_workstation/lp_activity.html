@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Muscle Activity · PSD · Workstation</title>
+<title>Muscle activity · V7 legacy · Workstation</title>
 <style>
 :root{color-scheme:dark;--bg:#15181c;--panel:#1e2227;--line:#343b43;--text:#edf0f3;--muted:#a6afb9;--green:#78d5ad;--amber:#e3c076;--red:#f28d92;--blue:#82b8f9}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}
@@ -51,11 +51,9 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 <!-- workstation-nav -->
 <main>
 <header>
- <div class="source">PSD ONLY · 3 CHANNELS · FIRMWARE V7</div>
- <div class="bar"><h1 class="grow">Muscle activity</h1><span class="limit">20 KiB flash limit</span></div>
+ <div class="bar"><span class="source grow">V7 LEGACY · 3 CHANNELS · PSD</span><a href="/muscle-activity" style="color:var(--blue)">Back to V9 muscle activity</a></div>
+ <div class="bar"><h1 class="grow">Muscle activity · V7</h1><span class="limit">20 KiB flash limit</span></div>
  <p>Each electrode reports a relative level from 0 to 1. V7 trains on sustained contractions and release during medium presses, strong presses and drag-and-drop. Test the bundled header now or train your own below.</p>
- <p><a href="/muscle-activity/v9" style="color:var(--blue)">Open V9 muscle activity →</a> <span class="small">Standalone PSD classifier · three independent outputs · experimental</span></p>
- <p><a href="/muscle-activity/v8" style="color:var(--blue)">Open V8 activity and TAP hold testing →</a> <span class="small">Independent electrode scores · blind review · separate downloads</span></p>
  <div class="bar"><button id="reference" disabled>Download reference V7</button>
  <span class="small">Pretrained LP_ACTIVITY.h · <a href="https://github.com/alex00Pirotskyi/ML/blob/06ef46f184642b2d2c71957448d0e4c7abd48e09/event_workstation/reference/LP_ACTIVITY.h" style="color:var(--blue)">V5</a> · <a href="https://github.com/alex00Pirotskyi/ML/blob/e54a7ce01df238c78e8f597f80a1c6110bdfc19c/event_workstation/reference/LP_ACTIVITY.h" style="color:var(--blue)">V6</a></span></div>
  <details><summary>Firmware setup</summary>
@@ -67,9 +65,9 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
 <section class="card">
  <div class="bar" id="actions">
   <label for="trialCount">Optuna trials</label><input id="trialCount" type="number" min="1" max="100000" step="1" value="40" required disabled>
-  <button id="run" class="primary" disabled>Auto-label &amp; train</button>
+  <button id="run" class="primary" disabled>Auto-label &amp; train V7</button>
   <button id="label" disabled>Auto-label only</button>
-  <button id="train" disabled>Train from saved labels</button>
+  <button id="train" disabled>Train V7 from saved labels</button>
  </div>
  <p class="small">Auto-label &amp; train uses recordings in DATA_LONG_PRESS. Reuse saved PSD labels to try a different trial count.</p>
  <div class="status" role="status">
@@ -96,7 +94,7 @@ th:first-child{text-align:left}thead{color:var(--muted);font-size:12px}
  </details>
 </section>
 <section id="model" class="card" hidden>
- <div class="bar"><h2 class="grow">Held-out results</h2><button id="header" class="primary">Download LP_ACTIVITY.h</button></div>
+ <div class="bar"><h2 class="grow">Held-out results</h2><button id="header" class="primary">Download V7 LP_ACTIVITY.h</button></div>
  <p id="phaseInfo" class="small"></p>
  <p id="evaluation"></p>
  <div class="metrics" id="focusMetrics"></div>

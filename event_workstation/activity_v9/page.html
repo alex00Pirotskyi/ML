@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Muscle activity · V9 experiment</title>
+<title>Muscle activity · V9 · Workstation</title>
 <style>
 :root{color-scheme:dark;--bg:#101419;--card:#191f26;--line:#303943;--text:#edf3f8;--muted:#a6b4c3;--mint:#83e3bf;--blue:#89bcff;--gold:#ffcb80}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
@@ -20,19 +20,30 @@ tr.best td{color:var(--mint)}progress,canvas{width:100%;display:block;accent-col
 details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#auditPlot{height:390px}code{overflow-wrap:anywhere}
 #job{margin:8px 0}#threshold{padding:0;flex:1;accent-color:var(--mint)}[hidden]{display:none!important}
 @media(max-width:650px){main{padding:18px 10px}section{padding:14px}h1{font-size:26px}.bar h2{flex-basis:100%}.stats b{font-size:18px}.actions button{flex-grow:1}.fields label{flex-basis:40%}}
+#versions{margin-top:0}#versions summary{font-size:13px}#versions[open]{flex-basis:100%}
+#versions .actions{gap:8px 20px;margin:8px 0}#versions a{font-size:13px}
 /* workstation-nav */
 </style></head><body>
 <!-- workstation-nav -->
 <main>
-<div class="bar"><span class="eyebrow grow">PSD / V9 EXPERIMENT</span><a href="/muscle-activity">Back to V7 intensity</a></div>
-<h1>Muscle activity detection</h1>
-<p>Each electrode scores local activity independently. One channel can carry the entire response. Scores range from 0 to 1 and are uncalibrated. A higher score means stronger local evidence of activation.</p>
+<div class="bar">
+<span class="eyebrow grow">PSD / 3 INDEPENDENT CHANNELS</span>
+<details id="versions"><summary>Older versions</summary>
+<div class="actions">
+<a href="/muscle-activity/v8">V8 · Activity and TAP hold</a>
+<a href="/muscle-activity/v7">V7 · Intensity and release replay</a>
+<a href="https://github.com/alex00Pirotskyi/ML/blob/e54a7ce01df238c78e8f597f80a1c6110bdfc19c/event_workstation/reference/LP_ACTIVITY.h">V6 · Header only</a>
+<a href="https://github.com/alex00Pirotskyi/ML/blob/06ef46f184642b2d2c71957448d0e4c7abd48e09/event_workstation/reference/LP_ACTIVITY.h">V5 · Header only</a>
+</div></details>
+</div>
+<h1>Muscle activity · V9</h1>
+<p>One model scores each electrode independently from 0 to 1. Higher scores mean stronger evidence of local activation. V9 is experimental and uncalibrated.</p>
 <!-- workstation-login -->
 <div role="alert" id="error"></div>
 <section>
-<div class="bar"><h2 class="grow">Training snapshot</h2><span id="snapshot"></span></div>
+<div class="bar"><h2 class="grow">V9 training snapshot</h2><span id="snapshot"></span></div>
 <p id="summary">Build labels from original PSD recordings across five archives. Review clips or train the provisional comparison immediately.</p>
-<div class="actions"><button id="build">Rebuild labels</button><button class="primary" id="train" disabled>Train from snapshot</button><button id="run">Rebuild &amp; train</button>
+<div class="actions"><button id="build">Rebuild labels</button><button class="primary" id="train" disabled>Train V9 from snapshot</button><button id="run">Rebuild &amp; train V9</button>
 <button id="manifest" disabled>Manifest</button><button id="journal" disabled>Reviews</button></div>
 <div id="job" aria-live="polite"></div><progress hidden id="progress"></progress>
 <small>Each run freezes the saved reviews at launch. Rebuilding the same snapshot retains the review history. Label one electrode at a time. Mark faint activity only for an ACTIVE interval.</small>
@@ -62,16 +73,16 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 <div class="actions"><button class="primary" id="save">Save &amp; next</button><button id="stay">Save &amp; stay</button><span id="saved"></span></div>
 </div></section>
 <section id="results" hidden>
-<div class="bar"><h2 class="grow">Experiment results</h2><select id="runs" aria-label="Select a run"></select></div>
+<div class="bar"><h2 class="grow">V9 results</h2><select id="runs" aria-label="Select a run"></select></div>
 <p class="amber" id="decision"></p>
 <h3 id="historical">Historical benchmark</h3>
 <div class="stats" id="metrics"></div>
 <p id="limit"></p>
 <p class="amber" id="caution"></p>
 
-<div class="actions"><button id="header" class="primary">Download LP_ACTIVITY.h</button><button id="report">Report</button><button id="curves">All thresholds</button><button id="selection">Development</button><button id="runManifest">Run manifest</button><button id="queue">Review queue</button></div>
+<div class="actions"><button id="header" class="primary">Download V9 LP_ACTIVITY.h</button><button id="report">Report</button><button id="curves">All thresholds</button><button id="selection">Development</button><button id="runManifest">Run manifest</button><button id="queue">Review queue</button></div>
 <details><summary>Embedded integration and build check</summary>
-<p>Call <code>lp_activity_reset()</code> at startup, after refitting or reconnecting, and after gaps over 150 ms. Keep the hand relaxed for 32 fresh spectra per channel. Starting during activity can hide it. A sudden shift can raise scores at rest. Use <code>lp_activity_predict_probabilities(&amp;core, scores)</code> before mean subtraction. For validity bits use <code>lp_activity_v9_update(&amp;core, 0, scores)</code> instead. Zero can indicate warmup or invalid input.</p>
+<p>Check for <code>#define LP_ACTIVITY_RUNTIME_VERSION 9</code> in the downloaded header. Call <code>lp_activity_reset()</code> at startup, after refitting or reconnecting, and after gaps over 150 ms. Keep the hand relaxed for 32 fresh spectra per channel. Starting during activity can hide it. A sudden shift can raise scores at rest. Use <code>lp_activity_predict_probabilities(&amp;core, scores)</code> before mean subtraction. For validity bits use <code>lp_activity_v9_update(&amp;core, 0, scores)</code> instead. Zero can indicate warmup or invalid input.</p>
 <p id="hardware"></p><code id="hash"></code></details>
 </section>
 <section id="comparison" hidden>
@@ -106,6 +117,9 @@ function bind(id,fn){$(id).onclick=async()=>{error();try{await fn()}catch(e){err
 function route(){return 'runs/'+$('runs').value+'/'}
 async function download(path){
  const blob=await (await request(path)).blob(),a=document.createElement('a');
+ if(path.endsWith('/LP_ACTIVITY.h')&&!/^#define LP_ACTIVITY_RUNTIME_VERSION 9\s*$/m.test(await blob.text())){
+  throw Error('Download stopped. Expected a V9 muscle activity header.')
+ }
  a.href=URL.createObjectURL(blob);a.download=path.split('/').pop();a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000)
 }
 function options(el,list){el.replaceChildren(...list.map(([key,text])=>new Option(text,key)))}
@@ -124,7 +138,7 @@ async function poll(){
   if(running)watch=setTimeout(poll,2200);
   const changed=state?.runs.join()!==s.runs.join();state=s;
   if(changed){
-   options($('runs'),s.runs.map(k=>[k,k==='reference'?'Bundled reference':k]));
+   options($('runs'),s.runs.map(k=>[k,k==='reference'?'V9 · Bundled reference':'V9 · '+k]));
    await results()
   }
  }catch(e){error(e)}

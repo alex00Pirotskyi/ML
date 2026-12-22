@@ -36,6 +36,7 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
             return state / "runs" / run
         raise HTTPException(404, "Unknown run")
 
+    @app.get("/muscle-activity", response_class=HTMLResponse)
     @app.get("/muscle-activity/v9", response_class=HTMLResponse)
     def page():
         return render_page(ROOT / "page.html", "/muscle-activity", no_auth, show_v2=show_v2)

@@ -24,7 +24,7 @@ def test_psd_routes_reject_old_teacher_even_with_new_pipeline_tag(tmp_path, vers
 
     with TestClient(simple_web.create_app(state, "", no_auth=True)) as client:
         url = "/api/muscle-activity/"
-        page = client.get("/muscle-activity")
+        page = client.get("/muscle-activity/v7")
         status = client.get(url + "status").json()
         assert status["pipeline"] == "lp-activity-v3" and activity.LABEL_VERSION == 3
         assert "const PIPELINE='lp-activity-v3'" in page.text

@@ -1,4 +1,6 @@
-# Muscle activity · three-channel PSD
+# Legacy V7 muscle activity · three-channel PSD
+
+For the default workstation, see [V9 training and export](activity_v9/README.md).
 
 [Trained C header](reference/LP_ACTIVITY.h) · [Validation results](reference/validation.json) · [V6 rollback header](https://github.com/alex00Pirotskyi/ML/blob/e54a7ce01df238c78e8f597f80a1c6110bdfc19c/event_workstation/reference/LP_ACTIVITY.h) · [V5 rollback header](https://github.com/alex00Pirotskyi/ML/blob/06ef46f184642b2d2c71957448d0e4c7abd48e09/event_workstation/reference/LP_ACTIVITY.h)
 
@@ -13,11 +15,11 @@ python -m pip install -r event_workstation/requirements.txt
 python -m event_workstation
 ```
 
-Open [Muscle activity](http://127.0.0.1:8765/muscle-activity) in the combined workstation.
+Open [Muscle activity → Older versions → V7](http://127.0.0.1:8765/muscle-activity/v7) in the combined workstation.
 On another machine use the printed network address. See [access and storage](README.md).
 The isolated `--tap-only` mode serves just the TAP page.
 
-1. Choose **Download reference V7** for the [bundled model](reference/LP_ACTIVITY.h). This works before training. To retrain, choose **Train from saved labels** for saved V3 through V6 PSD labels or **Auto-label & train** for a new dataset. The training pipeline ID remains lp-activity-v3 because features and targets are compatible. The workstation rejects old firmware downloads and requires LP_ACTIVITY_RUNTIME_VERSION 7. The default search uses 40 Optuna trials.
+1. Choose **Download reference V7** for the [bundled model](reference/LP_ACTIVITY.h). This works before training. To retrain, choose **Train V7 from saved labels** for saved V3 through V6 PSD labels or **Auto-label & train V7** for a new dataset. The training pipeline ID remains lp-activity-v3 because features and targets are compatible. The workstation rejects old firmware downloads and requires LP_ACTIVITY_RUNTIME_VERSION 7. The default search uses 40 Optuna trials.
 2. Open **Hold and release replay** to select your trained V7 or the V5, V6 and V7 references. The reference results are available before training. The workstation automatically compiles and replays each new export on the reserved files from the label cache. Use **Exclude stale spectra** to see how gaps affect the result. Compare model counts only when the data and filter agree. **Held-out results** measures the base regression against the automatic PSD targets.
 3. Download **LP_ACTIVITY.h**. The report, feature schema, RFE report, metadata and Python model are available separately. Results live in the state directory under `lp_activity/`. Closing the browser leaves the job running.
 

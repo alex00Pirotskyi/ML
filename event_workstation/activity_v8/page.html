@@ -24,15 +24,15 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 </style></head><body>
 <!-- workstation-nav -->
 <main>
-<div class="bar"><span class="eyebrow grow">PSD / V8 EXPERIMENT</span><a href="/muscle-activity">Back to V7 intensity</a></div>
-<h1>Muscle activity detection</h1>
+<div class="bar"><span class="eyebrow grow">PSD / V8 LEGACY</span><a href="/muscle-activity">Back to V9 muscle activity</a></div>
+<h1>Muscle activity · V8</h1>
 <p>Each electrode scores local activity independently. One channel can carry the entire response. Scores range from 0 to 1 and are uncalibrated. TAP, FIT CHECK and release logic stay separate.</p>
 <!-- workstation-login -->
 <div role="alert" id="error"></div>
 <section>
 <div class="bar"><h2 class="grow">Training snapshot</h2><span id="snapshot"></span></div>
 <p id="summary">Build labels from the original long press and tap recordings. Review clips or train the provisional comparison immediately.</p>
-<div class="actions"><button id="build">Rebuild labels</button><button class="primary" id="train" disabled>Train from snapshot</button><button id="run">Rebuild &amp; train</button>
+<div class="actions"><button id="build">Rebuild labels</button><button class="primary" id="train" disabled>Train V8 from snapshot</button><button id="run">Rebuild &amp; train V8</button>
 <button id="manifest" disabled>Manifest</button><button id="journal" disabled>Reviews</button></div>
 <div id="job" aria-live="polite"></div><progress hidden id="progress"></progress>
 <small>Each run freezes the saved reviews at launch. Rebuilding the same snapshot retains the review history.</small>
@@ -185,7 +185,7 @@ async function results(){
  report=r;curves=c;audit=null;$('auditPlot').hidden=true;$('auditInfo').textContent='';
  const h=r.historical,p=r.parity,hw=p.hardware;
  $('results').hidden=$('comparison').hidden=false;
- $('decision').textContent='HOLD · '+r.winner+' · '+r.selection_evidence+' selection · review revision '+r.review_revision+'. Keep V7 as the default. '+r.reviewed.status;
+ $('decision').textContent='HOLD · '+r.winner+' · '+r.selection_evidence+' selection · review revision '+r.review_revision+'. This run uses the legacy V8 model. '+r.reviewed.status;
  $('historical').textContent='Historical fold 0 · '+(r.selection_evidence==='provisional'?'provisional labels and presumed rest':'reviewed subset');
  metrics([['Weak events',h.weak.hits+' / '+number(h.weak.events)],['Weak recall by wearer',pct(h.weak_macro)],['All events',pct(h.overall.recall)],['Alarms / min',fixed(h.rest.per_min)],['Threshold',r.threshold>100?'Disabled':r.threshold+' / 100']]);
  $('limit').textContent=h.rest.alarms+' alarms in '+fixed(h.rest.minutes)+' min. One-sided 95% upper bound is '+fixed(h.rest.upper95_per_min)+' per minute. The weakest reliably detectable contraction is unverified.';

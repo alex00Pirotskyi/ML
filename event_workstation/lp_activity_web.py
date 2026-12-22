@@ -207,8 +207,8 @@ def register(app, directory, protected, no_auth, *, show_v2):
     detection.register(app, directory, protected, no_auth, jobs, show_v2)
     local.register(app, directory, protected, no_auth, jobs, show_v2)
 
-    @app.get("/muscle-activity", response_class=HTMLResponse)
-    def lp_activity_home():
+    @app.get("/muscle-activity/v7", response_class=HTMLResponse)
+    def lp_activity_v7():
         return render_page(WEB, "/muscle-activity", no_auth, show_v2=show_v2)
 
     @app.get("/api/muscle-activity/status",dependencies=protected)
