@@ -11,7 +11,7 @@ import numpy as np
 from ..activity_v8 import export as previous
 from ..activity_export import _compile
 from .. import lp_activity as lp
-from . import MODEL_SCHEMA, MODEL_FEATURES, TARGET, encoder, train, metrics, oracle
+from . import MODEL_SCHEMA, MODEL_FEATURES, TARGET, encoder, train, metrics, oracle, replay
 
 
 def write_header(folder, model, inputs):
@@ -42,7 +42,7 @@ def write_header(folder, model, inputs):
  * Warmup and invalid spectra return zero. Use validity bits to distinguish these.
  * Compile with -ffp-contract=off and without fast-math for reproducible scores. */
 #define LP_ACTIVITY_RUNTIME_VERSION 9
-#define LP_ACTIVITY_REGRESSION_REVISION 4
+#define LP_ACTIVITY_REGRESSION_REVISION 5
 #define LP_ACTIVITY_NUM_OUTPUTS 3
 #define LP_ACTIVITY_STATIC_MODEL_BYTES %du
 #include "core_type_def.h"
@@ -190,6 +190,7 @@ def verify(folder, model, inputs, a, meta, idx, x, valid):
         np.testing.assert_array_equal(p, q.repeat(2, axis=0))
         np.testing.assert_array_equal(run(raw, reset, counted)[0], y)
         size = previous.size(root, probe=PROBE)
+        field = replay.checks(run)
     trace = []
     for c in range(3):
         for score in (15, 39, 40, 75):
@@ -211,6 +212,7 @@ def verify(folder, model, inputs, a, meta, idx, x, valid):
             )
     return q, dict(
         frames=len(raw),
+        field=field,
         max_error=0,
         integer_mismatches=0,
         permutation=True,
@@ -232,13 +234,16 @@ def validate(folder):
     if (
         report["schema"] != MODEL_SCHEMA
         or model["schema"] != MODEL_SCHEMA
+        or model["objective"] != "orientation-v9.5"
+        or report["objective"] != model["objective"]
+        or model["pose_balance"] != report["chosen"]["params"]["pose_balance"]
         or model["features"] != MODEL_FEATURES
         or model["target"] != TARGET
         or model["refit_weights"] != train.REFIT_WEIGHTS
         or report["refit"]["weights"] != model["refit_weights"]
         or model["snapshot"] != report["snapshot"]["id"]
         or model["inputs"] != report["selected_indices"]
-        or "#define LP_ACTIVITY_REGRESSION_REVISION 4" not in path.read_text()
+        or "#define LP_ACTIVITY_REGRESSION_REVISION 5" not in path.read_text()
         or sha256(path.read_bytes()).hexdigest() != report["parity"]["header_sha256"]
     ):
         raise ValueError("Incompatible V9 regression export")

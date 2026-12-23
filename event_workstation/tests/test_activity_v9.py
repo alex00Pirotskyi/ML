@@ -21,6 +21,8 @@ from event_workstation.activity_v9 import (
     labels,
     metrics,
     oracle,
+    orientation,
+    replay as field_replay,
     train,
     soft,
 )
@@ -38,12 +40,14 @@ def test_workstation_default_is_v9_and_legacy_pages_are_separate(tmp_path, no_au
         assert home.status_code == 200
         assert home.content == client.get("/muscle-activity/v9").content
         assert "Muscle activity · V9" in home.text
-        assert "Rebuild &amp; train V9.4" in home.text
-        assert "Train V9.4 from snapshot" in home.text
+        assert "Rebuild &amp; train V9.5" in home.text
+        assert "Train V9.5 from snapshot" in home.text
         assert "V9.2 · Previous regression" in home.text
-        assert "V9.3 · Previous regression" in home.text
+        assert "V9.4 · Previous regression" in home.text
+        assert "Orientation consistency" in home.text
+        assert "Mostly relaxed recordings" in home.text
         assert "Test files at the same cutoff" in home.text
-        assert "Download V9.4 LP_ACTIVITY.h" in home.text
+        assert "Download V9.5 LP_ACTIVITY.h" in home.text
         assert f"fetch('{API}'" in home.text
         assert "fetch('/api/muscle-activity/'" not in home.text
         assert 'id="trials" value="40"' in home.text
@@ -93,6 +97,19 @@ def test_reference_and_fold_integrity():
                 assert replay["coverage"][level][t] == pytest.approx(p["hold_coverage"][level])
     assert report["snapshot"]["priority_clips"] > 0
     assert report["refit"]["weights"] == train.REFIT_WEIGHTS
+    study = lp.read_json(REF / "trials.json")
+    assert study["objective"] == report["objective"] == "orientation-v9.5"
+    assert study["completed"][0]["orientation"] == report["refit"]["orientation"]
+    assert report["chosen"]["loss"] == min(t["loss"] for t in study["completed"])
+    for t in study["completed"]:
+        assert t["orientation"]["score"] is not None
+        assert t["loss"] == pytest.approx(
+            orientation.loss(t["rmse"], t["pooled_utility"], t["orientation"])
+        )
+    assert set(report["field"]) == set(orientation.POSES)
+    for pose in orientation.POSES:
+        assert report["previous_test"]["field"][pose]["sha256"] == report["field"][pose]["sha256"]
+    assert set(report["historical"]["orientation"]["measures"]) == set(orientation.WEIGHTS)
     assert lp.read_json(REF / "model.json")["refit_weights"] == train.REFIT_WEIGHTS
     for i, k in enumerate(metrics.BUDGETS):
         trial = report["refit"]
@@ -105,7 +122,7 @@ def test_reference_and_fold_integrity():
     assert report["candidates"] == 100 and len(report["inputs"]) in train.WIDTHS
     assert report["snapshot"]["split"] == "sha256-file-v1"
     assert report["chosen"]["number"] == lp.read_json(REF / "trials.json")["completed"][0]["number"]
-    assert "#define LP_ACTIVITY_REGRESSION_REVISION 4" in header
+    assert "#define LP_ACTIVITY_REGRESSION_REVISION 5" in header
     assert manifest["queue_sha"] == fingerprint(lp.read_json(REF / "queue.json"))
     ids = set()
     for sha, fold, *_ in manifest["records"]:
@@ -416,6 +433,10 @@ def test_file_regression_end_to_end(tmp_path, monkeypatch):
     folder = tmp_path / "run"
     r = pipeline.run_train(root, folder, [], trials=1)
     assert r["completed"] == 1 and r["historical"]["files"] == 5
+    assert r["chosen"]["orientation"]["score"] is None
+    assert r["chosen"]["loss"] == pytest.approx(
+        r["chosen"]["rmse"] + 0.65 * (1 - r["chosen"]["pooled_utility"])
+    )
     assert r["snapshot"]["folds"]["0"]["files"] == 5
     assert set(lp.read_json(folder / "rfe_report.json")["by_validation_fold"]) == {
         "1",
@@ -617,3 +638,114 @@ def test_matched_quiet_curve_interpolates_discrete_scores_without_selecting_a_cu
     assert result["motion_rest_high"] is None
     q[quiet] = -1
     assert matched_quiet(b, q, 1.2) == {}
+
+
+def test_orientation_loss_favors_consistency_without_rewarding_uniform_failure():
+    def candidate(rates, n=2):
+        return orientation.summarize({"mid": dict(
+            rates={p: [r] * 3 for p, r in zip(orientation.POSES, rates)},
+            files=dict(horizontal=4, vertical=3, reverse=n),
+        )})
+
+    steady = candidate([0.7, 0.7, 0.7])
+    uneven = candidate([1, 1, 0.1])
+    assert steady["mean"] == pytest.approx(uneven["mean"])
+    assert steady["gap"] == 0 and uneven["gap"] == pytest.approx(0.9)
+    loss = lambda s: orientation.loss(0.2, 0.5, s)
+    assert loss(steady) < loss(uneven) < loss(candidate([0, 0, 0]))
+    # Equal means and floors: a wider gap must cost more. Reducing just the
+    # best result to manufacture consistency must never earn a better rank.
+    narrow = candidate([0.5, 0.8, 0.8])
+    wide = candidate([0.5, 0.6, 1.0])
+    assert loss(narrow) < loss(wide) < loss(candidate([0.5, 0.6, 0.9]))
+    assert wide["score"] == pytest.approx(0.5 * 0.7 + 0.5 * 0.5 - 0.15 * 0.5)
+    assert candidate([0.7] * 3, n=1)["score"] is None
+    assert loss(candidate([1] * 3, n=1)) == pytest.approx(0.2 + 0.65 * 0.5)
+
+
+def test_orientation_file_means_fixed_cutoffs_unknown_and_invalid_scores():
+    from types import SimpleNamespace
+
+    # Horizontal has one long high file and one short low file, each worth half.
+    owner = np.array([0] * 10 + [1, 2, 3, 4, 5, 6])
+    n = len(owner)
+    b = SimpleNamespace(
+        frame_file=owner, file_pose=np.array([0, 0, 1, 1, 2, 2, -1]), n=n,
+        pos=np.ones(n, bool), dt=np.ones(n), effort={"mid": np.ones(n, bool)},
+        duration=np.full(n, 600), length=np.ones(n, dtype=int),
+        hold_rest=np.zeros(n, bool), motion_rest=np.ones(n, bool),
+    )
+    cells, assess = orientation.prepare(b)
+    q = np.array([60] * 10 + [0, 25, 40, -1, 60, 100])
+    summary = assess(q[cells])
+    high = summary["measures"]["mid"]
+    low = summary["measures"]["motion_rest"]
+    assert high["files"] == dict(horizontal=2, vertical=2, reverse=2)
+    assert high["rates"]["horizontal"] == pytest.approx([0.5] * 3)
+    assert high["rates"]["vertical"] == pytest.approx([1, 0.5, 0])
+    assert high["rates"]["reverse"] == pytest.approx([0.5] * 3)
+    assert low["rates"]["reverse"] == pytest.approx([0] * 3)
+    assert low["rates"]["vertical"] == pytest.approx([0, 0.5, 1])
+    assert summary["measures"]["strong"]["rates"]["reverse"] is None
+
+
+def test_pose_weighting_uses_only_files_in_the_current_training_partition():
+    files = np.array([0, 0, 1, 2, 3, 4, 5, 6])
+    pose = np.array([0, 0, 1, 2, -1, 1, 2, 2])
+    kinds = np.array([0, 0, 0, 0, 0, 1, 1, 0])
+    adjusted = orientation.balance(files, pose, kinds)
+    np.testing.assert_allclose(adjusted, [2/3, 2/3, 2/3, 4/3, 4/3, 1, 1, 1])
+    pose[-1] = 0
+    np.testing.assert_array_equal(orientation.balance(files, pose, kinds), adjusted)
+
+
+def test_frozen_field_files_replay_on_export_without_entering_the_snapshot(tmp_path):
+    import gzip
+
+    manifest = lp.read_json(REF / "manifest.json")
+    sources = {row[0] for row in manifest["records"]}
+    checks = field_replay.checks(export.compile_stream(export.validate(REF), tmp_path))
+    assert checks == lp.read_json(REF / "report.json")["field"]
+    for pose, summary in checks.items():
+        assert summary["sha256"] not in sources
+        assert summary["valid_electrode_ms"] > 0
+        assert summary["high"] == sorted(summary["high"], reverse=True)
+        with gzip.open(ROOT / "orientation_checks" / (pose + ".csv.gz"), "rt") as f:
+            columns = f.readline().strip().split(",")
+            assert len(columns) == 16 and columns[0] == "Timestamp"
+            assert all(col.startswith("p_core->emg_psd[0]") for col in columns[1:])
+            assert f.readline().split(",")[0] == "0"
+
+
+def test_orientation_search_ignores_test_files_and_wearers(tmp_path, monkeypatch):
+    monkeypatch.setenv("LP_ACTIVITY_THREADS", "1")
+    root = tmp_path / "snapshot"
+    build_snapshot(root)
+    m, a = labels.load(root)
+    for i, r in enumerate(m["records"]):
+        r["pose"] = orientation.POSES[i % 3]
+        if not r["quiet"]:
+            r["kind"] = "MID_LONG_PRESS"
+    meta = train.index(m, a)
+    x, v = encoder.encode(a["raw"], meta["reset"], meta["counted"])
+    y = train.targets(a, v)
+    plan = soft.prepare(m, a, v, y)
+
+    stages = []
+
+    def run(name):
+        dest = tmp_path / name
+        dest.mkdir()
+        return train.search(
+            m, a, train.index(m, a), x, v, y, dest, 2, False, lambda stage, *_: stages.append(stage), plan
+        )
+
+    study = run("before")
+    assert "orientation" in stages[-1] and "gap" in stages[-1]
+    assert all(row["orientation"]["score"] is not None for row in study["completed"])
+    for i, r in enumerate(m["records"]):
+        r["user"] = "new" + str(i)
+        if r["fold"] == 0:
+            r["pose"] = None
+    x[meta["fold"] == 0] = -999
+    assert run("after") == study

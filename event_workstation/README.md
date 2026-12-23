@@ -24,16 +24,16 @@ Each trainer has its own labels, results and firmware download.
 | Page | Start here | Export | Default model data budget |
 | --- | --- | --- | --- |
 | [TAP](http://127.0.0.1:8765/) | Resume a session or start V10 binary contact review. Uncertain edges stay out of fitting. | `TAP_EVENT.h` in `models.zip` | 14 KiB, adjustable |
-| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Choose **Rebuild & train V9.4** to train one PSD regressor for three independent electrode scores. | `LP_ACTIVITY.h` | 20 KiB |
+| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Choose **Rebuild & train V9.5** to train one PSD regressor for three independent electrode scores. | `LP_ACTIVITY.h` | 20 KiB |
 | [Fit check](http://127.0.0.1:8765/fit-check) | Choose **Auto-label**, then **Train model** for three-channel electrode contact regression. | `FIT_3CH.h` | 4 KiB |
 
 ### Muscle activity versions
 
-[Muscle activity](http://127.0.0.1:8765/muscle-activity) opens V9.4. The [V9 bookmark](http://127.0.0.1:8765/muscle-activity/v9) opens the same training, review and export page.
-Set **Optuna trials** (default 40). V9.4 extracts 100 PSD features including differences, runs RFE inside each file fold and fits a LightGBM regressor. Each recording stays intact. Separate files from one person can enter different folds. Use **Train V9.4 from snapshot** to reuse existing V9 labels and reviews. V9.4 keeps the V9.3 soft examples and gives additional weight to labeled rest during refitting. Compare both exports at the same cutoff on matching recordings.
+[Muscle activity](http://127.0.0.1:8765/muscle-activity) opens V9.5. The [V9 bookmark](http://127.0.0.1:8765/muscle-activity/v9) opens the same training, review and export page.
+Set **Optuna trials** (default 40). V9.5 extracts 100 PSD features including differences, runs RFE inside each file fold and fits a LightGBM regressor. Each recording stays intact. Separate files from one person can enter different folds. Use **Train V9.5 from snapshot** to reuse existing V9 labels and reviews. V9.5 includes the weakest wrist orientation in Optuna selection and reports file counts by position. Compare V9.4 and V9.5 on three mostly relaxed recordings under **Orientation consistency**.
 
-Choose **Download V9.4 LP_ACTIVITY.h** for the selected run. Check for
-`#define LP_ACTIVITY_RUNTIME_VERSION 9` and `#define LP_ACTIVITY_REGRESSION_REVISION 4` before testing. The [V9 header](activity_v9/reference/LP_ACTIVITY.h)
+Choose **Download V9.5 LP_ACTIVITY.h** for the selected run. Check for
+`#define LP_ACTIVITY_RUNTIME_VERSION 9` and `#define LP_ACTIVITY_REGRESSION_REVISION 5` before testing. The [V9 header](activity_v9/reference/LP_ACTIVITY.h)
 uses a different score scale from earlier versions. Use it for logging only.
 See the [V9 guide and evaluation](activity_v9/README.md) for startup and timing.
 

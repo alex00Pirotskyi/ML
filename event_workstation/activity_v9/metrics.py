@@ -57,6 +57,14 @@ class Local:
         moving = np.isin(
             meta["protocol"][idx], [i for i, k in enumerate(meta["kinds"]) if k in soft.MOVING]
         )
+        self.frame_file = meta["file"][idx]
+        self.file_pose = meta.get("file_pose")
+        if self.file_pose is None:
+            self.file_pose = np.full(self.frame_file.max() + 1, -1, dtype="i1")
+        holding = np.isin(
+            meta["protocol"][idx], [i for i, k in enumerate(meta["kinds"]) if k in soft.HOLDS]
+        )
+        self.hold_rest = ((y == REST) & holding[:, None]).T.ravel()
         self.motion_rest = (soft.after_activity(t, gap, y) & moving[:, None]).T.ravel()
         self.pos = (y == ACTIVE).T.ravel()
         self.artifact = (y == ARTIFACT).T.ravel()

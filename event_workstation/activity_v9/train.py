@@ -7,7 +7,7 @@ import optuna
 import export_plus as EX
 
 from .. import activity_training as common, lp_activity as lp
-from . import SEED, encoder, metrics, soft
+from . import SEED, encoder, metrics, soft, orientation
 from .labels import ACTIVE, REST, ARTIFACT
 
 FOLDS = (1, 2, 3, 4)
@@ -27,6 +27,9 @@ def index(m, a):
     for key in ("file", "protocol", "fold"):
         meta[key] = np.empty(n, "i4")
     meta["kinds"] = sorted({r["kind"] for r in m["records"]})
+    pose_ids = {p: i for i, p in enumerate(orientation.POSES)}
+    meta["file_pose"] = np.array([pose_ids.get(r["pose"], -1) for r in m["records"]])
+    meta["file_kind"] = np.array([meta["kinds"].index(r["kind"]) for r in m["records"]])
     start = 0
     for fid, r in enumerate(m["records"]):
         if r["offset"] != start:
@@ -99,9 +102,17 @@ def weights(y, files, plan=None, rows=None, weak_boost=1.0, soft_mass=8.0):
 
 
 def refit_weights(plan, meta, rows, config):
-    """Keep the search objective stable. Tune the winner on labeled returns to rest."""
+    """Use the same training-only weighting for search, fold replay and final fit."""
     y = plan["target"][rows]
     w = weights(y, meta["file"][rows // 3], plan, rows, config["weak_boost"], config["soft_mass"])
+    strength = config.get("pose_balance", 0.0)
+    if strength:
+        scales = orientation.balance(meta["file"][rows // 3], meta["file_pose"], meta["file_kind"])
+        w *= scales ** strength
+        # Preserve the positive to zero target mass ratio.
+        for mask in (y > 0, y == 0):
+            w[mask] /= w[mask].sum(dtype="f8")
+        w /= w.mean()
     # Apply after class balancing, which would otherwise cancel the zero-target weight.
     w[y == 0] *= REFIT_WEIGHTS["zero_target"]
     w[plan["release"][rows]] *= REFIT_WEIGHTS["early_rest"]
@@ -150,10 +161,15 @@ def event_evaluation(bench):
     soft_events = bench.effort.get("soft", np.zeros_like(use))[use]
     end = len(cells) + int(bench.rest.sum())
     i = np.r_[cells, np.flatnonzero(bench.rest), np.flatnonzero(bench.motion_rest)]
+    boundary = len(i)
+    pose_cells, pose_score = orientation.prepare(bench)
+    i = np.r_[i, pose_cells]
     rows = 3 * bench.idx[i % bench.n] + i // bench.n
 
     def score(pred):
         q = metrics.quantize(pred)
+        oriented = pose_score(q[boundary:])
+        q = q[:boundary]
         peak = np.maximum.reduceat(q[: len(cells)], offsets)
         quiet = q[len(cells) : end]
         exposure = np.bincount(quiet + 1, weights=bench.dt[bench.rest], minlength=102)
@@ -183,7 +199,9 @@ def event_evaluation(bench):
             ]
             kept = [(v, w) for v, w in terms if v is not None]
             utility.append(sum(v * w for v, w in kept) / sum(w for v, w in kept))
-        return values, float(np.average(utility, weights=[1, 2, 2]))
+        values["orientation"] = oriented
+        values["pooled_utility"] = float(np.average(utility, weights=[1, 2, 2]))
+        return values, values["pooled_utility"]
 
     return rows, score
 
@@ -207,7 +225,7 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
     bench = metrics.Local(a, meta, dev, reviewed)
     score_rows, score = event_evaluation(bench)
     cut = bench.cut
-    all_rows = np.r_[validation, score_rows]
+    all_rows, unpack = np.unique(np.r_[validation, score_rows], return_inverse=True)
     check_x = flat[all_rows]
     check_fold = meta["fold"][all_rows // 3]
     available = v.ravel()[all_rows].astype(bool)
@@ -233,8 +251,9 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
         trial.suggest_int("min_child_samples", 16, 170, log=True)
         trial.suggest_float("reg_lambda", 0.05, 25.0, log=True)
         trial.suggest_float("colsample_bytree", 0.6, 1.0)
-        boost = trial.suggest_float("weak_boost", 1.0, 5.0)
-        soft_mass = trial.suggest_float("soft_mass", 3.0, 10.0)
+        trial.suggest_float("weak_boost", 1.0, 5.0)
+        trial.suggest_float("soft_mass", 3.0, 10.0)
+        trial.suggest_float("pose_balance", 0.0, 1.0)
         params = parameters(trial.params)
         prediction = np.empty(len(all_rows), "f4")
         sizes = []
@@ -243,7 +262,7 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
             model = common._fit(
                 sx[np.ix_(tr, cols)],
                 sy[tr],
-                weights(sy[tr], files[tr], plan, sample[tr], boost, soft_mass),
+                refit_weights(plan, meta, sample[tr], trial.params),
                 threads(),
                 params,
             )
@@ -252,6 +271,7 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
                 raise optuna.TrialPruned()
             prediction[va] = common._predict(model, check_x[np.ix_(va, cols)], threads())
         prediction[~available] = -1
+        prediction = prediction[unpack]
         scores, utility = score(prediction[len(validation) :])
         rmse = float(
             np.sqrt(
@@ -262,19 +282,62 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
             trial.set_user_attr(k, value)
         trial.set_user_attr("rmse", rmse)
         trial.set_user_attr("tree_bytes", max(sizes))
-        return rmse + 0.65 * (1.0 - utility)
+        return orientation.loss(rmse, utility, scores["orientation"])
 
     def callback(study, t):
-        best = study.best_value if t.value is not None else None
-        progress(
-            "Optuna · file CV" + (f" · best loss {best:.5f}" if best is not None else ""),
-            t.number + 1,
-            trials,
-        )
-        print("V9", t.number + 1, t.value, t.user_attrs, flush=True)
+        stage = "Optuna · file CV"
+        if t.state == optuna.trial.TrialState.COMPLETE:
+            best = study.best_trial
+            pose = best.user_attrs["orientation"]
+            stage += f" · best loss {best.value:.5f}"
+            if pose["score"] is not None:
+                stage += f" · orientation {pose['score']:.2%} · gap {100 * pose['gap']:.2f} pp"
+            else:
+                stage += " · insufficient position coverage"
+        progress(stage, t.number + 1, trials)
+        print("V9.5", t.number + 1, t.value, t.user_attrs.get("orientation", {}).get("score"), flush=True)
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=SEED))
+    # Replay the V9.4 configuration under the new loss before exploring alternatives.
+    for strength in (0.0, 1.0):
+        study.enqueue_trial(dict(
+            width=24,
+            num_leaves=13,
+            capacity=0.8540268585875721,
+            learning_rate=0.1613595915196947,
+            min_child_samples=170,
+            reg_lambda=13.722261744284658,
+            colsample_bytree=0.6541804599830732,
+            weak_boost=1.9709807961628154,
+            soft_mass=3.751878031335255,
+            pose_balance=strength,
+        ))
+    # Seed one strong orientation candidate and one pooled candidate from development CV.
+    study.enqueue_trial(dict(
+        width=24,
+        num_leaves=19,
+        capacity=0.8451011394118912,
+        learning_rate=0.15920367270673264,
+        min_child_samples=104,
+        reg_lambda=10.77921505558497,
+        colsample_bytree=0.6585759414490553,
+        weak_boost=1.0858854708914687,
+        soft_mass=4.240206135789734,
+        pose_balance=0.04473807397864652,
+    ))
+    study.enqueue_trial(dict(
+        width=24,
+        num_leaves=25,
+        capacity=0.8842059591703674,
+        learning_rate=0.14889073029308494,
+        min_child_samples=116,
+        reg_lambda=5.457203637494457,
+        colsample_bytree=0.8382918510615549,
+        weak_boost=1.153376610906134,
+        soft_mass=3.2412642145598864,
+        pose_balance=0.17495129227852313,
+    ))
     study.enqueue_trial(
         dict(
             width=24,
@@ -313,6 +376,7 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
     if not completed:
         raise RuntimeError("No completed trial within the flash budget")
     result = dict(
+        objective="orientation-v9.5",
         trials=trials,
         completed=completed,
         search_rows=len(sample),

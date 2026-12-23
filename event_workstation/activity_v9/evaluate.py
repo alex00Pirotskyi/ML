@@ -3,7 +3,7 @@
 from hashlib import sha256
 import numpy as np
 from ..activity_v8.oracle import decode
-from . import metrics, train, encoder
+from . import metrics, train, encoder, orientation
 
 
 def scores(raw, reset, counted, model):
@@ -107,12 +107,14 @@ def fixed_cutoffs(local, q, files):
 def table(a, meta, idx, q, selection, reviewed=False):
     local = metrics.Local(a, meta, idx, reviewed=reviewed)
     name = selection["winner"]
+    cells, assess = orientation.prepare(local)
     rows = {
         p: local.report(q, row["threshold"], selection["cut"], detail=True)
         for p, row in selection["table"][name].items()
     }
     return dict(
         models={name: rows},
+        orientation=assess(q.T.ravel()[cells]),
         fixed=fixed_cutoffs(local, q, meta["file"][idx]),
         matched_quiet=matched_quiet(local, q, selection["cut"]),
         frames=len(idx),

@@ -76,6 +76,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
     model.booster_.save_model(str(folder / "model.txt"))
     info = dict(
         schema=MODEL_SCHEMA,
+        objective=study["objective"],
         features=MODEL_FEATURES,
         target=TARGET,
         snapshot=m["id"],
@@ -83,6 +84,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         inputs=inputs,
         input_names=inputs_names,
         parameters=train.parameters(chosen["params"]),
+        pose_balance=chosen["params"]["pose_balance"],
         refit_weights=train.REFIT_WEIGHTS,
         name=name,
         training_rows=count,
@@ -110,8 +112,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
     )
     progress("Freeze score cutoffs on development files", 0, 1)
     b = metrics.Local(a, meta, dev, reviewed=study["reviewed"])
-    # The Optuna leaderboard describes the unmodified search. Recompute all
-    # operating points on out-of-fold predictions from the weighted refit.
+    # Recompute all cutoffs and orientation metrics from the full validation replays.
     cells, score = train.event_evaluation(b)
     refit, _ = score(oof[dev.searchsorted(cells // 3), cells % 3])
     refit["weights"] = train.REFIT_WEIGHTS
@@ -148,6 +149,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
     bounds = dict(gain=4.6, drift=0.92)
     report = dict(
         schema=MODEL_SCHEMA,
+        objective=study["objective"],
         features=MODEL_FEATURES,
         target=TARGET,
         seed=SEED,
@@ -161,6 +163,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         trials=study["trials"],
         completed=len(study["completed"]),
         chosen=chosen,
+        baseline=next((t for t in study["completed"] if t["number"] == 1), None),
         refit=refit,
         search_rows=study["search_rows"],
         sampling=study["sampling"],
@@ -168,6 +171,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         regression=reg,
         cut=study["cut"],
         decision="HOLD",
+        field=parity.pop("field"),
         parity=parity,
         revisions=len(rows),
         selection_evidence="reviewed" if study["reviewed"] else "provisional",
@@ -189,7 +193,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
     # Display the archived C replay only when the recordings, label ledger,
     # weakness cutoff and test frame set all match. Never feed it to Optuna.
     if not rows:
-        prior = lp.read_json(ROOT / "v93_test.json", {})
+        prior = lp.read_json(ROOT / "v94_test.json", {})
         if (
             prior.get("snapshot") == summary["id"]
             and prior.get("target_sha256") == summary["target_sha256"]

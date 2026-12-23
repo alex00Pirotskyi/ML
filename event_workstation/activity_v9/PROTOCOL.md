@@ -1,4 +1,4 @@
-# V9.4 regression protocol
+# V9.5 regression protocol
 
 ## Split and evaluation labels
 
@@ -34,15 +34,35 @@ Truncate the clipped float32 score times 100. For each development quiet-time bu
 | 25% | Mean of soft, mid and strong time coverage for events lasting at least 500 ms |
 | 10% | Fraction of early REST samples below cutoff in ARM, WRIST, SWIPE and DRAG_AND_DROP recordings |
 
-Weight the three operating points 1, 2 and 2 respectively. Minimize RMSE plus 0.65 times one minus that weighted score. Freeze the winning configuration. The Optuna leaderboard always reports the original search objective before refitting.
+Weight the three budget points 1, 2 and 2 to obtain the pooled utility U.
 
-## Sensitivity adjustment
+## Orientation and loss
 
-Keep the feature ranking and search weights unchanged. For each fit of the winner, start from the class-balanced search weights. Multiply zero-target weights by 1.12. Apply another factor of 1.25 to labeled REST within 160 ms of activity on the same electrode. This gives those early rest samples 1.40 times their former weight relative to positives. Normalize the resulting weights to mean one. This step leaves the targets, positive-to-positive ratios and file split unchanged. It does not infer REST from high or low model scores.
+Use only out-of-fold predictions from development files. Identify horizontal, vertical and reverse from recording metadata. The model receives only the electrode’s PSD history. Missing orientations still contribute to the pooled evaluations. Neither the folds nor the firmware use wearer or pose.
 
-Replay the four validation folds with this adjustment and recompute diagnostic cutoffs on their out-of-fold predictions. Repeat RFE on the development sample. Apply the same adjusted weighting to all eligible development rows for the final fit. The report distinguishes the original Optuna winner (`chosen`) from weighted validation (`refit`). Fold 0 contributes to none of these decisions.
+At each common cutoff of 25, 40 and 60 out of 100, compute the following rates within each file. Give each eligible file equal weight within its orientation. Unavailable scores earn no credit for either a high or a low prediction.
 
-For the fixed-cutoff comparison, replay both exported C headers with integer scores truncated after multiplication by 100. Report time above cutoff within long holds, event hits, movement recovery and presumed quiet time at each identical cutoff. Keep missing scores in the denominator. Show the largest individual recording contribution to presumed quiet time high. This identifies concentration without inferring disconnection or dropping any recordings. The archived V9.3 comparison is suppressed when the snapshot, target ledger, weakness cutoff or test frame set changes, or when there are saved review revisions.
+| Measure | Weight | Success |
+| --- | ---: | --- |
+| Soft holds | 10% | Time at or above cutoff in labeled events lasting at least 500 ms |
+| Mid holds | 25% | Same coverage for mid files |
+| Strong holds | 25% | Same coverage for strong files |
+| Rest between holds | 15% | Time below cutoff during labeled REST in long-press protocols |
+| Rest after activity during movement | 25% | Fraction below cutoff on early REST samples in the four movement protocols |
+
+For each measure and cutoff, compute the mean, the lowest rate and the gap (highest minus lowest) across orientations. Combine them as `0.50 × mean + 0.50 × lowest − 0.15 × gap`. Average across cutoffs, then combine with the weights above to obtain R. The gap penalty is smaller than 0.50 / 3, so reducing the best performance alone cannot improve R. Uniformly poor results still score poorly. The display expresses the weighted gap in percentage points.
+
+A measure needs two or more eligible files in every position to enter R. Other measures retain their relative weights. Report individual rates and counts even for sparse groups. With no eligible measure, show an unavailable orientation score and use U alone.
+
+Optuna minimizes `RMSE + 0.65 × (1 − (0.30 × U + 0.70 × R))`. The first trial replays the V9.4 configuration under this objective. Trial two enables full orientation balancing with the same tree parameters. Trials three and four start from configurations found during a preliminary development study. Previous V9.4 losses used another objective.
+
+## Fitting and checks
+
+For each trial Optuna selects a balance exponent from zero to one. Count distinct eligible training files by protocol and position inside that fold. When all positions are present, scale their row weights by the ratio of mean position count to actual count, clipped to 0.5–2, raised to this exponent. Unrecognized positions and incomplete protocols retain a factor of one. Restore equal class mass, then multiply zero targets by 1.12 and early rest by a further 1.25 as in V9.4. Normalize to mean one. Apply this recipe consistently during the trial, validation replay and final fit.
+
+Freeze the winner, recompute the validation cutoffs and repeat RFE on development files. Fit the selected features on all eligible development rows. Only then replay the exported header on fold 0. Expose V9.4 comparison metrics only for matching recordings, scoring labels, weakness cutoff and test frame index with no saved reviews.
+
+The three [orientation checks](orientation_checks) keep only elapsed milliseconds and 15 raw PSD columns. Replay each file from a fresh reset after selection. Truncate scores to integer percent and count time high across valid channels at 25, 40 and 60. Ignore intervals over 60 ms, warmup and invalid channels. The recordings are mostly relaxed with possible light contractions. They are independent diagnostics and never contribute to training, RFE, threshold selection or Optuna.
 
 ## Export and limitations
 
