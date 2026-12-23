@@ -1,4 +1,4 @@
-# V9.5 regression protocol
+# V9.5 regression and V10 binary protocol
 
 ## Split and evaluation labels
 
@@ -63,6 +63,14 @@ For each trial Optuna selects a balance exponent from zero to one. Count distinc
 Freeze the winner, recompute the validation cutoffs and repeat RFE on development files. Fit the selected features on all eligible development rows. Only then replay the exported header on fold 0. Expose V9.4 comparison metrics only for matching recordings, scoring labels, weakness cutoff and test frame index with no saved reviews.
 
 The three [orientation checks](orientation_checks) keep only elapsed milliseconds and 15 raw PSD columns. Replay each file from a fresh reset after selection. Truncate scores to integer percent and count time high across valid channels at 25, 40 and 60. Ignore intervals over 60 ms, warmup and invalid channels. The recordings are mostly relaxed with possible light contractions. They are independent diagnostics and never contribute to training, RFE, threshold selection or Optuna.
+
+## Paired binary experiment
+
+One job reads one review journal, creates one PSD feature matrix and constructs one V9.5 training plan. V10 maps every positive target to 1 and keeps zero and masked values unchanged. The original proposal labels remain the evaluation reference. Training-only weak recovery examples cannot redefine evaluation events. The two fits use identical row IDs, weights for a given configuration, file folds, selection formula and parameter ranges. V10 uses the binary objective for RFE, trial fits, validation replay and the final fit. The RMSE term for V10 is the square root of the weighted Brier score. Optuna losses across these two tasks cannot identify the better export.
+
+For each model, replay the chosen configuration on the full validation folds. Freeze the largest threshold from 1 through 100 that satisfies each of the 75%, 80%, 85%, 90% and 95% coverage floors for **both** mid and strong active time in intervals lasting at least 500 ms. Omit unattainable floors. Score the two headers on the same reserved test frames only after freezing each model's thresholds. A paired comparison requires identical manifests, reviews, proposal labels, sample IDs, feature version and test indices.
+
+For each eligible mid or strong electrode interval, compute the longest contiguous time below cutoff, including invalid predictions. Use zero when the whole interval is above cutoff. Report the 90th percentile across intervals. The movement metric counts the fraction of labeled REST samples at or above the cutoff within 160 ms of same-electrode activity in ARM, WRIST, SWIPE or DRAG_AND_DROP files. This measures residual activation. Report coverage by position using the observed time and show eligible file counts. The Optuna orientation score continues to weight files equally.
 
 ## Export and limitations
 

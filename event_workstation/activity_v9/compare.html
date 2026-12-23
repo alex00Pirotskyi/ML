@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Muscle activity · Train and compare</title>
+<style>
+:root{color-scheme:dark;--bg:#101419;--card:#191f26;--line:#303943;--muted:#aebdcb;--green:#83e3bf;--blue:#92c5ff;--gold:#ffd28c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf3f8;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1110px;margin:auto;padding:30px 24px 80px}
+.tabs,.row,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.tabs{gap:6px;margin-bottom:22px}.tabs a{padding:9px 13px;text-decoration:none;border-radius:7px;color:var(--muted);background:#202832;font-weight:600}
+.tabs a[aria-current],.tabs a:hover{background:#204039;color:var(--green)}
+h1,h2,h3,p{margin:0}h1{font-size:30px;letter-spacing:-.8px}h2{font-size:19px}h3{font-size:15px}
+p,small,label{color:var(--muted)}p{margin:6px 0 14px;max-width:95ch}small{display:block;font-size:12px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}
+button,select,input{font:inherit;background:#252d37;color:inherit;border:1px solid #465464;border-radius:6px;padding:8px 12px;max-width:100%}
+button,select,summary{cursor:pointer}button:hover:enabled{border-color:var(--green)}button:disabled{opacity:.4;cursor:default}
+.primary{background:var(--green);border-color:var(--green);color:#102820;font-weight:650}
+input{width:104px}label{font-size:13px}label select,label input{color:#edf3f8;margin-left:5px}
+.grow{flex:1 1 auto}.actions{margin:14px 0}.selectors{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:12px 0 18px}
+.selectors label{min-width:0}.selectors select{display:block;margin:5px 0;width:100%;font-size:14px}
+#job{margin-top:10px}#error,.warn{color:var(--gold)}#error:empty{display:none}progress{width:100%;accent-color:var(--green)}
+table{width:100%;border-collapse:collapse;white-space:nowrap}.scroll{overflow:auto;margin:12px 0}
+th,td{font-size:14px;text-align:right;border-bottom:1px solid var(--line);padding:10px}th{font-weight:500;color:var(--muted);font-size:12px}
+td:first-child,th:first-child{text-align:left}td:first-child{font-weight:600}td.reg,.reg{color:var(--blue)}td.bin,.bin{color:var(--green)}
+tr:last-child td{border-bottom:0}.winner{background:#213a36}.winner.reg{background:#22364d}
+#score td:nth-child(2),#score td:nth-child(3){width:26%}#score td{position:relative}
+.track{position:absolute;bottom:3px;right:10px;width:calc(100% - 20px);border-radius:2px;height:3px;background:#36434e}.track i{height:100%;display:block;background:currentColor;border-radius:2px}
+details{border-top:1px solid var(--line);padding-top:13px;margin-top:15px}summary{color:var(--blue)}[hidden]{display:none!important}
+@media(max-width:640px){main{padding:18px 12px 50px}section{padding:14px}h1{font-size:24px}.selectors{grid-template-columns:1fr;gap:10px}.tabs a{font-size:12px;padding:8px}td,th{padding:8px 5px;font-size:12px}.actions button{width:100%}#score td:first-child{white-space:normal}.track{right:5px;width:calc(100% - 10px)}}
+/* workstation-nav */
+</style></head><body>
+<!-- workstation-nav -->
+<main>
+<div class="tabs" role="navigation" aria-label="Activity models">{{tabs}}</div>
+<h1>Regression or binary?</h1>
+<p>Compare V9.5 and V10 on the same recordings. Both score each electrode independently using one shared model per export.</p>
+<!-- workstation-login -->
+<section>
+<div class="row"><h2 class="grow">Train both models</h2><small>20 KiB per model · 4 validation folds · 1 test fold</small></div>
+<p id="snapshot"></p>
+<div class="actions"><label>Trials per model <input type="number" id="trials" min="1" max="100000" step="1" value="{{trials}}" required></label>
+<button class="primary" id="run" disabled>Rebuild &amp; train both</button><button id="train" disabled>Train both from snapshot</button></div>
+<small id="plan"></small>
+<div id="job" role="status"></div><progress hidden id="progress"></progress>
+<details><summary>What stays the same?</summary>
+<p>One job freezes the reviews and computes 100 PSD features, including differences. Both models use the same sampled rows and file-only folds. Each runs its own RFE and Optuna search with the same orientation criteria. Recordings from one wearer can appear in several folds.</p>
+<p>V9.5 predicts graded activity evidence. V10 learns active versus rest and outputs a continuous 0–1 score. Both use weighted recovery samples during movement. The targets differ, so compare hold and recovery results here. Optuna loss only ranks trials within each model.</p></details>
+</section>
+<section><div class="row"><h2 class="grow">Compare saved runs</h2><button id="latest" disabled>Latest pair</button></div>
+<div class="selectors">
+<label class="reg">V9.5 Regression<select id="regression"></select></label>
+<label class="bin">V10 Binary<select id="binary"></select></label>
+</div>
+<div id="error" role="alert"></div>
+<div id="summary" hidden><small id="source"></small><p id="warning" class="warn"></p></div>
+</section>
+<div id="results" hidden>
+<section>
+<div class="row"><h2 class="grow">Holds and release during movement</h2>
+<label>Validation coverage target <select id="target" aria-label="Validation coverage target"></select></label></div>
+<p>Each model uses its highest cutoff that covers at least the target share of both mid and strong hold time on validation files. The table shows what happened on held-out files.</p>
+<div class="scroll"><table id="score"><thead><tr><th>Held-out results</th><th class="reg">V9.5</th><th class="bin">V10</th><th>V10 − V9.5</th></tr></thead><tbody id="scores"></tbody></table></div>
+<small id="sample"></small>
+<details><summary>How to read the results</summary>
+<p>Higher coverage and shorter gaps are better. Each gap is the longest continuous time below cutoff within one labeled mid or strong electrode interval. P90 means 90% of those intervals had a gap this short or shorter. Missing scores count as gaps.</p>
+<p>Lower scores after movement are better for fast release. The movement row counts labeled rest samples still above cutoff within 160 ms of activity during arm motion, wrist motion, swipes and drags. Physical release timing requires a separate device test.</p>
+<p>Quiet files may include loose electrodes or slight contractions. These rates measure score behavior per electrode. They cannot establish a false press rate. A dash means insufficient data. Differences in rates use percentage points.</p>
+</details>
+</section>
+<section><h2>Hand position</h2>
+<p>Held-out performance at the cutoffs above. Parentheses show contributing files. Treat results from a single file as preliminary.</p>
+<div class="scroll"><table><thead><tr><th>Position</th><th>Model</th><th>Mid coverage</th><th>Strong coverage</th><th>Soft coverage</th><th>High after activity in motion</th></tr></thead><tbody id="poses"></tbody></table></div>
+<details><summary>Mostly relaxed recordings</summary>
+<p>These three recordings may contain light contractions. They were replayed separately after training. Use the coverage target above or choose a common cutoff to see how the two score scales differ.</p>
+<label>Replay cutoff <select id="fieldCut"><option value="matched">Use each model’s cutoff</option><option>25</option><option>40</option><option>60</option></select></label>
+<div class="scroll"><table><thead><tr><th>Position</th><th>V9.5 time high</th><th>V10 time high</th></tr></thead><tbody id="field"></tbody></table></div></details>
+</section></div>
+<section id="exports" hidden><h2>Embedded exports</h2>
+<p>Use one header at a time. Both expose <code>lp_activity_predict_probabilities</code> and return three scores. The preview cutoff stays in the workstation.</p>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Trials</th><th>Best trial</th><th>Linked M4F flash</th><th>Header</th></tr></thead><tbody id="artifacts"></tbody></table></div>
+<small>Each download keeps the firmware filename LP_ACTIVITY.h. Use separate folders. Check the runtime version macro before flashing.</small>
+</section></main>
+<script>
+'use strict';
+const OPEN_ACCESS = false;
+const access=window.workstationLogin, $=id=>document.getElementById(id), base='/api/muscle-activity/compare';
+const num=n=>n.toLocaleString(),pct=n=>n==null?'—':(n*100).toFixed(2)+'%',ms=n=>n==null?'—':n.toFixed(1)+' ms';
+const positions=['horizontal','vertical','reverse'], cap=s=>s[0].toUpperCase()+s.slice(1);
+let state,pair,timer,requestID=0;
+function error(e){$('error').textContent=e?.message||''}
+async function api(path,body){
+ const r=await fetch(path,{method:body?'POST':'GET',cache:'no-store',headers:{...access?.headers(),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+ if(r.status===401)access?.required();
+ if(!r.ok){const fail=await r.json().catch(()=>({}));throw Error(typeof fail.detail==='string'?fail.detail:r.statusText)}
+ return r
+}
+function row(id,values){
+ const tr=$(id).insertRow();
+ for(const value of values)tr.insertCell().textContent=value;
+ return tr
+}
+function plan(){
+ const n=$('trials').valueAsNumber;
+ $('plan').textContent=$('trials').validity.valid?num(n*2)+' Optuna trials total. V9.5 trains first, then V10. You can close this tab and return.':'Choose a whole number of trials per model.'
+}
+function lock(busy){
+ $('trials').disabled=$('run').disabled=busy;
+ $('train').disabled=busy||!state?.snapshot;
+ $('train').classList.toggle('primary',!!state?.snapshot);
+ $('run').classList.toggle('primary',!state?.snapshot)
+}
+function latest(){
+ const id=state.runs.find(run=>state.binary_runs.includes(run));
+ $('regression').value=$('binary').value=id;
+ return compare()
+}
+async function poll(){
+ clearTimeout(timer);
+ try{
+  const next=await(await api(base+'/status')).json(),j=next.job, busy=j.status==='running',s=next.snapshot;
+  const changed=!state||state.runs.join()!==next.runs.join()||state.binary_runs.join()!==next.binary_runs.join();
+  state=next;
+  $('snapshot').textContent=s?num(s.recordings)+' files · '+num(s.frames)+' spectra · '+s.revisions+' review revisions · '+s.id.slice(0,10):'No local snapshot. Rebuild once to prepare labels from your PSD recordings.';
+  $('job').textContent=(j.stage||'')+(busy&&j.total>1?' · '+j.done+' / '+j.total:'');
+  $('job').classList.toggle('warn',['failed','interrupted'].includes(j.status));
+  $('progress').hidden=!busy;$('progress').max=j.total||1;$('progress').value=j.done||0;
+  if(busy&&j.trials)$('trials').value=j.trials;
+  lock(busy);plan();
+  if(busy)timer=setTimeout(poll,2400);
+  if(changed){
+   for(const [id,runs] of [['regression',state.runs],['binary',state.binary_runs]]){
+    $(id).replaceChildren(...runs.map(k=>new Option(k==='reference'?'Bundled reference · 40 trials':k,k)))
+   }
+   $('latest').disabled=false;
+   await latest()
+  }
+ }catch(e){error(e);timer=setTimeout(poll,5000)}
+}
+async function start(action){
+ if(!$('trials').reportValidity())return;
+ lock(true);error();
+ try{await api(base+'/jobs/'+action,{trials:$('trials').valueAsNumber});await poll()}
+ catch(e){lock(false);error(e)}
+}
+async function compare(){
+ const token=++requestID;
+ error();$('results').hidden=$('exports').hidden=$('summary').hidden=true;
+ try{
+  const params=new URLSearchParams({regression:$('regression').value,binary:$('binary').value});
+  const data=await(await api(base+'?'+params)).json();
+  if(token!==requestID)return;
+  pair=data.models;
+  const [a,b]=pair;
+  $('summary').hidden=false;
+  $('source').textContent='Verified same files, folds, reviews and sampled rows · '+num(a.test_files)+' test files · '+data.identity.snapshot.slice(0,10);
+  const warnings=[];
+  if(a.run==='reference'||b.run==='reference')warnings.push('Bundled results are from 40-trial runs.');
+  if(a.trials!==b.trials||a.completed!==b.completed)warnings.push('The two searches used different trial counts.');
+  if(data.identity.evidence==='provisional')warnings.push('Activity intervals use automatic labels.');
+  const options=Object.keys(a.points).filter(t=>b.points[t]);
+  if(!options.length)warnings.push('No shared target reached on validation. Check that both mid and strong holds are represented.');
+  $('warning').textContent=warnings.join(' ');
+  artifacts();
+  if(options.length){
+   const old=$('target').value;
+   $('target').replaceChildren(...options.map(t=>new Option(t+'%',t)));
+   $('target').value=options.includes(old)?old:options.includes('85')?'85':options[0];
+   $('results').hidden=false;draw()
+  }
+ }catch(e){if(token===requestID)error(e)}
+}
+function draw(){
+ const t=$('target').value,points=pair.map(m=>m.points[t]),[a,b]=points;
+ $('scores').replaceChildren();
+ row('scores',['Cutoff / 100',a.threshold,b.threshold,'']);
+ row('scores',['Validation · mid / strong',...points.map(p=>pct(p.development.mid)+' / '+pct(p.development.strong)),'']);
+ function metric(key,values,low=false,time=false){
+  const [x,y]=values,diff=x==null||y==null?null:(y-x)*(time?1:100);
+  const tr=row('scores',[key,...values.map(time?ms:pct),diff==null?'—':(diff>0?'+':'')+diff.toFixed(time?1:2)+(time?' ms':' pp')]);
+  for(const [j,n] of values.entries()){
+   const cell=tr.cells[j+1];cell.className=j?'bin':'reg';
+   if(n==null||time)continue;
+   const track=document.createElement('div'),bar=document.createElement('i');
+   track.className='track';bar.style.width=Math.min(100,n*100)+'%';track.append(bar);cell.append(track)
+  }
+  if(diff!=null&&Math.abs(diff)>=(time?0.05:0.005)){
+   const better=(low?diff<0:diff>0)?2:1;
+   tr.cells[better].classList.add('winner')
+  }
+ }
+ for(const k of ['mid','strong'])metric(cap(k)+' coverage',points.map(p=>p.coverage[k]));
+ metric('Longest gap · P90',points.map(p=>p.gap_p90_ms),true,true);
+ metric('High after activity in motion',points.map(p=>p.motion_rest_high),true);
+ metric('Soft coverage',points.map(p=>p.coverage.soft));
+ metric('Presumed quiet time high',points.map(p=>p.quiet_high),true);
+ $('sample').textContent=num(a.holds)+' mid and strong intervals ≥500 ms · '+num(a.motion_samples)+' rest samples within 160 ms after activity in motion. Shading marks the better result in each row.';
+ $('poses').replaceChildren();
+ const value=(r,n)=>r==null?'—':pct(r)+' ('+n+')';
+ for(const name of positions)points.forEach((p,j)=>{
+  const v=p.poses[name];
+  const tr=row('poses',[j?'':cap(name),j?'V10':'V9.5',...['mid','strong','soft'].map(k=>value(v.coverage[k],v.files[k])),value(v.motion_rest_high,v.motion_files)]);
+  tr.cells[1].className=j?'bin':'reg'
+ });
+ field()
+}
+function field(){
+ $('field').replaceChildren();
+ for(const name of positions){
+  const [a,b]=pair.map(m=>m.field[name]);
+  const rates=pair.map(m=>{
+   const t=$('fieldCut').value==='matched'?m.points[$('target').value].threshold:+$('fieldCut').value;
+   return a.sha256===b.sha256?pct(m.field[name].high_by_cutoff[t]):'—'
+  });
+  row('field',[cap(name),...rates])
+ }
+}
+function artifacts(){
+ $('artifacts').replaceChildren();$('exports').hidden=false;
+ pair.forEach((m,j)=>{
+  const version=j?10:9,arm=m.arm;
+  const tr=row('artifacts',[j?'V10 Binary':'V9.5 Regression',m.completed+' / '+m.trials,'#'+m.best,arm.verified?num(arm.linked_bytes)+' B':'Unverified']);
+  const button=document.createElement('button');button.textContent=j?'Download V10':'Download V9.5';
+  button.onclick=async()=>{
+   try{
+    const path='/api/muscle-activity/v'+version+'/runs/'+m.run+'/LP_ACTIVITY.h';
+    const blob=await(await api(path)).blob();
+    if(!(await blob.text()).includes('#define LP_ACTIVITY_RUNTIME_VERSION '+version+'\n'))throw Error('Unexpected header version');
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='LP_ACTIVITY.h';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000)
+   }catch(e){error(e)}
+  };
+  tr.insertCell().append(button)
+ })
+}
+$('target').onchange=draw;$('fieldCut').onchange=field;$('trials').oninput=plan;
+$('regression').onchange=$('binary').onchange=compare;$('latest').onclick=latest;
+$('run').onclick=()=>start('run');$('train').onclick=()=>start('train');
+if(OPEN_ACCESS||access?.connect(poll))poll();
+</script></body></html>

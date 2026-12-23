@@ -10,6 +10,10 @@ from . import (
     ROOT,
     SCHEMA,
     MODEL_SCHEMA,
+    BINARY_SCHEMA,
+    BINARY_TARGET,
+    BINARY_RUNS,
+    compare,
     MODEL_FEATURES,
     TARGET,
     DEFAULT_TRIALS,
@@ -66,19 +70,21 @@ def reviewed_selection(a, meta):
     return True
 
 
-def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=print):
+def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=print, *, binary=False):
     model, inputs, count, dev, oof = fitted
-    name = "regression"
+    name = "binary" if binary else "regression"
+    schema = BINARY_SCHEMA if binary else MODEL_SCHEMA
+    target = BINARY_TARGET if binary else TARGET
     chosen = study["completed"][0]
     summary = summarize(m, a)
     inputs_names = [encoder.NAMES[i] for i in inputs]
-    payload = export.write_header(folder, model, inputs)
+    payload = export.write_header(folder, model, inputs, binary=binary)
     model.booster_.save_model(str(folder / "model.txt"))
     info = dict(
-        schema=MODEL_SCHEMA,
+        schema=schema,
         objective=study["objective"],
         features=MODEL_FEATURES,
-        target=TARGET,
+        target=target,
         snapshot=m["id"],
         review_sha256=fingerprint(rows),
         inputs=inputs,
@@ -129,6 +135,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         refit=refit,
         split=m["split"],
         audit=b.audit,
+        coverage_points=compare.freeze(b, scores),
     )
     lp.atomic_json(folder / "selection.json", selection)
     lp.atomic_json(folder / "curves.json", {name: curve})
@@ -139,19 +146,19 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         raise ValueError("No test files in fold 0")
     cells = (3 * idx[:, None] + np.arange(3)).ravel()
     test = train.matrix(x, cells, inputs)
-    q, parity = export.verify(folder, model, inputs, a, meta, idx, test, v[idx])
+    q, parity = export.verify(folder, model, inputs, a, meta, idx, test, v[idx], binary=binary)
     pred = train.common._predict(model, test, train.threads())
     reg = evaluate.regression(y[cells], np.where(v[idx].ravel(), pred, -1.0))
     if not reg["n"]:
         raise ValueError("No labelled observations in test files")
-    progress("Score frozen regression on test files", 0, 1)
+    progress(f"Score frozen {name} on test files", 0, 1)
     # Fixed simulation offsets. No person- or file-specific fitting.
     bounds = dict(gain=4.6, drift=0.92)
     report = dict(
-        schema=MODEL_SCHEMA,
+        schema=schema,
         objective=study["objective"],
         features=MODEL_FEATURES,
-        target=TARGET,
+        target=target,
         seed=SEED,
         snapshot=summary,
         winner=name,
@@ -168,7 +175,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         search_rows=study["search_rows"],
         sampling=study["sampling"],
         training_rows=count,
-        regression=reg,
+        **({"classification": dict(reg, brier=reg["rmse"] ** 2)} if binary else {"regression": reg}),
         cut=study["cut"],
         decision="HOLD",
         field=parity.pop("field"),
@@ -185,6 +192,9 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         bounds_db=bounds,
         simulated=evaluate.challenge(a, meta, idx, (model, inputs), bounds, selection),
     )
+    report["matched"] = compare.measure(
+        metrics.Local(a, meta, idx), q, selection["coverage_points"], report["historical"]["fixed"]
+    )
     if rows:
         if a["manual"][idx].any():
             report["reviewed"] = evaluate.table(a, meta, idx, q, selection, reviewed=True)
@@ -192,7 +202,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
             report["reviewed_dev"] = evaluate.table(a, meta, dev, scores, selection, reviewed=True)
     # Display the archived C replay only when the recordings, label ledger,
     # weakness cutoff and test frame set all match. Never feed it to Optuna.
-    if not rows:
+    if not rows and not binary:
         prior = lp.read_json(ROOT / "v94_test.json", {})
         if (
             prior.get("snapshot") == summary["id"]
@@ -205,7 +215,8 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
     return report
 
 
-def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS):
+def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *, binary=False, pair_folder=None):
+    """Freeze reviews and compute feature and label arrays once for a paired run."""
     m, a = labels.load(root)
     if any(r.get("queue") != m["queue_id"] for r in rows):
         raise ValueError("Review queue changed")
@@ -217,21 +228,48 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS):
     y = train.targets(a, v)
     progress("Find sustained soft activity and early rest examples", 0, 1)
     plan = soft.prepare(m, a, v, y)
-    study = train.search(
-        m, a, meta, x, v, y, folder, trials, reviewed_selection(a, meta), progress, plan
-    )
-    fitted = train.refit(m, a, meta, x, v, plan, folder, study, progress)
-    return finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress)
+    reviewed = reviewed_selection(a, meta)
+
+    def fit(destination, classifier):
+        name = "V10 binary" if classifier else "V9.5 regression"
+
+        def stage(message, done=0, total=1):
+            progress(f"{name} · {message}", done, total)
+
+        truth = train.binary_targets(y) if classifier else y
+        targets = dict(plan, target=train.binary_targets(plan["target"])) if classifier else plan
+        study = train.search(
+            m, a, meta, x, v, truth, destination, trials, reviewed, stage, targets, binary=classifier
+        )
+        fitted = train.refit(
+            m, a, meta, x, v, targets, destination, study, stage, binary=classifier
+        )
+        return finish(root, destination, m, a, meta, rows, x, v, truth, study, fitted, stage,
+                      binary=classifier)
+
+    first = fit(folder, binary)
+    if pair_folder is None:
+        return first
+    pair_folder.mkdir(parents=True, exist_ok=False)
+    fit(pair_folder, True)
+    return compare.pair(folder, pair_folder)
+
+
+ACTIONS = ("label", "train", "run", "binary-train", "binary-run", "pair-train", "pair-run")
 
 
 def execute(state, action, trials=DEFAULT_TRIALS):
+    if action not in ACTIONS:
+        raise ValueError("Unknown training job")
+    mode, _, task = action.rpartition("-")
     state.mkdir(parents=True, exist_ok=True)
 
     def progress(stage, done=0, total=1, status="running"):
         lp.atomic_json(
             state / "job.json",
             dict(
-                schema=MODEL_SCHEMA,
+                schema=BINARY_SCHEMA if mode == "binary" else MODEL_SCHEMA,
+                action=action,
                 status=status,
                 trials=trials,
                 stage=stage,
@@ -243,19 +281,22 @@ def execute(state, action, trials=DEFAULT_TRIALS):
 
     try:
         job = lp.run_id()
-        if action in ("label", "run"):
+        if task in ("label", "run"):
             root = state / "snapshots" / job
             data.inventory(root, progress=progress)
             labels.prepare(root, progress)
             summary = summarize(*labels.load(root))
             lp.atomic_json(state / "latest.json", dict(summary, folder=job))
-        if action in ("train", "run"):
+        if task in ("train", "run"):
             latest = lp.read_json(state / "latest.json", {})
             if latest.get("schema") != SCHEMA:
                 raise ValueError("Build V9 labels first")
             root = state / "snapshots" / latest["folder"]
             rows = lp.read_json(state / (latest["queue_sha"] + ".json"), [])
-            run_train(root, state / RUNS / job, rows, progress, trials)
+            binary = mode == "binary"
+            folder = state / (BINARY_RUNS if binary else RUNS) / job
+            pair_folder = state / BINARY_RUNS / job if mode == "pair" else None
+            run_train(root, folder, rows, progress, trials, binary=binary, pair_folder=pair_folder)
         progress("Finished", 1, 1, "done")
     except Exception as exc:
         progress(str(exc), 0, 1, "failed")
@@ -265,7 +306,7 @@ def execute(state, action, trials=DEFAULT_TRIALS):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("state", type=Path)
-    parser.add_argument("action", choices=["label", "train", "run"])
+    parser.add_argument("action", choices=ACTIONS)
     parser.add_argument("--trials", type=int, default=DEFAULT_TRIALS)
     args = parser.parse_args()
     if not 1 <= args.trials <= 100000:

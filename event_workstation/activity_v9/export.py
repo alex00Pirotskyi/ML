@@ -1,4 +1,4 @@
-"""One streaming regressor, measured as linked code plus constants."""
+"""One streaming model, measured as linked code plus constants."""
 
 import ctypes
 import re
@@ -11,12 +11,30 @@ import numpy as np
 from ..activity_v8 import export as previous
 from ..activity_export import _compile
 from .. import lp_activity as lp
-from . import MODEL_SCHEMA, MODEL_FEATURES, TARGET, encoder, train, metrics, oracle, replay
+from . import BINARY_SCHEMA, BINARY_TARGET, MODEL_SCHEMA, MODEL_FEATURES, TARGET, encoder, train, metrics, oracle, replay
 
 
-def write_header(folder, model, inputs):
+BINARY_LINK = """
+/* [4/4] Pade for exp(-abs(margin)/16), then four squarings. No libm or LUT. */
+static inline float ma10_probability(float x){
+    float z=ma9_limit(x<0.f?-x:x,0.f,16.f)*0.0625f;
+    float z2=z*z;
+    float even=1680.f+z2*(180.f+z2);
+    float odd=z*(840.f+20.f*z2);
+    float e=(even-odd)/(even+odd);
+    for(unsigned i=0;i<4;i++)e*=e;
+    return (x<0.f?e:1.f)/(1.f+e);
+}
+"""
+
+
+def write_header(folder, model, inputs, *, binary=False):
     """Use export_plus scalar trees with only the local PSD adapter."""
     info = dict(group_name="lp_activity", selected_indices=inputs, preprocessing="none")
+    if binary:
+        if list(model.classes_) != [0, 1] or EX._lgbm_sigmoid_parameter(model, model.booster_.dump_model()) != 1:
+            raise ValueError("V10 requires binary labels 0 and 1 with the standard logistic link")
+        info["target_class_id"] = 1
     artifact = dict(model=model, indices=inputs, preprocessing="none", shared_scalar=True)
     schema = folder / "feature_schema.json"
     lp.atomic_json(
@@ -29,20 +47,25 @@ def write_header(folder, model, inputs):
     result = EX.export_to_c_header(artifact, info, path, schema, scalar_array_input=True, validate=True)
     size = result["total_static_data_bytes"]
     if not 0 < size <= train.TREE_BUDGET:
-        raise ValueError("Tree payload exceeds the V9 regression budget")
+        raise ValueError("Tree payload exceeds the 20 KiB activity budget")
     generated = path.read_text()
     # The timestamp is the only non-reproducible line in export_plus.
-    generated = re.sub(r"(?m)^ \* Generated: .*?$", " * V9 shared PSD regression", generated)
+    title = "V10 shared PSD binary" if binary else "V9 shared PSD regression"
+    generated = re.sub(r"(?m)^ \* Generated: .*?$", " * " + title, generated)
     indices = ",".join(map(str, inputs))
-    path.write_text("""#ifndef LP_ACTIVITY_V9_H
-#define LP_ACTIVITY_V9_H
+    version = 10 if binary else 9
+    revision = "BINARY_REVISION 1" if binary else "REGRESSION_REVISION 5"
+    score = ("ma10_probability(lp_activity_predict_raw_score(input))" if binary
+             else "ma9_limit(lp_activity_predict_raw_score(input),0.f,1.f)")
+    path.write_text("""#ifndef LP_ACTIVITY_V%d_H
+#define LP_ACTIVITY_V%d_H
 /* %s / %s / %s
  * Experimental local activation evidence. Uncalibrated. Raw PSD before centering.
  * Reset in the same translation unit on startup, refit, reconnect or gap >150 ms.
  * Warmup and invalid spectra return zero. Use validity bits to distinguish these.
  * Compile with -ffp-contract=off and without fast-math for reproducible scores. */
-#define LP_ACTIVITY_RUNTIME_VERSION 9
-#define LP_ACTIVITY_REGRESSION_REVISION 5
+#define LP_ACTIVITY_RUNTIME_VERSION %d
+#define LP_ACTIVITY_%s
 #define LP_ACTIVITY_NUM_OUTPUTS 3
 #define LP_ACTIVITY_STATIC_MODEL_BYTES %du
 #include "core_type_def.h"
@@ -63,14 +86,14 @@ static inline float ma9_score(const float *f){
     static const uint8_t selected[LP_ACTIVITY_SCALAR_INPUTS]={%s};
     float input[LP_ACTIVITY_SCALAR_INPUTS];
     for(unsigned j=0;j<LP_ACTIVITY_SCALAR_INPUTS;j++)input[j]=f[selected[j]];
-    return ma9_limit(lp_activity_predict_raw_score(input),0.f,1.f);
+    return %s;
 }
 static inline void lp_activity_reset(void){
     volatile uint8_t *p=(volatile uint8_t*)ma9_channels;
     for(unsigned i=0;i<sizeof(ma9_channels);i++)p[i]=0;
 }
 /* counted=1 only once per counter-confirmed fresh 3x5 spectrum. */
-static inline uint8_t lp_activity_v9_update(const t_core *core,int counted,float out[3]){
+static inline uint8_t lp_activity_v%d_update(const t_core *core,int counted,float out[3]){
     uint8_t valid=0;
     for(unsigned c=0;c<3;c++){
         ma9_unit *s=&ma9_channels[c];
@@ -92,10 +115,12 @@ static inline uint8_t lp_activity_v9_update(const t_core *core,int counted,float
     return valid;
 }
 static inline void lp_activity_predict_probabilities(const t_core *p_core,float out[LP_ACTIVITY_NUM_OUTPUTS]){
-    (void)lp_activity_v9_update(p_core,0,out);
+    (void)lp_activity_v%d_update(p_core,0,out);
 }
 #endif
-""" % (MODEL_SCHEMA, MODEL_FEATURES, TARGET, size, generated, encoder.kernel(), indices))
+""" % (version, version, BINARY_SCHEMA if binary else MODEL_SCHEMA, MODEL_FEATURES,
+       BINARY_TARGET if binary else TARGET, version, revision, size, generated,
+       encoder.kernel() + (BINARY_LINK if binary else ""), indices, score, version, version))
     return size
 
 
@@ -106,6 +131,9 @@ def compile_stream(path, build):
     (build / "LP_ACTIVITY.h").write_bytes(path.read_bytes())
     (build / "run.c").write_text("""
 #include "LP_ACTIVITY.h"
+#if LP_ACTIVITY_RUNTIME_VERSION == 10
+#define lp_activity_v9_update lp_activity_v10_update
+#endif
 void run(unsigned n,const uint16_t *x,const uint8_t *reset,const uint8_t *counted,float *y,int16_t *pct) {
     t_core core={0};
     for(unsigned i=0;i<n;i++,y+=3){
@@ -148,6 +176,9 @@ void run(unsigned n,const uint16_t *x,const uint8_t *reset,const uint8_t *counte
 
 PROBE = """
 #include "LP_ACTIVITY.h"
+#if LP_ACTIVITY_RUNTIME_VERSION == 10
+#define lp_activity_v9_update lp_activity_v10_update
+#endif
 uint8_t update(const t_core *core,float *scores,int counted,int reset){
     if(reset)lp_activity_reset();
     return lp_activity_v9_update(core,counted,scores);
@@ -155,10 +186,14 @@ uint8_t update(const t_core *core,float *scores,int counted,int reset){
 """
 
 
-def verify(folder, model, inputs, a, meta, idx, x, valid):
+def verify(folder, model, inputs, a, meta, idx, x, valid, *, binary=False):
     path = folder / "LP_ACTIVITY.h"
     margin = oracle.predict(model, x)
-    values = np.where(valid, margin.reshape(valid.shape).clip(0, 1), -1.0)
+    scores = oracle.probability(margin) if binary else margin.clip(0, 1)
+    if binary:
+        np.testing.assert_allclose(scores, train.common._predict(model, x, train.threads()),
+                                   rtol=0, atol=1e-5)
+    values = np.where(valid, scores.reshape(valid.shape), -1.0)
     raw = a["raw"][idx]
     reset = meta["reset"][idx]
     counted = meta["counted"][idx]
@@ -227,24 +262,34 @@ def verify(folder, model, inputs, a, meta, idx, x, valid):
     )
 
 
-def validate(folder):
+def validate(folder, *, binary=False):
     report = lp.read_json(folder / "report.json")
     model = lp.read_json(folder / "model.json")
     path = folder / "LP_ACTIVITY.h"
+    expected = BINARY_SCHEMA if binary else MODEL_SCHEMA
+    revision = "BINARY_REVISION 1" if binary else "REGRESSION_REVISION 5"
+    arm = report["parity"]["arm"]
     if (
-        report["schema"] != MODEL_SCHEMA
-        or model["schema"] != MODEL_SCHEMA
-        or model["objective"] != "orientation-v9.5"
+        report["schema"] != expected
+        or model["schema"] != expected
+        or model["objective"] != ("binary-orientation-v10" if binary else "orientation-v9.5")
+        or report["winner"] != ("binary" if binary else "regression")
+        or report["tree_bytes"] != model["model_bytes"]
+        or not 0 < report["tree_bytes"] <= train.TREE_BUDGET
+        or (arm["verified"] and not 0 < arm["linked_bytes"] <= train.MAX_BYTES)
         or report["objective"] != model["objective"]
         or model["pose_balance"] != report["chosen"]["params"]["pose_balance"]
         or model["features"] != MODEL_FEATURES
-        or model["target"] != TARGET
+        or model["target"] != (BINARY_TARGET if binary else TARGET)
+        or report["target"] != model["target"]
+        or report["parity"]["integer_mismatches"] != 0
+        or model["name"] != report["winner"]
         or model["refit_weights"] != train.REFIT_WEIGHTS
         or report["refit"]["weights"] != model["refit_weights"]
         or model["snapshot"] != report["snapshot"]["id"]
         or model["inputs"] != report["selected_indices"]
-        or "#define LP_ACTIVITY_REGRESSION_REVISION 5" not in path.read_text()
+        or "#define LP_ACTIVITY_" + revision not in path.read_text()
         or sha256(path.read_bytes()).hexdigest() != report["parity"]["header_sha256"]
     ):
-        raise ValueError("Incompatible V9 regression export")
+        raise ValueError("Incompatible V10 binary export" if binary else "Incompatible V9 regression export")
     return path

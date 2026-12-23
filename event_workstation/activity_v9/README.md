@@ -1,6 +1,6 @@
-# Muscle activity · V9.5 regression
+# Muscle activity · V9.5 regression and V10 binary
 
-V9 trains one continuous LightGBM regressor. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
+V9.5 trains a LightGBM regressor for graded activity evidence. V10 trains a binary LightGBM classifier for active versus rest. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
 
 ## Train from the workstation
 
@@ -9,15 +9,42 @@ From the repository root, install the [workstation requirements](../requirements
     python -m pip install -r event_workstation/requirements.txt
     python -m event_workstation
 
-Open [Muscle activity](http://127.0.0.1:8765/muscle-activity). Set **Optuna trials** (default 40), then choose **Train V9.5 from snapshot** if you have a V9 label cache. Otherwise choose **Rebuild & train V9.5**. Install a host C compiler for training and clang, lld and binutils for the Cortex-M4F size check. Leave several GB of memory available. The reference feature matrix alone is about 2.1 GiB.
+Open [Muscle activity](http://127.0.0.1:8765/muscle-activity). Set **Optuna trials** (default 400), then choose **Train V9.5 from snapshot** if you have a V9 label cache. Otherwise choose **Rebuild & train V9.5**. Install a host C compiler for training and clang, lld and binutils for the Cortex-M4F size check. Leave several GB of memory available. The reference feature matrix alone is about 2.1 GiB.
 
-The worker extracts 100 causal PSD features including differences and ratios. Recursive feature elimination (RFE) runs separately inside each training fold. Optuna compares regression configurations on validation files. The winner goes through final RFE on development files and a full refit before export. The [protocol](PROTOCOL.md) describes how scoring and selection work.
+Use [V10 Binary](http://127.0.0.1:8765/muscle-activity/v10) to train just the classifier. For a matched experiment open [Train & compare](http://127.0.0.1:8765/muscle-activity/compare). Choose **Train both from snapshot** for existing labels, or **Rebuild & train both** after adding files. The worker runs V9.5 first, then V10 with the same labels and reviews. The default is **400 trials each**. You may close the browser while the server runs. A completed pair has the same run ID in both lists.
+
+The worker extracts 100 causal PSD features including differences and ratios. Recursive feature elimination (RFE) runs separately inside each training fold. Each model has its own Optuna search on validation files. The winner goes through final RFE on development files and a full refit before export. The [protocol](PROTOCOL.md) describes how scoring and selection work.
 
 The split uses **recording files only**. All three electrodes and every frame in a file stay together. Different recordings from one person can land in any fold. This evaluates other files and cannot establish performance on new people.
 
 Expand **Optuna trial results** to see the best ten trials and download [all trials](reference/trials.json). Under **Selected features and training files** you can download the [RFE choices](reference/rfe_report.json), [feature map](reference/feature_schema.json) and [LightGBM model](reference/model.txt). The model uses the selected columns in the order recorded in [model.json](reference/model.json).
 
 **Train V9.5 from snapshot** reuses V9.1 through V9.4 raw snapshots and saved reviews. File folds are recalculated on load. The original journal stays keyed to its source queue. Priority clips come first, with stable IDs. Rebuilding can change the source queue when recordings change. The V9.5 selector lists `lp_activity_v9/regression_runs_v95` and the bundled run. Previous runs stay on disk, including V9.4 in `regression_runs_v94`. See [V9.4](https://github.com/alex00Pirotskyi/ML/tree/bd8da198fbea2209eb9943ecece2cb133ad8002b/event_workstation/activity_v9), [V9.3](https://github.com/alex00Pirotskyi/ML/tree/eda76615add9f614c6e80278cf1e1fe1b520779c/event_workstation/activity_v9), [V9.2](https://github.com/alex00Pirotskyi/ML/tree/c09395b77023fc79f25cfe611e177e0424dd5086/event_workstation/activity_v9) and [V9.1](https://github.com/alex00Pirotskyi/ML/tree/e0235f13f0861fa14fd3451e90146dbfda109109/event_workstation/activity_v9) for previous headers and code.
+
+## Compare coverage and recovery
+
+Select a coverage target in **Train & compare**. The preview opens at 85% when available. For each model, the workstation picks the highest integer cutoff meeting the target separately for both mid and strong holds on validation files. It then displays the exported C scores on test files. Neither cutoff is embedded. The saved run selectors reject mismatched files, folds, reviews, sampled rows and test frames. Older local regression runs still open on the V9.5 page.
+
+The [V9.5 report](reference/report.json) and [V10 report](binary_reference/report.json) below are **40-trial reference runs**. They share 3,206 recording files, with 680 ordinary test files and 390,019 test frames. The regression model is unchanged. Its validation cutoffs were reconstructed from its saved out-of-fold predictions and its header was replayed on the same test files.
+
+| At the 85% validation target | V9.5 regression | V10 binary |
+| --- | ---: | ---: |
+| Cutoff out of 100 | 26 | 42 |
+| Mid hold coverage | 91.65% | 93.09% |
+| Strong hold coverage | 83.85% | 81.70% |
+| Soft hold coverage | 71.75% | 73.25% |
+| P90 longest gap in a mid or strong interval | 304.9 ms | 322.0 ms |
+| High during early rest in motion | 7.76% | 7.13% |
+| High during presumed quiet | 31.68% | 33.45% |
+| Linked Cortex-M4F flash | 16,785 B | 18,606 B |
+
+The automatic labels yielded 278 eligible mid and strong electrode intervals and 39,728 early rest samples during motion. Only two mid and four strong test files contribute hold time. Horizontal mid has no eligible hold file. The comparison cannot establish physical release latency, false presses or performance across all positions. The three mostly relaxed recordings also show elevated scores in horizontal posture at the matched cutoffs. A high score on those recordings may include slight contraction. Keep the tap requirement for starting a press.
+
+### V10 embedded integration
+
+Download [LP_ACTIVITY.h](binary_reference/LP_ACTIVITY.h) for the bundled classifier or choose the desired run in **V10 Binary**. Look for `LP_ACTIVITY_RUNTIME_VERSION 10` and `LP_ACTIVITY_BINARY_REVISION 1`. Replace the existing activity header and compile with `-ffp-contract=off` and no fast-math. The reset and three-score API are unchanged. Use `lp_activity_v10_update(&core, counted, scores)` for validity bits. Apply the same startup, PSD input and reset rules described for V9.5 below.
+
+V10 trial 38 kept 24 features and 42 trees. The firmware converts the raw margin to a continuous score using a portable logistic approximation. The reference includes 14,448 bytes of tree data, 3,180 bytes of static RAM and a 720-byte stack bound. Host C and float32 replay agreed on all test scores. Measure runtime on the target board before deployment.
 
 ## What changed
 

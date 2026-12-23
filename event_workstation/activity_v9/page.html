@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Muscle activity · V9.5 regression · Workstation</title>
+<title>Muscle activity · {{version}} {{name}} · Workstation</title>
 <style>
 :root{color-scheme:dark;--bg:#101419;--card:#191f26;--line:#303943;--text:#edf3f8;--muted:#a6b4c3;--mint:#83e3bf;--blue:#89bcff;--gold:#ffcb80}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
@@ -24,10 +24,13 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 #features{overflow-wrap:anywhere}
 #versions{margin-top:0}#versions summary{font-size:13px}#versions[open]{flex-basis:100%}
 #versions .actions{gap:8px 20px;margin:8px 0}#versions a{font-size:13px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:22px}.tabs a{padding:9px 13px;text-decoration:none;border-radius:7px;color:var(--muted);background:#202832;font-weight:600}
+.tabs a[aria-current],.tabs a:hover{background:#204039;color:var(--mint)}
 /* workstation-nav */
 </style></head><body>
 <!-- workstation-nav -->
 <main>
+<div class="tabs" role="navigation" aria-label="Activity models">{{tabs}}</div>
 <div class="bar">
 <span class="eyebrow grow">PSD / 3 INDEPENDENT CHANNELS</span>
 <details id="versions"><summary>Older versions</summary>
@@ -45,17 +48,17 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 <a href="https://github.com/alex00Pirotskyi/ML/blob/06ef46f184642b2d2c71957448d0e4c7abd48e09/event_workstation/reference/LP_ACTIVITY.h">V5 · Header only</a>
 </div></details>
 </div>
-<h1>Muscle activity · V9.5 regression</h1>
-<p>One model scores each electrode independently from 0 to 1. Higher scores mean stronger evidence of local activation. V9.5 is experimental and uncalibrated.</p>
+<h1>Muscle activity · {{version}} {{name}}</h1>
+<p>One model scores each electrode independently from 0 to 1. {{description}} {{version}} is experimental and uncalibrated.</p>
 <!-- workstation-login -->
 <div role="alert" id="error"></div>
 <section>
-<div class="bar"><h2 class="grow">Train V9.5</h2><span id="snapshot"></span></div>
-<p id="summary">Start with Rebuild &amp; train V9.5 to prepare labels and train from the original PSD recordings.</p>
-<p>100 PSD features including differences → RFE → Optuna · LightGBM regression. Four validation folds and one test fold split by file. Files from one wearer can appear in multiple folds.</p>
-<p>Optuna compares horizontal, vertical and reverse at the same cutoffs. It rewards stronger performance in the weakest position and penalizes gaps between positions. You can reuse your V9 snapshot and reviews.</p>
-<div class="actions"><label for="trials">Optuna trials<input type="number" id="trials" value="40" min="1" max="100000" step="1" required></label>
-<button class="primary" id="run">Rebuild &amp; train V9.5</button><button id="train" disabled>Train V9.5 from snapshot</button><button id="build">Rebuild labels</button></div>
+<div class="bar"><h2 class="grow">Train {{version}}</h2><span id="snapshot"></span></div>
+<p id="summary">Start with Rebuild &amp; train {{version}} to prepare labels and train from the original PSD recordings.</p>
+<p>100 PSD features including differences → RFE → Optuna · LightGBM {{name}}. Four validation folds and one test fold split by file. Files from one wearer can appear in multiple folds.</p>
+<p>Optuna compares horizontal, vertical and reverse at the same cutoffs. It rewards stronger performance in the weakest position and penalizes gaps between positions. Both models share the same snapshot and reviews. Each has a 20 KiB flash limit.</p>
+<div class="actions"><label for="trials">Optuna trials<input type="number" id="trials" value="{{trials}}" min="1" max="100000" step="1" required></label>
+<button class="primary" id="run">Rebuild &amp; train {{version}}</button><button id="train" disabled>Train {{version}} from snapshot</button><button id="build">Rebuild labels</button></div>
 <div class="actions">
 <button id="manifest" disabled>Manifest</button><button id="journal" disabled>Reviews</button></div>
 <div id="job" aria-live="polite"></div><progress hidden id="progress"></progress>
@@ -87,12 +90,12 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 <div class="actions"><button class="primary" id="save">Save &amp; next</button><button id="stay">Save &amp; stay</button><span id="saved"></span></div>
 </div></section>
 <section id="results" hidden>
-<div class="bar"><h2 class="grow">V9.5 results</h2><select id="runs" aria-label="Select a run"></select></div>
+<div class="bar"><h2 class="grow">{{version}} results</h2><select id="runs" aria-label="Select a run"></select></div>
 <p class="amber" id="decision"></p>
 <div id="training" class="stats"></div>
 <p id="sampling"></p>
 <details id="ranking"><summary>Optuna trial results</summary>
-<p>Ranked by validation loss, lower is better. The loss combines RMSE with a performance term weighted 70% toward orientation consistency and 30% toward pooled results. Compare losses within V9.5 only. The orientation gap is the average distance between the best and weakest positions. Pooled event results use the 5% development quiet-time budget.</p>
+<p>Ranked by validation loss, lower is better. The loss combines RMSE with a performance term weighted 70% toward orientation consistency and 30% toward pooled results. Compare losses within {{version}} only. The orientation gap is the average distance between the best and weakest positions. Pooled event results use the 5% development quiet-time budget.</p>
 <div class="scroll"><table><thead><tr><th>Trial</th><th>Loss</th><th>Orientation score</th><th>Weakest</th><th>Gap (pp)</th><th>Balance</th><th>RMSE</th><th>Features</th><th>Leaves</th><th>Soft weight</th><th>Weak hits</th><th>Soft hits</th><th>Hold coverage</th><th>High after activity</th><th>Tree bytes</th></tr></thead><tbody id="leaders"></tbody></table></div>
 <div class="actions"><button id="study">Download all trials</button></div>
 </details>
@@ -104,9 +107,9 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 <p id="limit"></p>
 <p class="amber" id="caution"></p>
 
-<div class="actions"><button id="header" class="primary">Download V9.5 LP_ACTIVITY.h</button><button id="report">Report</button><button id="curves">All thresholds</button><button id="selection">Development</button><button id="runManifest">Run manifest</button><button id="queue">Review queue</button></div>
+<div class="actions"><button id="header" class="primary">Download {{version}} LP_ACTIVITY.h</button><button id="report">Report</button><button id="curves">All thresholds</button><button id="selection">Development</button><button id="runManifest">Run manifest</button><button id="queue">Review queue</button></div>
 <details><summary>Embedded integration and build check</summary>
-<p>Check for <code>#define LP_ACTIVITY_RUNTIME_VERSION 9</code> and <code>#define LP_ACTIVITY_REGRESSION_REVISION 5</code> in the downloaded header. Call <code>lp_activity_reset()</code> at startup, after refitting or reconnecting, and after gaps over 150 ms. Keep the hand relaxed for 32 fresh spectra per channel. Starting during activity can hide it. A sudden shift can raise scores at rest. Use <code>lp_activity_predict_probabilities(&amp;core, scores)</code> before mean subtraction. For validity bits use <code>lp_activity_v9_update(&amp;core, 0, scores)</code> instead. Zero can indicate warmup or invalid input.</p>
+<p>Check for <code>#define LP_ACTIVITY_RUNTIME_VERSION {{runtime}}</code> and <code>#define LP_ACTIVITY_{{revision}}</code> in the downloaded header. Call <code>lp_activity_reset()</code> at startup, after refitting or reconnecting, and after gaps over 150 ms. Keep the hand relaxed for 32 fresh spectra per channel. Starting during activity can hide it. A sudden shift can raise scores at rest. Use <code>lp_activity_predict_probabilities(&amp;core, scores)</code> before mean subtraction. For validity bits use <code>lp_activity_v{{runtime}}_update(&amp;core, 0, scores)</code> instead. Zero can indicate warmup or invalid input.</p>
 <p id="hardware"></p><code id="hash"></code></details>
 </section>
 <section id="orientation" hidden>
@@ -119,7 +122,7 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 <p>Each cell shows the file average at the chosen cutoff and the number of recordings. Higher is better. The score above combines all three cutoffs. It averages the mean and weakest position, then subtracts 15% of the gap. Each measure needs at least two files per position to count. A dash means no eligible samples.</p>
 <h3>Mostly relaxed recordings</h3>
 <p>Three independent recordings with possible light contractions. Each export is replayed after training. High scores here cannot establish a false press rate.</p>
-<div class="scroll"><table><thead><tr><th>Position</th><th>Duration</th><th>PSD frames</th><th>V9.4 time high</th><th>V9.5 time high</th></tr></thead><tbody id="field"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Position</th><th>Duration</th><th>PSD frames</th><th id="oldField">V9.4 time high</th><th>{{version}} time high</th></tr></thead><tbody id="field"></tbody></table></div>
 <small>Time high uses valid electrode time after warmup, excluding gaps. These recordings stay outside Optuna and the training folds.</small>
 </section>
 <section id="replay" hidden>
@@ -161,7 +164,7 @@ const points=n=>n==null?'—':(n*100).toFixed(2);
 const times=['onset_min','start','end','offset_max'];
 function error(e){$('error').textContent=e?.message||String(e||'')}
 async function request(path,data){
- const r=await fetch('/api/muscle-activity/v9/'+path,{method:data?'POST':'GET',cache:'no-store',
+ const r=await fetch('/api/muscle-activity/v{{runtime}}/'+path,{method:data?'POST':'GET',cache:'no-store',
   headers:{...access?.headers(),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});
  if(r.status===401)access?.required();
  if(!r.ok){const body=await r.json().catch(()=>({}));throw Error(typeof body.detail==='string'?body.detail:r.statusText)}
@@ -174,8 +177,8 @@ async function download(path){
  const blob=await (await request(path)).blob(),a=document.createElement('a');
  if(path.endsWith('/LP_ACTIVITY.h')){
   const source=await blob.text();
-  if(!/^#define LP_ACTIVITY_RUNTIME_VERSION 9\s*$/m.test(source)||!/^#define LP_ACTIVITY_REGRESSION_REVISION 5\s*$/m.test(source))
-  throw Error('Download stopped. Expected a V9.5 regression header.')
+  if(!/^#define LP_ACTIVITY_RUNTIME_VERSION {{runtime}}\s*$/m.test(source)||!/^#define LP_ACTIVITY_{{revision}}\s*$/m.test(source))
+  throw Error('Download stopped. Expected a {{version}} {{name}} header.')
  }
  a.href=URL.createObjectURL(blob);a.download=path.split('/').pop();a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000)
 }
@@ -198,7 +201,7 @@ async function poll(){
   if(running)watch=setTimeout(poll,2200);
   const changed=state?.runs.join()!==s.runs.join();state=s;
   if(changed){
-   options($('runs'),s.runs.map(k=>[k,k==='reference'?'V9.5 · Bundled reference':'V9.5 · '+k]));
+   options($('runs'),s.runs.map(k=>[k,k==='reference'?'{{version}} · Bundled reference · 40 trials':'{{version}} · '+k]));
    await results()
   }
  }catch(e){error(e)}
@@ -222,7 +225,7 @@ function metrics(values,id='metrics'){
 }
 
 bind('runManifest',()=>download(route()+'manifest.json'));bind('queue',()=>download(route()+'queue.json'));
-const names={regression:'V9.5 regression'};
+const names={'{{name}}':'{{version}} {{name}}'};
 async function showTrials(){
  const path=route();
  if(!$('ranking').open||$('leaders').dataset.source===path)return;
@@ -252,7 +255,7 @@ async function results(){
 
  if(!r[$('split').value])$('split').value='historical';
  $('caution').textContent='Use for logging only. A cutoff of 25 marks '+pct(c[r.winner][25].occupancy)+' of development quiet time as active. Begin relaxed and reset after moving the band.';
- $('historical').textContent='Test set · '+number(r.historical.files)+' files · '+number(r.historical.frames)+' spectra · RMSE '+r.regression.rmse.toFixed(4);
+ $('historical').textContent='Test set · '+number(r.historical.files)+' files · '+number(r.historical.frames)+' spectra · RMSE '+(r.regression??r.classification).rmse.toFixed(4);
  const a=r.sampling;
  $('sampling').textContent=number(a.soft_rows)+' of '+number(a.search_rows)+' search samples came from '+number(a.soft_files)+' soft files ('+pct(a.soft_rows/a.search_rows)+'). Training added '+number(a.recovered_rows)+' previously uncertain electrode samples, including '+number(a.bridged_rows)+' in short dips. The final fit used '+number(r.training_rows)+' samples.';
  $('features').textContent=r.inputs.join(' · ');
@@ -270,7 +273,7 @@ function poses(){
  const metricsInUse=Object.values(a.measures).filter(m=>Math.min(...Object.values(m.files))>=2).length;
  metrics([['Orientation score',pct(a.score)],['Mean across positions',pct(a.mean)],['Weakest per measure',pct(a.worst)],['Average gap (pp)',points(a.gap)]],'poseStats');
  $('poseInfo').textContent=metricsInUse===0?'Insufficient orientation coverage. '+(dev?'The search used pooled results only.':'No combined test score.'):(dev?'Validation determined the winner. ':'Test files were held out of selection. ')+metricsInUse+' of 5 measures have enough files for the combined score.';
- const old=dev?report.baseline?.orientation:report.previous_test?.orientation;
+ const old=report.winner==='binary'?null:(dev?report.baseline?.orientation:report.previous_test?.orientation);
  if(old?.score!=null&&a.score!=null){
   $('poseInfo').textContent+=' V9.4 '+(dev?'configuration':'reference')+' scored '+pct(old.score)+' with a '+points(old.gap)+' pp average gap.'
  }
@@ -287,9 +290,10 @@ function poses(){
   }
   return row
  }));
+ $('oldField').hidden=!report.previous_test;
  $('field').replaceChildren(...list.map(p=>{
   const row=document.createElement('tr'),v=report.field[p],old=report.previous_test?.field?.[p];
-  for(const cell of [label(p),fixed(v.duration_ms/1000)+' s',number(v.frames),pct(old?.sha256===v.sha256?old.high[i]:null),pct(v.high[i])])row.insertCell().textContent=cell;
+  for(const cell of [label(p),fixed(v.duration_ms/1000)+' s',number(v.frames),...(report.previous_test?[pct(old?.sha256===v.sha256?old.high[i]:null)]:[]),pct(v.high[i])])row.insertCell().textContent=cell;
   return row
  }))
 }
@@ -299,7 +303,7 @@ function replay(){
  $('replay').hidden=!f;
  if(!f)return;
  $('cutoffValue').textContent=t;
- const rows=[['V9.5',f]];
+ const rows=[['{{version}}',f]];
  if(report.previous_test?.fixed)rows.push(['V9.4 reference',report.previous_test.fixed]);
  $('paired').replaceChildren(...rows.map(([label,r],i)=>{
   const row=document.createElement('tr');
@@ -308,7 +312,7 @@ function replay(){
   return row
  }));
  const top=f.top_quiet[t];
- $('quietNote').textContent=number(f.quiet_files)+' presumed quiet files.'+(top?' One recording accounts for '+pct(top.share)+' of V9.5 quiet time above this cutoff (zero-based manifest index '+top.file+').':'')+(rows.length===1?' The archived V9.4 comparison needs matching recordings and labels.':'')
+ $('quietNote').textContent=number(f.quiet_files)+' presumed quiet files.'+(top?' One recording accounts for '+pct(top.share)+' of {{version}} quiet time above this cutoff (zero-based manifest index '+top.file+').':'')+(rows.length===1&&report.winner==='regression'?' The archived V9.4 comparison needs matching recordings and labels.':'')
 }
 $('cutoff').oninput=replay;
 function update(){
@@ -319,7 +323,7 @@ function update(){
  metrics([['Weak sensitivity',pct(h.weak.macro)],['Isolated weak',pct(h.weak_isolated.recall)],['Quiet time high',pct(h.occupancy)],['Quiet episodes/min',fixed(h.episodes_per_min)]]);
  $('recovery').textContent=h.motion_rest_samples?'Movement · '+pct(h.motion_rest_high)+' of '+number(h.motion_rest_samples)+' rest samples were high within 160 ms after local activity. Physical release latency needs separate measurement.':'No labeled rest samples after movement activity.';
  $('limit').textContent=$('split').selectedOptions[0].text+' · cutoff '+h.threshold+' · '+number(h.weak.events)+' weak events · '+fixed(h.quiet_minutes)+' quiet electrode-minutes · Placement and strap tension remain unverified.';
- const comparison=[['V9.5',h]];
+ const comparison=[['{{version}}',h]];
  if(split==='historical'&&report.previous_test)comparison.push(['V9.4',report.previous_test.points[k]]);
  $('table').replaceChildren(...comparison.map(([name,v],i)=>{
   const tr=document.createElement('tr');if(i===0)tr.className='best';
@@ -332,7 +336,7 @@ function update(){
  if(!$('matched').hidden){
   $('matchedRows').replaceChildren(...[matched,report.previous_test.matched_quiet].map((item,i)=>{
    const row=document.createElement('tr');
-   for(const cell of [i?'V9.4':'V9.5',pct(item.weak),...['soft','mid','strong'].map(level=>pct(item.effort[level])),pct(item.motion_rest_high)])row.insertCell().textContent=cell;
+   for(const cell of [i?'V9.4':'{{version}}',pct(item.weak),...['soft','mid','strong'].map(level=>pct(item.effort[level])),pct(item.motion_rest_high)])row.insertCell().textContent=cell;
    return row
   }))
  }

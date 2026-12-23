@@ -1,4 +1,4 @@
-"""Fold-local recursive elimination, Optuna search and shared PSD regression."""
+"""Fold-local recursive elimination, Optuna search and shared per-electrode PSD models."""
 
 import os
 
@@ -63,6 +63,15 @@ def targets(a, v):
     out[(y == REST) | (y == ARTIFACT)] = 0.0
     out[v == 0] = -1.0
     return out.ravel()
+
+
+def binary_targets(y):
+    """Keep the same trainable examples, including supported weak positives.
+
+    Unknown, invalid and unsupported observations stay masked. A local positive
+    indicates PSD activity on this electrode, independent of tap or press state.
+    """
+    return np.where(y > 0, 1.0, y).astype("f4")
 
 
 def validation_rows(m, a, y):
@@ -206,7 +215,7 @@ def event_evaluation(bench):
     return rows, score
 
 
-def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
+def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, binary=False):
     if not 1 <= trials <= 100000:
         raise ValueError("Invalid Optuna trial count")
     flat = x.reshape(-1, encoder.DIM)
@@ -238,7 +247,7 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
         tr = np.flatnonzero(fold != f)
         va = np.flatnonzero(check_fold == f)
         w = weights(sy[tr], files[tr], plan, sample[tr])
-        choices = common.eliminate(sx[tr], sy[tr], w, WIDTHS, threads())
+        choices = common.eliminate(sx[tr], sy[tr], w, WIDTHS, threads(), binary=binary)
         rfe[str(f)] = {str(width): idx.tolist() for width, idx in choices.items()}
         splits.append((tr, va, choices))
     lp.atomic_json(folder / "fold_rfe.json", rfe)
@@ -265,8 +274,9 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
                 refit_weights(plan, meta, sample[tr], trial.params),
                 threads(),
                 params,
+                binary=binary,
             )
-            sizes.append(EX.estimate_compact_tree_payload(model)["total_static_data_bytes"])
+            sizes.append(EX.estimate_compact_tree_payload(model)["tree_payload_bytes"])
             if sizes[-1] > TREE_BUDGET:
                 raise optuna.TrialPruned()
             prediction[va] = common._predict(model, check_x[np.ix_(va, cols)], threads())
@@ -295,7 +305,7 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
             else:
                 stage += " · insufficient position coverage"
         progress(stage, t.number + 1, trials)
-        print("V9.5", t.number + 1, t.value, t.user_attrs.get("orientation", {}).get("score"), flush=True)
+        print("V10" if binary else "V9.5", t.number + 1, t.value, t.user_attrs.get("orientation", {}).get("score"), flush=True)
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=SEED))
@@ -376,7 +386,7 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan):
     if not completed:
         raise RuntimeError("No completed trial within the flash budget")
     result = dict(
-        objective="orientation-v9.5",
+        objective="binary-orientation-v10" if binary else "orientation-v9.5",
         trials=trials,
         completed=completed,
         search_rows=len(sample),
@@ -398,7 +408,7 @@ def predict(model, x, cols, idx, valid):
     return np.where(valid[idx], pred, -1).astype("f4")
 
 
-def refit(m, a, meta, x, v, plan, folder, study, progress):
+def refit(m, a, meta, x, v, plan, folder, study, progress, *, binary=False):
     # Freeze the best loss before touching fold 0. Repeat the fold fits to
     # recover full-resolution OOF scores and thresholds for the chosen trial.
     chosen = study["completed"][0]
@@ -412,17 +422,17 @@ def refit(m, a, meta, x, v, plan, folder, study, progress):
     dev = np.flatnonzero((meta["fold"] > 0) & ~meta["stress"])
     oof = np.empty((len(dev), 3), "f4")
     for f in FOLDS:
-        progress("Replay selected regression · validation files", f, len(FOLDS))
+        progress("Replay selected model · validation files", f, len(FOLDS))
         cols = fold_rfe[str(f)][str(width)]
         tr = sample[folds != f]
         va = np.flatnonzero((meta["fold"] == f) & ~meta["stress"])
         w = refit_weights(plan, meta, tr, config)
-        model = common._fit(matrix(x, tr, cols), y[tr], w, threads(), params)
+        model = common._fit(matrix(x, tr, cols), y[tr], w, threads(), params, binary=binary)
         oof[dev.searchsorted(va)] = predict(model, x, cols, va, v)
     progress("Final RFE on development files", 0, 1)
     base = weights(y[sample], meta["file"][sample // 3], plan, sample)
     final = common.eliminate(
-        matrix(x, sample, np.arange(encoder.DIM)), y[sample], base, WIDTHS, threads()
+        matrix(x, sample, np.arange(encoder.DIM)), y[sample], base, WIDTHS, threads(), binary=binary
     )
     inputs = final[width].tolist()
     lp.atomic_json(
@@ -436,6 +446,6 @@ def refit(m, a, meta, x, v, plan, folder, study, progress):
     )
     tr = np.flatnonzero((y >= 0) & np.repeat(meta["fold"] > 0, 3))
     w = refit_weights(plan, meta, tr, config)
-    progress("Fit LightGBM regression on all eligible development samples", 0, 1)
-    model = common._fit(matrix(x, tr, inputs), y[tr], w, threads(), params)
+    progress("Fit LightGBM on all eligible development samples", 0, 1)
+    model = common._fit(matrix(x, tr, inputs), y[tr], w, threads(), params, binary=binary)
     return model, inputs, len(tr), dev, oof

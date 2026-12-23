@@ -161,11 +161,8 @@ class JobOptions(BaseModel):
     trials: int | None = Field(default=None, ge=1, le=100000, strict=True)
 
 
-def register_review(
-    app, base, protected, state, snapshot, jobs, open_cache, schema, worker, actions,
-    decision_type=Decision, *, trial_default=None, snapshot_view=None, job_schema=None,
-):
-    """Share job locking and blind review while keeping model data separate."""
+def register_jobs(app, base, protected, state, snapshot, jobs, schema, worker, actions,
+                  *, trial_default=None, job_prefix=""):
     @app.post(base + "/jobs/{action}", dependencies=protected)
     def launch(action: str, options: JobOptions | None = None):
         if action not in actions:
@@ -183,7 +180,7 @@ def register_review(
                 trials = options.trials if options and options.trials is not None else trial_default
                 extra = ["--trials", str(trials)]
                 config["trials"] = trials
-            lp.atomic_json(state / "job.json", dict(schema=job_schema or schema, status="running", stage="Starting", **config))
+            lp.atomic_json(state / "job.json", dict(schema=schema, status="running", stage="Starting", **config))
             with (state / "job.log").open("wb") as log:
                 jobs.process = subprocess.Popen(
                     [
@@ -192,7 +189,7 @@ def register_review(
                         "-m",
                         worker,
                         str(state),
-                        action,
+                        job_prefix + action if action in ("train", "run") else action,
                         *extra,
                     ],
                     cwd=lp.ROOT,
@@ -208,6 +205,15 @@ def register_review(
                     },
                 )
         return dict(started=action, **config)
+
+
+def register_review(
+    app, base, protected, state, snapshot, jobs, open_cache, schema, worker, actions,
+    decision_type=Decision, *, trial_default=None, snapshot_view=None, job_schema=None, job_prefix="",
+):
+    """Share job locking and blind review while keeping model data separate."""
+    register_jobs(app, base, protected, state, snapshot, jobs, job_schema or schema, worker, actions,
+                  trial_default=trial_default, job_prefix=job_prefix)
 
     def review_queue(root):
         if snapshot_view is not None:

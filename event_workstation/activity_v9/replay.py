@@ -26,7 +26,11 @@ def checks(run, folder=ROOT / "orientation_checks"):
         elapsed = np.r_[np.where((dt > 0) & (dt <= 60) & ~a["gap"][1:], dt, 0), 0]
         weight = elapsed[:, None] * (q >= 0)
         total = weight.sum()
+        # Match each model's OOF cutoff without replaying the file for every target.
+        times = np.bincount((q + 1).ravel(), weights=weight.ravel(), minlength=102)
+        curve = (np.cumsum(times[:0:-1])[::-1] / total).tolist() if total else [None] * 101
         results[pose] = dict(
+            high_by_cutoff=curve,
             sha256=sha256(raw).hexdigest(),
             frames=len(t),
             duration_ms=meta["ms"],

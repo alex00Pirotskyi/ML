@@ -2884,6 +2884,7 @@ def _validate_equivalence(
     lgbm_sigmoid: float,
     decision_threshold: float,
     scalar_transform: Callable[[int, np.float32], np.float32],
+    raw_margin: bool = False,
 ) -> ExportValidation:
     raw_thresholds: Dict[int, List[float]] = {}
     tree_collection: Iterable[Sequence[Any]] = sklearn_trees if model_type == "sklearn" else lgbm_trees
@@ -2913,7 +2914,7 @@ def _validate_equivalence(
             category=UserWarning,
         )
         if model_type == "lgbm":
-            expected = np.asarray(model_obj.booster_.predict(transformed), dtype=np.float64)
+            expected = np.asarray(model_obj.booster_.predict(transformed, raw_score=raw_margin), dtype=np.float64)
         elif is_regression:
             expected = np.asarray(model_obj.predict(transformed), dtype=np.float64)
         else:
@@ -2921,6 +2922,8 @@ def _validate_equivalence(
                 model_obj.predict_proba(transformed)[:, positive_class_index], dtype=np.float64
             )
 
+    # A scalar binary export exposes only the raw margin. Its caller owns the link.
+    classify = not (is_regression or raw_margin)
     actual_values: List[float] = []
     fast_binary_decisions: List[bool] = []
     default_q20 = max(0, min(20, int(round(float(decision_threshold) * 20.0))))
@@ -2928,7 +2931,7 @@ def _validate_equivalence(
     q20_exact_thresholds: List[float] = []
     q20_midpoints: List[float] = []
     raw_decision_threshold = None
-    if model_type in {"lgbm", "xgb"} and not is_regression:
+    if model_type in {"lgbm", "xgb"} and classify:
         q20_exact_thresholds, q20_midpoints = _lgbm_probability_tables(lgbm_sigmoid)
         if 0 < default_q20 < 20:
             raw_decision_threshold = q20_exact_thresholds[default_q20 - 1]
@@ -2945,7 +2948,7 @@ def _validate_equivalence(
                 accumulator = np.float32(accumulator + _walk_lgbm_nodes(
                     tree_nodes, row, factor, xgb_mode=(model_type == "xgb")
                 ))
-            if is_regression:
+            if not classify:
                 actual = accumulator
             else:
                 if default_q20 == 0:
@@ -2967,7 +2970,7 @@ def _validate_equivalence(
     actual_array = np.asarray(actual_values, dtype=np.float64)
     errors = np.abs(expected - actual_array)
     disagreements = 0
-    if not is_regression:
+    if classify:
         comparison_threshold = (
             quantized_decision_threshold
             if model_type in {"lgbm", "xgb"}
@@ -2994,7 +2997,7 @@ def _validate_equivalence(
     # small numeric delta is acceptable; changed binary decisions are not.
     tolerance = (
         LIGHTGBM_PROBABILITY_STEP * 0.5 + 5.0e-6
-        if model_type in {"lgbm", "xgb"} and not is_regression
+        if model_type in {"lgbm", "xgb"} and classify
         else 2.5e-4 if model_type in {"lgbm", "xgb"} else 7.5e-5
     )
     if validation.max_abs_error > tolerance or validation.decision_disagreements != 0:
@@ -3120,9 +3123,10 @@ def _export_to_c_header_legacy(
     selected_indices = _extract_selected_indices(model, trial_info, model_obj, schema_size)
     preprocessing, preprocessor = _resolve_preprocessing(model, trial_info)
     if scalar_array_input and (
-        not is_regression or model_type not in {"lgbm", "xgb"} or preprocessing != "none"
+        model_type not in {"lgbm", "xgb"} or preprocessing != "none"
+        or (not is_regression and model_type != "lgbm")
     ):
-        raise ValueError("Scalar array input requires a boosted regressor without preprocessing")
+        raise ValueError("Scalar input requires a boosted regressor or binary LightGBM without preprocessing")
     decision_threshold = _resolve_threshold(
         trial_info, model, is_regression=is_regression
     )
@@ -3247,7 +3251,7 @@ def _export_to_c_header_legacy(
         storage = _lgbm_storage_code(lgbm_trees, group_var)
         if model_type == "xgb":
             storage = replace(storage, metadata_layout=storage.metadata_layout.replace("lgbm_", "xgb_", 1))
-        if not is_regression:
+        if not is_regression and not scalar_array_input:
             if LIGHTGBM_ENABLE_Q20_PROBABILITY:
                 lgbm_probability_code = _lgbm_probability_lut_code(group_var, lgbm_sigmoid)
             if LIGHTGBM_EARLY_EXIT_GROUP_SIZE > 0:
@@ -3262,7 +3266,8 @@ def _export_to_c_header_legacy(
 
     probability_lut_bytes = (
         (19 + 20) * 4
-        if model_type in {"lgbm", "xgb"} and not is_regression and LIGHTGBM_ENABLE_Q20_PROBABILITY
+        if model_type in {"lgbm", "xgb"} and not is_regression and not scalar_array_input
+        and LIGHTGBM_ENABLE_Q20_PROBABILITY
         else 0
     )
     early_exit_bounds_bytes = (
@@ -3286,6 +3291,7 @@ def _export_to_c_header_legacy(
             )
         else:
             validation = _validate_equivalence(
+                raw_margin=scalar_array_input and not is_regression,
                 model_obj=model_obj,
                 model_type=model_type,
                 is_regression=is_regression,

@@ -1,4 +1,4 @@
-"""V9 has its own snapshot, review journal, experiment history and downloads."""
+"""Two model histories and one file split, snapshot, review journal and job lock."""
 
 from pathlib import Path
 
@@ -6,8 +6,35 @@ from fastapi import HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from .. import lp_activity as lp
 from ..navigation import render_page
-from ..activity_v8.web import register_review, Decision
-from . import ROOT, SCHEMA, MODEL_SCHEMA, RUNS, DEFAULT_TRIALS, labels, data
+from ..activity_v8.web import register_jobs, register_review, Decision
+from . import ROOT, SCHEMA, MODEL_SCHEMA, RUNS, DEFAULT_TRIALS, labels, data, BINARY_SCHEMA, BINARY_RUNS
+
+BINARY_REF = ROOT / "binary_reference"
+WORKER = "event_workstation.activity_v9.pipeline"
+TABS = (("v9", "V9.5 Regression"), ("v10", "V10 Binary"), ("compare", "Train &amp; compare"))
+
+
+def render(view, no_auth, show_v2):
+    file = "compare.html" if view == "compare" else "page.html"
+    template = render_page(ROOT / file, "/muscle-activity", no_auth, show_v2=show_v2)
+    links = []
+    for key, label in TABS:
+        active = ' aria-current="true"' if key == view else ""
+        links.append(f'<a href="/muscle-activity/{key}"{active}>{label}</a>')
+    binary = view == "v10"
+    values = dict(
+        tabs="".join(links), trials=DEFAULT_TRIALS, version="V10" if binary else "V9.5",
+        runtime=10 if binary else 9, name="binary" if binary else "regression",
+        revision="BINARY_REVISION 1" if binary else "REGRESSION_REVISION 5",
+        description=(
+            "Each score estimates active versus rest. A high score can also reflect light contraction."
+            if binary else "Higher scores mean stronger evidence of local activation."
+        ),
+    )
+    html = template.body.decode()
+    for key, value in values.items():
+        html = html.replace("{{" + key + "}}", str(value))
+    return HTMLResponse(html)
 
 
 class LocalDecision(Decision):
@@ -29,20 +56,36 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         path = state / (s["queue_sha"] + ".json")
         return root, path, lp.read_json(path, []), s
 
-    def run_dir(run):
+    def run_dir(run, binary=False):
         if run == "reference":
-            return ROOT / "reference"
-        if RUN_ID.fullmatch(run) and (state / RUNS / run / "report.json").exists():
-            return state / RUNS / run
+            return BINARY_REF if binary else ROOT / "reference"
+        folder = state / (BINARY_RUNS if binary else RUNS) / run
+        if RUN_ID.fullmatch(run) and (folder / "report.json").exists():
+            return folder
         raise HTTPException(404, "Unknown run")
 
     @app.get("/muscle-activity", response_class=HTMLResponse)
+    @app.get("/muscle-activity/regression", response_class=HTMLResponse)
     @app.get("/muscle-activity/v9", response_class=HTMLResponse)
     def page():
-        return render_page(ROOT / "page.html", "/muscle-activity", no_auth, show_v2=show_v2)
+        return render("v9", no_auth, show_v2)
 
-    @app.get(base + "/status", dependencies=protected)
-    def status():
+    @app.get("/muscle-activity/binary", response_class=HTMLResponse)
+    @app.get("/muscle-activity/v10", response_class=HTMLResponse)
+    def binary_page():
+        return render("v10", no_auth, show_v2)
+
+    @app.get("/muscle-activity/compare", response_class=HTMLResponse)
+    def comparison():
+        return render("compare", no_auth, show_v2)
+
+    def history(directory):
+        return [
+            p.parent.name for p in sorted((state / directory).glob("*/report.json"), reverse=True)
+            if RUN_ID.fullmatch(p.parent.name)
+        ] + ["reference"]
+
+    def status(binary):
         job = lp.read_json(state / "job.json", dict(status="idle"))
         if job.get("status") == "running" and not jobs.busy():
             job = dict(status="interrupted", stage="Job interrupted. Check job.log and retry.")
@@ -62,35 +105,52 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
                 queue=len(queue),
                 priority_clips=sum("priority" in t for t in queue),
             )
-        runs = [
-            p.parent.name
-            for p in sorted((state / RUNS).glob("*/report.json"), reverse=True)
-            if RUN_ID.fullmatch(p.parent.name)
-        ]
-        return dict(
-            job=job, snapshot=latest, runs=runs + ["reference"], default_trials=DEFAULT_TRIALS
-        )
+        return dict(job=job, snapshot=latest, runs=history(BINARY_RUNS if binary else RUNS),
+                    default_trials=DEFAULT_TRIALS)
 
-    register_review(
-        app,
-        base,
-        protected,
-        state,
-        snapshot,
-        jobs,
-        labels.load,
-        SCHEMA,
-        "event_workstation.activity_v9.pipeline",
-        ("run", "label", "train"),
-        LocalDecision,
-        trial_default=DEFAULT_TRIALS,
-        snapshot_view=data.snapshot_view,
-        job_schema=MODEL_SCHEMA,
-    )
+    binary_base = "/api/muscle-activity/v10"
+    paired = "/api/muscle-activity/compare"
+
+    @app.get(base + "/status", dependencies=protected)
+    def regression_status():
+        return status(False)
+
+    @app.get(binary_base + "/status", dependencies=protected)
+    def binary_status():
+        return status(True)
+
+    @app.get(paired + "/status", dependencies=protected)
+    def paired_status():
+        return dict(**status(False), binary_runs=history(BINARY_RUNS))
+
+    @app.get(paired, dependencies=protected)
+    def comparison_data(regression: str, binary: str):
+        from .compare import pair
+
+        try:
+            return pair(run_dir(regression), run_dir(binary, True))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    for route, schema, prefix in ((base, MODEL_SCHEMA, ""), (binary_base, BINARY_SCHEMA, "binary-")):
+        register_review(
+            app, route, protected, state, snapshot, jobs, labels.load, SCHEMA, WORKER,
+            ("run", "label", "train"), LocalDecision, trial_default=DEFAULT_TRIALS,
+            snapshot_view=data.snapshot_view, job_schema=schema, job_prefix=prefix,
+        )
+    register_jobs(app, paired, protected, state, snapshot, jobs, MODEL_SCHEMA, WORKER,
+                  ("run", "train"), trial_default=DEFAULT_TRIALS, job_prefix="pair-")
 
     @app.get(base + "/runs/{run}/{file}", dependencies=protected)
-    def artifact(run: str, file: str):
-        folder = run_dir(run)
+    def regression_artifact(run: str, file: str):
+        return artifact(run, file, False)
+
+    @app.get(binary_base + "/runs/{run}/{file}", dependencies=protected)
+    def binary_artifact(run: str, file: str):
+        return artifact(run, file, True)
+
+    def artifact(run, file, binary):
+        folder = run_dir(run, binary)
         if (
             file
             not in (
@@ -114,11 +174,11 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
             from .export import validate
 
             try:
-                validate(folder)
+                validate(folder, binary=binary)
             except (ValueError, OSError, KeyError, TypeError) as exc:
-                raise HTTPException(409, "Incompatible V9 header") from exc
+                raise HTTPException(409, "Incompatible activity header") from exc
         return FileResponse(
             folder / file,
             filename=file,
-            headers={"Cache-Control": "no-store", "X-LP-Activity-Pipeline": MODEL_SCHEMA},
+            headers={"Cache-Control": "no-store", "X-LP-Activity-Pipeline": BINARY_SCHEMA if binary else MODEL_SCHEMA},
         )

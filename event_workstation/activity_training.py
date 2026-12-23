@@ -5,7 +5,7 @@ import json
 import os
 
 import joblib
-from lightgbm import LGBMRegressor
+from lightgbm import LGBMClassifier, LGBMRegressor
 import numpy as np
 import optuna
 
@@ -149,8 +149,9 @@ def score(y, pred, w, users, kinds):
     return float(sum(k*v for k, v in parts) / sum(k for k, _ in parts))
 
 
-def _fit(x, y, w, threads, params):
-    model = LGBMRegressor(objective="regression", n_jobs=threads, random_state=SEED,
+def _fit(x, y, w, threads, params, *, binary=False):
+    estimator = LGBMClassifier if binary else LGBMRegressor
+    model = estimator(objective="binary" if binary else "regression", n_jobs=threads, random_state=SEED,
                           deterministic=True, force_col_wise=True, verbosity=-1,
                           max_bin=127, **params)
     model.fit(x, y, sample_weight=w)
@@ -161,14 +162,14 @@ def _predict(model, x, threads):
     return np.clip(model.booster_.predict(x, num_threads=threads), 0., 1.)
 
 
-def eliminate(x, y, w, sizes, threads):
+def eliminate(x, y, w, sizes, threads, *, binary=False):
     """Recompute importance after removing features, on training rows alone."""
     pool = np.arange(x.shape[1])
     options = {}
     for width in sorted(sizes, reverse=True):
         if len(pool) > width:
             model = _fit(x[:, pool], y, w, threads, dict(n_estimators=48, num_leaves=15,
-                         learning_rate=.10, min_child_samples=24, colsample_bytree=.85))
+                         learning_rate=.10, min_child_samples=24, colsample_bytree=.85), binary=binary)
             gain = model.booster_.feature_importance(importance_type="gain")
             pool = np.sort(pool[np.argsort(-gain, kind="stable")[:width]])
         options[width] = pool

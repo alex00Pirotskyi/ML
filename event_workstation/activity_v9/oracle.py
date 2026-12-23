@@ -30,3 +30,16 @@ def predict(model, x):
         for i, table in enumerate(leaves):
             out[sl] += table[ix[:, i]]
     return out
+
+
+def probability(margin):
+    """Float32 mirror of the portable binary link in LP_ACTIVITY.h."""
+    x = np.asarray(margin, "f4")
+    z = np.minimum(abs(x), np.float32(16)) * np.float32(0.0625)
+    z2 = z * z
+    even = 1680 + z2 * (180 + z2)
+    odd = z * (840 + 20 * z2)
+    e = (even - odd) / (even + odd)
+    for _ in range(4):
+        e = e * e
+    return np.where(x < 0, e, np.float32(1)) / (1 + e)

@@ -15,7 +15,8 @@ Open [the workstation](http://127.0.0.1:8765/) on the server or use the network
 address printed at startup from another machine. Access is open by default.
 Anyone who can reach the port can view recordings, edit labels and run training.
 Choose **TAP** for binary contact review and training, **Muscle activity** for
-three-channel PSD regression or **Fit check** for electrode contact quality.
+three-channel PSD regression or binary classification, and **Fit check** for electrode contact quality.
+[Train and compare](http://127.0.0.1:8765/muscle-activity/compare) runs both models on identical file folds.
 See [setup, existing reviews and remote access](event_workstation/README.md).
 
 ## Automatically commit CSV files as `.csv.gz`

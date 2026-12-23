@@ -50,7 +50,7 @@ def test_workstation_default_is_v9_and_legacy_pages_are_separate(tmp_path, no_au
         assert "Download V9.5 LP_ACTIVITY.h" in home.text
         assert f"fetch('{API}'" in home.text
         assert "fetch('/api/muscle-activity/'" not in home.text
-        assert 'id="trials" value="40"' in home.text
+        assert 'id="trials" value="400"' in home.text
         assert "LightGBM regression" in home.text
         assert "Older versions" in home.text
         for version in (7, 8):
@@ -254,7 +254,7 @@ def test_trial_request_reaches_worker(tmp_path, monkeypatch):
     with TestClient(app) as client:
         for n in [0, 100001, False, 2.2, "3"]:
             assert client.post(API + "jobs/run", json={"trials": n}).status_code == 422
-        for body, n in [({}, 40), ({"trials": 500}, 500)]:
+        for body, n in [({}, 400), ({"trials": 500}, 500)]:
             response = client.post(API + "jobs/run", json=body)
             assert response.json() == {"started": "run", "trials": n}
             assert calls[-1][-3:] == ["run", "--trials", str(n)]
