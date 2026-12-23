@@ -1,13 +1,14 @@
 """Fold-local recursive elimination, Optuna search and shared per-electrode PSD models."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import optuna
 import export_plus as EX
 
 from .. import activity_training as common, lp_activity as lp
-from . import SEED, encoder, metrics, soft, orientation
+from . import ROOT, SEED, TIMED_OBJECTIVE, encoder, metrics, soft, orientation, timing
 from .labels import ACTIVE, REST, ARTIFACT
 
 FOLDS = (1, 2, 3, 4)
@@ -125,6 +126,10 @@ def refit_weights(plan, meta, rows, config):
     # Apply after class balancing, which would otherwise cancel the zero-target weight.
     w[y == 0] *= REFIT_WEIGHTS["zero_target"]
     w[plan["release"][rows]] *= REFIT_WEIGHTS["early_rest"]
+    if "recovery_weight" in config:
+        # Only already-labeled quiet after local activity gets the recovery boost.
+        w[y == 0] *= config["rest_weight"]
+        w[plan["release"][rows]] *= config["recovery_weight"]
     w /= w.mean()
     return w
 
@@ -146,6 +151,18 @@ def parameters(p, budget=TREE_BUDGET):
             )
         },
     )
+
+
+def fit_parameters(config, cols):
+    """Discount gain on slow envelopes and the longest windows during tree fitting."""
+    params = parameters(config)
+    gain = config.get("history_gain", 1.)
+    if gain < 1:
+        params["feature_contri"] = [
+            gain if encoder.NAMES[c] in ("slow_rise", "above_slow", "slow_z", "fast_minus_slow")
+            or encoder.NAMES[c].endswith(("_lag8", "_9")) else 1. for c in cols
+        ]
+    return params
 
 
 def event_evaluation(bench):
@@ -215,9 +232,12 @@ def event_evaluation(bench):
     return rows, score
 
 
-def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, binary=False):
+def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, binary=False, replay=None):
     if not 1 <= trials <= 100000:
         raise ValueError("Invalid Optuna trial count")
+    timed = replay is not None
+    if timed and (not binary or not any(w[1] != "swipe" for w in replay.windows)):
+        raise ValueError("V10.1 needs complete pointer intervals. Rebuild from the original PSD files.")
     flat = x.reshape(-1, encoder.DIM)
     sample = soft.select(m, a, plan)
     sampling = soft.audit(m, plan, sample)
@@ -234,7 +254,9 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
     bench = metrics.Local(a, meta, dev, reviewed)
     score_rows, score = event_evaluation(bench)
     cut = bench.cut
-    all_rows, unpack = np.unique(np.r_[validation, score_rows], return_inverse=True)
+    boundary = len(validation) + len(score_rows)
+    needed = np.r_[validation, score_rows, replay.cells()] if timed else np.r_[validation, score_rows]
+    all_rows, unpack = np.unique(needed, return_inverse=True)
     check_x = flat[all_rows]
     check_fold = meta["fold"][all_rows // 3]
     available = v.ravel()[all_rows].astype(bool)
@@ -252,7 +274,13 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
         splits.append((tr, va, choices))
     lp.atomic_json(folder / "fold_rfe.json", rfe)
 
+    # Independent fits run in parallel. Optuna itself stays serial and seeded.
+    workers = min(len(FOLDS), threads()) if timed else 1
+    per_fit = max(1, threads() // workers)
+    anchor = None
+
     def objective(trial):
+        nonlocal anchor
         width = trial.suggest_categorical("width", WIDTHS)
         trial.suggest_int("num_leaves", 7, 31)
         trial.suggest_float("capacity", 0.55, 1.0)
@@ -263,26 +291,32 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
         trial.suggest_float("weak_boost", 1.0, 5.0)
         trial.suggest_float("soft_mass", 3.0, 10.0)
         trial.suggest_float("pose_balance", 0.0, 1.0)
-        params = parameters(trial.params)
+        if timed:
+            trial.suggest_float("rest_weight", .45, 2.0, log=True)
+            trial.suggest_float("recovery_weight", 1., 6., log=True)
+            trial.suggest_float("history_gain", .04, 1., log=True)
+        config = trial.params
         prediction = np.empty(len(all_rows), "f4")
-        sizes = []
-        for tr, va, choices in splits:
+
+        def fit_split(split):
+            tr, va, choices = split
             cols = choices[width]
             model = common._fit(
-                sx[np.ix_(tr, cols)],
-                sy[tr],
-                refit_weights(plan, meta, sample[tr], trial.params),
-                threads(),
-                params,
-                binary=binary,
+                sx[np.ix_(tr, cols)], sy[tr],
+                refit_weights(plan, meta, sample[tr], config), per_fit,
+                fit_parameters(config, cols), binary=binary,
             )
-            sizes.append(EX.estimate_compact_tree_payload(model)["tree_payload_bytes"])
-            if sizes[-1] > TREE_BUDGET:
-                raise optuna.TrialPruned()
-            prediction[va] = common._predict(model, check_x[np.ix_(va, cols)], threads())
+            size = EX.estimate_compact_tree_payload(model)["tree_payload_bytes"]
+            # Each fold owns disjoint validation rows.
+            prediction[va] = common._predict(model, check_x[np.ix_(va, cols)], per_fit)
+            return size
+
+        sizes = list(pool.map(fit_split, splits)) if workers > 1 else list(map(fit_split, splits))
+        if max(sizes) > TREE_BUDGET:
+            raise optuna.TrialPruned()
         prediction[~available] = -1
         prediction = prediction[unpack]
-        scores, utility = score(prediction[len(validation) :])
+        scores, utility = score(prediction[len(validation) : boundary])
         rmse = float(
             np.sqrt(
                 np.average((prediction[: len(validation)] - truth) ** 2, weights=validation_weight)
@@ -292,6 +326,15 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
             trial.set_user_attr(k, value)
         trial.set_user_attr("rmse", rmse)
         trial.set_user_attr("tree_bytes", max(sizes))
+        if timed:
+            result = replay.measure(metrics.quantize(prediction[boundary:].reshape(-1, 3)))
+            if trial.number == 0:
+                anchor = result
+            if anchor is None:
+                raise ValueError("Could not establish the V10 development baseline")
+            trial.set_user_attr("timing", result)
+            trial.set_user_attr("shortfall", timing.shortfall(result, anchor))
+            return timing.objective(rmse, utility, scores["orientation"], result, anchor)
         return orientation.loss(rmse, utility, scores["orientation"])
 
     def callback(study, t):
@@ -300,15 +343,20 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
             best = study.best_trial
             pose = best.user_attrs["orientation"]
             stage += f" · best loss {best.value:.5f}"
+            if timed:
+                stage += f" · hold/release {best.user_attrs['timing']['score']:.2%}"
             if pose["score"] is not None:
                 stage += f" · orientation {pose['score']:.2%} · gap {100 * pose['gap']:.2f} pp"
             else:
                 stage += " · insufficient position coverage"
         progress(stage, t.number + 1, trials)
-        print("V10" if binary else "V9.5", t.number + 1, t.value, t.user_attrs.get("orientation", {}).get("score"), flush=True)
+        print("V10.1" if timed else "V10" if binary else "V9.5", t.number + 1, t.value, t.user_attrs.get("orientation", {}).get("score"), flush=True)
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=SEED))
+    if timed:
+        baseline = lp.read_json(ROOT / "binary_reference" / "report.json")["chosen"]["params"]
+        timing.enqueue(study, baseline)
     # Replay the V9.4 configuration under the new loss before exploring alternatives.
     for strength in (0.0, 1.0):
         study.enqueue_trial(dict(
@@ -374,7 +422,8 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
             soft_mass=4.0,
         )
     )
-    study.optimize(objective, n_trials=trials, callbacks=[callback])
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        study.optimize(objective, n_trials=trials, callbacks=[callback])
     completed = sorted(
         (
             dict(number=t.number + 1, loss=t.value, params=t.params, **t.user_attrs)
@@ -386,7 +435,7 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
     if not completed:
         raise RuntimeError("No completed trial within the flash budget")
     result = dict(
-        objective="binary-orientation-v10" if binary else "orientation-v9.5",
+        objective=TIMED_OBJECTIVE if timed else "binary-orientation-v10" if binary else "orientation-v9.5",
         trials=trials,
         completed=completed,
         search_rows=len(sample),
@@ -414,7 +463,6 @@ def refit(m, a, meta, x, v, plan, folder, study, progress, *, binary=False):
     chosen = study["completed"][0]
     config = chosen["params"]
     width = config["width"]
-    params = parameters(config)
     sample = soft.select(m, a, plan)
     y = plan["target"]
     folds = meta["fold"][sample // 3]
@@ -427,7 +475,7 @@ def refit(m, a, meta, x, v, plan, folder, study, progress, *, binary=False):
         tr = sample[folds != f]
         va = np.flatnonzero((meta["fold"] == f) & ~meta["stress"])
         w = refit_weights(plan, meta, tr, config)
-        model = common._fit(matrix(x, tr, cols), y[tr], w, threads(), params, binary=binary)
+        model = common._fit(matrix(x, tr, cols), y[tr], w, threads(), fit_parameters(config, cols), binary=binary)
         oof[dev.searchsorted(va)] = predict(model, x, cols, va, v)
     progress("Final RFE on development files", 0, 1)
     base = weights(y[sample], meta["file"][sample // 3], plan, sample)
@@ -447,5 +495,5 @@ def refit(m, a, meta, x, v, plan, folder, study, progress, *, binary=False):
     tr = np.flatnonzero((y >= 0) & np.repeat(meta["fold"] > 0, 3))
     w = refit_weights(plan, meta, tr, config)
     progress("Fit LightGBM on all eligible development samples", 0, 1)
-    model = common._fit(matrix(x, tr, inputs), y[tr], w, threads(), params, binary=binary)
+    model = common._fit(matrix(x, tr, inputs), y[tr], w, threads(), fit_parameters(config, inputs), binary=binary)
     return model, inputs, len(tr), dev, oof

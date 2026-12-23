@@ -11,7 +11,8 @@ import numpy as np
 from ..activity_v8 import export as previous
 from ..activity_export import _compile
 from .. import lp_activity as lp
-from . import BINARY_SCHEMA, BINARY_TARGET, MODEL_SCHEMA, MODEL_FEATURES, TARGET, encoder, train, metrics, oracle, replay
+from . import (BINARY_SCHEMA, BINARY_TARGET, MODEL_SCHEMA, MODEL_FEATURES, TARGET, TIMED_OBJECTIVE,
+               TIMED_SCHEMA, encoder, train, metrics, oracle, replay)
 
 
 BINARY_LINK = """
@@ -28,8 +29,10 @@ static inline float ma10_probability(float x){
 """
 
 
-def write_header(folder, model, inputs, *, binary=False):
+def write_header(folder, model, inputs, *, binary=False, timed=False):
     """Use export_plus scalar trees with only the local PSD adapter."""
+    if timed and not binary:
+        raise ValueError("V10.1 requires a binary classifier")
     info = dict(group_name="lp_activity", selected_indices=inputs, preprocessing="none")
     if binary:
         if list(model.classes_) != [0, 1] or EX._lgbm_sigmoid_parameter(model, model.booster_.dump_model()) != 1:
@@ -51,10 +54,12 @@ def write_header(folder, model, inputs, *, binary=False):
     generated = path.read_text()
     # The timestamp is the only non-reproducible line in export_plus.
     title = "V10 shared PSD binary" if binary else "V9 shared PSD regression"
+    if timed:
+        title = "V10.1 shared PSD binary / whole-hold selection"
     generated = re.sub(r"(?m)^ \* Generated: .*?$", " * " + title, generated)
     indices = ",".join(map(str, inputs))
     version = 10 if binary else 9
-    revision = "BINARY_REVISION 1" if binary else "REGRESSION_REVISION 5"
+    revision = "BINARY_REVISION 2" if timed else "BINARY_REVISION 1" if binary else "REGRESSION_REVISION 5"
     score = ("ma10_probability(lp_activity_predict_raw_score(input))" if binary
              else "ma9_limit(lp_activity_predict_raw_score(input),0.f,1.f)")
     path.write_text("""#ifndef LP_ACTIVITY_V%d_H
@@ -118,7 +123,7 @@ static inline void lp_activity_predict_probabilities(const t_core *p_core,float 
     (void)lp_activity_v%d_update(p_core,0,out);
 }
 #endif
-""" % (version, version, BINARY_SCHEMA if binary else MODEL_SCHEMA, MODEL_FEATURES,
+""" % (version, version, TIMED_SCHEMA if timed else BINARY_SCHEMA if binary else MODEL_SCHEMA, MODEL_FEATURES,
        BINARY_TARGET if binary else TARGET, version, revision, size, generated,
        encoder.kernel() + (BINARY_LINK if binary else ""), indices, score, version, version))
     return size
@@ -262,17 +267,27 @@ def verify(folder, model, inputs, a, meta, idx, x, valid, *, binary=False):
     )
 
 
-def validate(folder, *, binary=False):
+def validate(folder, *, binary=False, timed=False):
     report = lp.read_json(folder / "report.json")
     model = lp.read_json(folder / "model.json")
     path = folder / "LP_ACTIVITY.h"
+    header = path.read_bytes()
+    lines = header.decode().splitlines()
     expected = BINARY_SCHEMA if binary else MODEL_SCHEMA
     revision = "BINARY_REVISION 1" if binary else "REGRESSION_REVISION 5"
+    objective = "binary-orientation-v10" if binary else "orientation-v9.5"
+    if timed:
+        expected, revision, objective = TIMED_SCHEMA, "BINARY_REVISION 2", TIMED_OBJECTIVE
+        if (not binary or not isinstance(report, dict) or report.get("schema") != expected
+                or not report["timing"]["development"]["events"]
+                or model["tuning"] != report["chosen"]["params"]
+                or model["parameters"] != train.fit_parameters(model["tuning"], model["inputs"])):
+            raise ValueError("Incompatible V10.1 binary export")
     arm = report["parity"]["arm"]
     if (
         report["schema"] != expected
         or model["schema"] != expected
-        or model["objective"] != ("binary-orientation-v10" if binary else "orientation-v9.5")
+        or model["objective"] != objective
         or report["winner"] != ("binary" if binary else "regression")
         or report["tree_bytes"] != model["model_bytes"]
         or not 0 < report["tree_bytes"] <= train.TREE_BUDGET
@@ -288,8 +303,9 @@ def validate(folder, *, binary=False):
         or report["refit"]["weights"] != model["refit_weights"]
         or model["snapshot"] != report["snapshot"]["id"]
         or model["inputs"] != report["selected_indices"]
-        or "#define LP_ACTIVITY_" + revision not in path.read_text()
-        or sha256(path.read_bytes()).hexdigest() != report["parity"]["header_sha256"]
+        or f"#define LP_ACTIVITY_RUNTIME_VERSION {10 if binary else 9}" not in lines
+        or "#define LP_ACTIVITY_" + revision not in lines
+        or sha256(header).hexdigest() != report["parity"]["header_sha256"]
     ):
         raise ValueError("Incompatible V10 binary export" if binary else "Incompatible V9 regression export")
     return path

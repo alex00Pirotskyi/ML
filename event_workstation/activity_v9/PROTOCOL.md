@@ -1,4 +1,4 @@
-# V9.5 regression and V10 binary protocol
+# V9.5, V10 and V10.1 activity protocol
 
 ## Split and evaluation labels
 
@@ -54,7 +54,7 @@ For each measure and cutoff, compute the mean, the lowest rate and the gap (high
 
 A measure needs two or more eligible files in every position to enter R. Other measures retain their relative weights. Report individual rates and counts even for sparse groups. With no eligible measure, show an unavailable orientation score and use U alone.
 
-Optuna minimizes `RMSE + 0.65 × (1 − (0.30 × U + 0.70 × R))`. The first trial replays the V9.4 configuration under this objective. Trial two enables full orientation balancing with the same tree parameters. Trials three and four start from configurations found during a preliminary development study. Previous V9.4 losses used another objective.
+For V9.5 and V10, Optuna minimizes `RMSE + 0.65 × (1 − (0.30 × U + 0.70 × R))`. The first trial replays the V9.4 configuration under this objective. Trial two enables full orientation balancing with the same tree parameters. Trials three and four start from configurations found during a preliminary development study. Previous V9.4 losses used another objective.
 
 ## Fitting and checks
 
@@ -71,6 +71,39 @@ One job reads one review journal, creates one PSD feature matrix and constructs 
 For each model, replay the chosen configuration on the full validation folds. Freeze the largest threshold from 1 through 100 that satisfies each of the 75%, 80%, 85%, 90% and 95% coverage floors for **both** mid and strong active time in intervals lasting at least 500 ms. Omit unattainable floors. Score the two headers on the same reserved test frames only after freezing each model's thresholds. A paired comparison requires identical manifests, reviews, proposal labels, sample IDs, feature version and test indices.
 
 For each eligible mid or strong electrode interval, compute the longest contiguous time below cutoff, including invalid predictions. Use zero when the whole interval is above cutoff. Report the 90th percentile across intervals. The movement metric counts the fraction of labeled REST samples at or above the cutoff within 160 ms of same-electrode activity in ARM, WRIST, SWIPE or DRAG_AND_DROP files. This measures residual activation. Report coverage by position using the observed time and show eligible file counts. The Optuna orientation score continues to weight files equally.
+
+## V10.1 binary selection
+
+Reuse the V10 training rows and labels, fold-local RFE, shared tree budget and 100 causal PSD features. Trial 1 uses the bundled V10 settings on the current snapshot. For the remaining trials allow three additional log-scaled factors. After class balancing, multiply zero-target weights by 0.45–2 and already-labeled early REST by a further 1–6. Scale LightGBM split gain by 0.04–1 for slow envelope features, lag-8 differences and nine-sample windows. The three factors start at 1. The same settings apply to each fold, the validation replay and the final refit.
+
+### Replay cohort
+
+Read timestamps and PointerState separately from the original recordings and check the decompressed checksum. Use development markers for model selection. Load test markers only after selecting the winner. Neither pointer state nor timing enters firmware, training targets or input features.
+
+1. Pair each observed down transition with the first subsequent up. Merge interruptions shorter than 80 ms and ignore open intervals. Require holds and drags to last at least 700 ms. Swipes need 80 ms and contribute only a release measurement. Exclude the event when another press begins within 500 ms of release.
+2. Require two consecutive valid ACTIVE proposals on one electrode from 300 ms before down to the earlier of 500 ms after down and up. Keep fades during contact and ongoing activity after up. Require valid spectra on every channel throughout replay, with no counter gap, artifact, backward timestamp or interval over 60 ms. Report exclusions. Training needs at least one eligible hold or drag.
+3. Simulate a press already active at down + 300 ms, or at up for swipes. Carry forward the last available channel scores through up + 500 ms. At 150 Hz check for two or more channels at or below 10/100 on four consecutive calls. Count only the first release. Reset the vote counter between intervals. Additional 46 and 50 Hz replays use identical test events.
+4. An early release precedes up by more than 300 ms. On-time releases fall between −300 and +300 ms. Late releases arrive after +300 ms through +500 ms. Count missing releases separately. The median and P90 include only finite, non-early first releases. A swipe can only receive credit after its end.
+
+### Loss
+
+Average gestures within each file, then files within each protocol. Survival means no early release. Coverage uses the fraction of calls in the middle of the hold with at least one channel at 25/100 or higher. Speed falls linearly from 1 at pointer-up to 0 at +500 ms. A release up to 300 ms before the marker earns full speed credit. Early and missing releases earn zero. Recovery uses the fraction of calls with two quiet channels from +200 ms inclusive to +400 ms exclusive, with zero credit for early releases. The page also reports the raw quiet fraction without this penalty.
+
+| Measure | Holds and drags | Swipes |
+| --- | ---: | ---: |
+| On time | 35% | 55% |
+| Survival | 25% | — |
+| Speed | 15% | 30% |
+| Coverage | 15% | — |
+| Recovery | 10% | 15% |
+
+Combine these scores into H using relative weights 30 strong, 25 mid, 15 soft, 15 drag, 15 swipe and 5 unspecified long press. Renormalize over available protocols. For strong, mid and soft separately, measure drops from trial 1 in survival beyond 2 percentage points and coverage beyond 1 point. Let D be the largest excess as a fraction, floored at zero.
+
+Minimize `0.55 × (1 − H) + 0.20 × (1 − R) + 0.08 × (1 − U) + 0.17 × RMSE + 0.30 × D`. Use U in place of R if orientation coverage is insufficient. The penalty discourages losses of sensitivity without guaranteeing a floor on test files. A loss is a ranking value within this experiment. It does not estimate accuracy.
+
+### Extra input check
+
+With V10 parameters fixed, compare the original feature set with two additional candidates on four validation folds. The candidates were the smallest four-band drop over eight spectra and the three-frame mean dB minus the nine-frame mean dB. RFE retained only the mean difference in each fold. Across 2,296 eligible intervals the hold and release score H fell from 46.74% to 46.25%. The orientation score rose from 82.30% to 82.51%. Keep the existing inputs and firmware layout.
 
 ## Export and limitations
 

@@ -1,6 +1,6 @@
-# Muscle activity · V9.5 regression and V10 binary
+# Muscle activity · V10.1, V10 and V9.5
 
-V9.5 trains a LightGBM regressor for graded activity evidence. V10 trains a binary LightGBM classifier for active versus rest. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
+V10.1 selects a binary classifier for whole holds and timely releases. V10 selects a binary classifier on local activity and orientation. V9.5 trains a LightGBM regressor for graded activity evidence. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
 
 ## Train from the workstation
 
@@ -9,9 +9,15 @@ From the repository root, install the [workstation requirements](../requirements
     python -m pip install -r event_workstation/requirements.txt
     python -m event_workstation
 
+Open [V10.1 Binary · Hold & release](http://127.0.0.1:8765/muscle-activity/v10.1). Choose **Train V10.1 from snapshot** to reuse existing labels. Choose **Rebuild & train V10.1** if recordings changed. The original compressed recordings must still be available for timing. Saved runs use `lp_activity_v9/binary_runs_v101`. The [bundled header](timed_reference/LP_ACTIVITY.h), [report](timed_reference/report.json) and [selected features](timed_reference/model.json) work without a local training run.
+
+Check the run ID and trial count before exporting. For V10.1, look for `LP_ACTIVITY_RUNTIME_VERSION 10` and `LP_ACTIVITY_BINARY_REVISION 2`. Use the V10 API described below. The feature extractor and `core_type_def.h` are unchanged.
+
+### Other training options
+
 Open [Muscle activity](http://127.0.0.1:8765/muscle-activity). Set **Optuna trials** (default 400), then choose **Train V9.5 from snapshot** if you have a V9 label cache. Otherwise choose **Rebuild & train V9.5**. Install a host C compiler for training and clang, lld and binutils for the Cortex-M4F size check. Leave several GB of memory available. The reference feature matrix alone is about 2.1 GiB.
 
-Use [V10 Binary](http://127.0.0.1:8765/muscle-activity/v10) to train just the classifier. For a matched experiment open [Train & compare](http://127.0.0.1:8765/muscle-activity/compare). Choose **Train both from snapshot** for existing labels, or **Rebuild & train both** after adding files. The worker runs V9.5 first, then V10 with the same labels and reviews. The default is **400 trials each**. You may close the browser while the server runs. A completed pair has the same run ID in both lists.
+Use [V10 Binary](http://127.0.0.1:8765/muscle-activity/v10) to train just the classifier. For a matched experiment open [V9.5 vs V10](http://127.0.0.1:8765/muscle-activity/compare). Choose **Train both from snapshot** for existing labels, or **Rebuild & train both** after adding files. The worker runs V9.5 first, then V10 with the same labels and reviews. The default is **400 trials each**. You may close the browser while the server runs. A completed pair has the same run ID in both lists.
 
 The worker extracts 100 causal PSD features including differences and ratios. Recursive feature elimination (RFE) runs separately inside each training fold. Each model has its own Optuna search on validation files. The winner goes through final RFE on development files and a full refit before export. The [protocol](PROTOCOL.md) describes how scoring and selection work.
 
@@ -21,9 +27,36 @@ Expand **Optuna trial results** to see the best ten trials and download [all tri
 
 **Train V9.5 from snapshot** reuses V9.1 through V9.4 raw snapshots and saved reviews. File folds are recalculated on load. The original journal stays keyed to its source queue. Priority clips come first, with stable IDs. Rebuilding can change the source queue when recordings change. The V9.5 selector lists `lp_activity_v9/regression_runs_v95` and the bundled run. Previous runs stay on disk, including V9.4 in `regression_runs_v94`. See [V9.4](https://github.com/alex00Pirotskyi/ML/tree/bd8da198fbea2209eb9943ecece2cb133ad8002b/event_workstation/activity_v9), [V9.3](https://github.com/alex00Pirotskyi/ML/tree/eda76615add9f614c6e80278cf1e1fe1b520779c/event_workstation/activity_v9), [V9.2](https://github.com/alex00Pirotskyi/ML/tree/c09395b77023fc79f25cfe611e177e0424dd5086/event_workstation/activity_v9) and [V9.1](https://github.com/alex00Pirotskyi/ML/tree/e0235f13f0861fa14fd3451e90146dbfda109109/event_workstation/activity_v9) for previous headers and code.
 
-## Compare coverage and recovery
+## V10.1 hold and release
 
-Select a coverage target in **Train & compare**. The preview opens at 85% when available. For each model, the workstation picks the highest integer cutoff meeting the target separately for both mid and strong holds on validation files. It then displays the exported C scores on test files. Neither cutoff is embedded. The saved run selectors reject mismatched files, folds, reviews, sampled rows and test frames. Older local regression runs still open on the V9.5 page.
+Choose **Test · exported C** for the frozen model. If available, the worker compares with the most recent matching local V10 at the time of training. It loads the saved LightGBM weights and uses the firmware float32 arithmetic. Every original test cutoff curve must match the prior C report. Otherwise the worker tries the bundled V10 header. Each comparison requires the same recordings, file assignments, features, reviews, scoring labels, training sample selection and held-out frames. If neither matches, only the new results appear.
+
+Choose **Validation · Optuna** to see the first trial with the bundled V10 parameters and the selected V10.1 trial on the development files. Validation always uses 150 Hz. The 46 and 50 Hz test replays show sensitivity to the assumed handler rate. Changing the rate in the page never modifies the header.
+
+Look at **Survived** and **On time** together. A high survival rate can include presses that never released. **Quiet 200–400 ms** counts time with two low channels. **Coverage ≥25** measures activity during the central hold. The details show actual event counts and how many files improved. These are pointer-based simulations. The wearable can still see muscle activity as a hand rotates. Independent contact timestamps are required to establish physical latency.
+
+### V10.1 reference results
+
+All 400 trials completed. Trial 385 kept 24 features and 40 trees. The [trial log](timed_reference/trials.json) records the full search. With fixed file folds, the development hold and release score rose from 46.74% to 48.44%. This score weights multiple outcomes and cannot be interpreted as accuracy.
+
+The table uses the 150 Hz replay on 655 eligible intervals from the reserved files. A hold counts as on time if its first release falls within 300 ms either side of pointer-up. Swipes use 0–300 ms after pointer-up. Both C headers received the same spectra. The baseline is the bundled 40-trial V10. Differences include the effect of the larger search.
+
+| Protocol | Files | V10 on time | V10.1 on time | Files improved / tied / worse |
+| --- | ---: | ---: | ---: | ---: |
+| Mid | 2 | 4/15 | 7/15 | 1 / 1 / 0 |
+| Strong | 4 | 6/14 | 6/14 | 1 / 2 / 1 |
+| Soft | 4 | 7/31 | 6/31 | 0 / 3 / 1 |
+| Drag | 12 | 54/90 | 57/90 | 3 / 8 / 1 |
+| Swipe | 114 | 270/500 | 257/500 | 2 / 99 / 13 |
+| Unspecified hold | 1 | 0/5 | 0/5 | 0 / 1 / 0 |
+
+The page gives every recording equal weight in percentages. For strong holds, the on-time percentage rose from 25.00% to 45.83% while the raw count stayed at 6/14. Two quiet channels 200–400 ms after strong holds rose from 39.17% to 45.56% of sampled time. Strong central coverage at 25/100 fell from 96.61% to 92.38%. Soft coverage fell from 79.31% to 78.11%. The 46 and 50 Hz replays showed little change in the combined score. Keep V10 available for comparison. These historical results do not establish a general release improvement or performance on minute-long holds.
+
+The Cortex-M4F probe linked at 17,916 bytes including 13,760 bytes of trees. Static RAM was 3,180 bytes with a 720-byte compiler stack bound. The firmware float32 reference and compiled C agreed on all 390,019 test frames. Board timing remains unmeasured.
+
+## V9.5 vs V10 coverage and recovery
+
+Select a coverage target in **V9.5 vs V10**. The preview opens at 85% when available. For each model, the workstation picks the highest integer cutoff meeting the target separately for both mid and strong holds on validation files. It then displays the exported C scores on test files. Neither cutoff is embedded. The saved run selectors reject mismatched files, folds, reviews, sampled rows and test frames. Older local regression runs still open on the V9.5 page.
 
 The [V9.5 report](reference/report.json) and [V10 report](binary_reference/report.json) below are **40-trial reference runs**. They share 3,206 recording files, with 680 ordinary test files and 390,019 test frames. The regression model is unchanged. Its validation cutoffs were reconstructed from its saved out-of-fold predictions and its header was replayed on the same test files.
 
@@ -46,7 +79,7 @@ Download [LP_ACTIVITY.h](binary_reference/LP_ACTIVITY.h) for the bundled classif
 
 V10 trial 38 kept 24 features and 42 trees. The firmware converts the raw margin to a continuous score using a portable logistic approximation. The reference includes 14,448 bytes of tree data, 3,180 bytes of static RAM and a 720-byte stack bound. Host C and float32 replay agreed on all test scores. Measure runtime on the target board before deployment.
 
-## What changed
+## V9.5 changes
 
 Optuna now rewards performance in the weakest orientation and penalizes the gap between positions. Each trial uses the same extra weight for labeled rest as the exported model. The new balance parameter adjusts how much underrepresented positions contribute to training, using counts only from the training files of each fold. The C header needs no position input, IMU data or extra state.
 
@@ -86,7 +119,7 @@ These [three recordings](orientation_checks) are mostly relaxed with possible li
 
 At 40/100, all three high-time rates decreased, but the range across these three recordings widened from 24.27 to 27.00 percentage points. The horizontal recording had a larger sustained PSD rise across all three electrodes, especially 15–25 seconds into the file. A single mostly relaxed recording per position cannot distinguish posture, contact and actual muscle tone. The improvement in the development score does not establish orientation independence in use.
 
-## Firmware
+## V9.5 firmware and common integration steps
 
 Download [LP_ACTIVITY.h](reference/LP_ACTIVITY.h) from the selected run. Check for `LP_ACTIVITY_RUNTIME_VERSION 9` and `LP_ACTIVITY_REGRESSION_REVISION 5`.
 

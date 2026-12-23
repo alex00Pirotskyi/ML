@@ -26,6 +26,10 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 #versions .actions{gap:8px 20px;margin:8px 0}#versions a{font-size:13px}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:22px}.tabs a{padding:9px 13px;text-decoration:none;border-radius:7px;color:var(--muted);background:#202832;font-weight:600}
 .tabs a[aria-current],.tabs a:hover{background:#204039;color:var(--mint)}
+#timing{margin:20px 0 26px}#timing td span{color:var(--muted);font-size:12px}
+#timing td b{font-weight:600}#timing .up{color:var(--mint)}#timing .down{color:var(--gold)}
+#timing td:first-child{text-transform:capitalize}#timing th:first-child,#timing td:first-child{position:sticky;left:0;background:var(--card)}
+#timing h3{margin-top:14px}
 /* workstation-nav */
 </style></head><body>
 <!-- workstation-nav -->
@@ -56,7 +60,7 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 <div class="bar"><h2 class="grow">Train {{version}}</h2><span id="snapshot"></span></div>
 <p id="summary">Start with Rebuild &amp; train {{version}} to prepare labels and train from the original PSD recordings.</p>
 <p>100 PSD features including differences → RFE → Optuna · LightGBM {{name}}. Four validation folds and one test fold split by file. Files from one wearer can appear in multiple folds.</p>
-<p>Optuna compares horizontal, vertical and reverse at the same cutoffs. It rewards stronger performance in the weakest position and penalizes gaps between positions. Both models share the same snapshot and reviews. Each has a 20 KiB flash limit.</p>
+<p>{{goal}}Optuna compares horizontal, vertical and reverse at the same cutoffs. The models share one snapshot and review history. Each has a 20 KiB flash limit.</p>
 <div class="actions"><label for="trials">Optuna trials<input type="number" id="trials" value="{{trials}}" min="1" max="100000" step="1" required></label>
 <button class="primary" id="run">Rebuild &amp; train {{version}}</button><button id="train" disabled>Train {{version}} from snapshot</button><button id="build">Rebuild labels</button></div>
 <div class="actions">
@@ -93,10 +97,25 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 <div class="bar"><h2 class="grow">{{version}} results</h2><select id="runs" aria-label="Select a run"></select></div>
 <p class="amber" id="decision"></p>
 <div id="training" class="stats"></div>
+<div id="timing" hidden>
+<div class="bar"><h2 class="grow">Hold and release</h2>
+<label>Replay <select id="timeSplit"><option value="test">Test · exported C</option><option value="development">Validation · Optuna</option></select></label>
+<label>Handler rate <select id="timeRate"><option value="150">150 Hz</option><option value="50">50 Hz</option><option value="46">46 Hz</option></select></label></div>
+<p id="timingNote"></p>
+<div class="scroll"><table><thead><tr><th>Gesture</th><th>Files</th><th>Events</th><th>Survived</th><th>On time</th><th>Quiet 200–400 ms</th><th>Coverage ≥25</th></tr></thead><tbody id="timingRows"></tbody></table></div>
+<p id="timingSummary"></p>
+<small>On time means the first release falls within 300 ms on either side of pointer-up. Swipe replay starts at pointer-up and allows 300 ms. Pointer timestamps approximate contact. Motion during repositioning can keep scores high.</small>
+<details><summary>Release counts, timing and exclusions</summary>
+<p id="pairedFiles"></p>
+<p>Release requires at least two channels at or below 10/100 for four consecutive calls. For holds and drags, simulation begins 300 ms after pointer-down. The first release counts even if activity returns.</p>
+<div class="scroll"><table><thead><tr><th>Gesture</th><th>Files</th><th>Early</th><th>On time</th><th>Late</th><th>No release by 500 ms</th><th>Median (ms)</th><th>P90 (ms)</th></tr></thead><tbody id="timeCounts"></tbody></table></div>
+<p>These are event counts. Median and P90 include observed releases from −300 through +500 ms. Negative values precede pointer-up. A dash means the measurement is unavailable.</p>
+<p id="timeExclusions"></p><p id="timeSettings"></p></details>
+</div>
 <p id="sampling"></p>
 <details id="ranking"><summary>Optuna trial results</summary>
-<p>Ranked by validation loss, lower is better. The loss combines RMSE with a performance term weighted 70% toward orientation consistency and 30% toward pooled results. Compare losses within {{version}} only. The orientation gap is the average distance between the best and weakest positions. Pooled event results use the 5% development quiet-time budget.</p>
-<div class="scroll"><table><thead><tr><th>Trial</th><th>Loss</th><th>Orientation score</th><th>Weakest</th><th>Gap (pp)</th><th>Balance</th><th>RMSE</th><th>Features</th><th>Leaves</th><th>Soft weight</th><th>Weak hits</th><th>Soft hits</th><th>Hold coverage</th><th>High after activity</th><th>Tree bytes</th></tr></thead><tbody id="leaders"></tbody></table></div>
+<p>Ranked by validation loss, lower is better. The loss combines {{ranking}} Compare losses within {{version}} only. The orientation gap is the average distance between the best and weakest positions. The pooled hit columns use the 5% development quiet-time budget.</p>
+<div class="scroll"><table><thead><tr><th>Trial</th><th>Loss</th>{{timing_head}}<th>Orientation score</th><th>Weakest</th><th>Gap (pp)</th><th>Balance</th><th>RMSE</th><th>Features</th><th>Leaves</th><th>Soft weight</th><th>Weak hits</th><th>Soft hits</th><th>Hold coverage</th><th>High after activity</th><th>Tree bytes</th></tr></thead><tbody id="leaders"></tbody></table></div>
 <div class="actions"><button id="study">Download all trials</button></div>
 </details>
 <details><summary>Selected features and training files</summary>
@@ -164,7 +183,7 @@ const points=n=>n==null?'—':(n*100).toFixed(2);
 const times=['onset_min','start','end','offset_max'];
 function error(e){$('error').textContent=e?.message||String(e||'')}
 async function request(path,data){
- const r=await fetch('/api/muscle-activity/v{{runtime}}/'+path,{method:data?'POST':'GET',cache:'no-store',
+ const r=await fetch('/api/muscle-activity/{{api}}/'+path,{method:data?'POST':'GET',cache:'no-store',
   headers:{...access?.headers(),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});
  if(r.status===401)access?.required();
  if(!r.ok){const body=await r.json().catch(()=>({}));throw Error(typeof body.detail==='string'?body.detail:r.statusText)}
@@ -201,7 +220,7 @@ async function poll(){
   if(running)watch=setTimeout(poll,2200);
   const changed=state?.runs.join()!==s.runs.join();state=s;
   if(changed){
-   options($('runs'),s.runs.map(k=>[k,k==='reference'?'{{version}} · Bundled reference · 40 trials':'{{version}} · '+k]));
+   options($('runs'),s.runs.map(k=>[k,k==='reference'?'{{version}} · Bundled reference':'{{version}} · '+k]));
    await results()
   }
  }catch(e){error(e)}
@@ -234,7 +253,9 @@ async function showTrials(){
  $('leaders').replaceChildren(...study.completed.slice(0,10).map((t,i)=>{
   const row=document.createElement('tr');
   if(!i)row.className='best';
-  for(const value of ['#'+t.number,t.loss.toFixed(5),pct(t.orientation.score),pct(t.orientation.worst),points(t.orientation.gap),fixed(t.params.pose_balance),t.rmse.toFixed(5),t.params.width,t.params.num_leaves,fixed(t.params.soft_mass),pct(t.weak[2]),pct(t.soft[2]),pct(t.hold[2]),pct(t.motion_high[2]),number(t.tree_bytes)]){
+  const g=t.timing?.groups;
+  const times=g?[t.timing.score,g.strong?.survival,g.mid?.survival,g.swipe?.timely,g.soft?.coverage].map(pct):[];
+  for(const value of ['#'+t.number,t.loss.toFixed(5),...times,pct(t.orientation.score),pct(t.orientation.worst),points(t.orientation.gap),fixed(t.params.pose_balance),t.rmse.toFixed(5),t.params.width,t.params.num_leaves,fixed(t.params.soft_mass),pct(t.weak[2]),pct(t.soft[2]),pct(t.hold[2]),pct(t.motion_high[2]),number(t.tree_bytes)]){
    row.insertCell().textContent=value;
   }
   return row
@@ -247,6 +268,8 @@ async function results(){
  const [r,c]=await Promise.all([get(path+'report.json'),get(path+'curves.json')]);
  if(path!==route())return;
  report=r;curves=c;
+ if(r.timing)$('review').before($('results'));
+ $('runs').querySelector('[value=reference]').textContent='{{version}} · Bundled reference'+($('runs').value==='reference'?' · '+r.trials+' trials':'');
  $('leaders').replaceChildren();delete $('leaders').dataset.source;
  showTrials().catch(error);
  $('results').hidden=$('comparison').hidden=false;
@@ -263,8 +286,63 @@ async function results(){
  metrics([['Features after RFE',r.inputs.length+' / '+r.candidates],['Optuna trials',r.completed+' / '+r.trials],['Best trial','#'+r.chosen.number],['Trees',r.trees],['Linked flash',b.verified?number(b.linked_bytes)+' B':'Unverified']],'training');
  $('hardware').textContent=b.verified?number(b.linked_bytes)+' / 20,480 bytes flash · '+number(b.ram_bytes)+' bytes RAM · '+number(b.stack_upper_bytes)+' bytes stack bound · board timing pending':b.reason;
  $('hash').textContent='SHA-256 '+r.parity.header_sha256;
- options($('model'),Object.keys(c).map(k=>[k,names[k]]));$('model').value=r.winner;poses();replay();update()
+ options($('model'),Object.keys(c).map(k=>[k,names[k]]));$('model').value=r.winner;timing();poses();replay();update()
 }
+function timing(){
+ const t=report.timing;
+ $('timing').hidden=!t;
+ if(!t)return;
+ const dev=$('timeSplit').value==='development';
+ if(dev)$('timeRate').value='150';
+ $('timeRate').disabled=dev;
+ const pair=$('timeRate').value==='150'?t:t.other_rates[$('timeRate').value];
+ const current=dev?t.development:pair.test;
+ const previous=dev?report.baseline?.timing:pair.reference;
+ const saved=t.reference?.run;
+ const source=dev?'V10 settings in trial 1':(saved==='reference'?'Bundled V10':'Saved V10 '+saved)+' ('+t.reference?.trials+' trials)';
+ $('timingNote').textContent=previous?
+  'Left to right · '+source+' → {{version}}. Rates give each file equal weight. Green marks gains and amber marks declines.':
+  'Showing {{version}} alone. Comparing with V10 requires matching files, labels and reviews.';
+ const rows=$('timingRows'),counts=$('timeCounts');
+ rows.replaceChildren();counts.replaceChildren();
+ const plain=(row,v)=>{row.insertCell().textContent=v??'—'};
+ const show=(row,before,after,rate=false)=>{
+  const cell=row.insertCell(),value=document.createElement('b');
+  const format=x=>rate?pct(x):x==null?'—':number(Math.round(x));
+  if(before!=null&&after!=null){
+   const old=document.createElement('span');old.textContent=format(before)+' → ';cell.append(old);
+   if(rate&&Math.abs(before-after)>.00005)value.className=after>before?'up':'down'
+  }
+  value.textContent=format(after);cell.append(value)
+ };
+ for(const name of ['strong','mid','soft','drag','swipe','other']){
+  const v=current.groups[name],b=previous?.groups[name];
+  if(!v)continue;
+  const row=rows.insertRow(),detail=counts.insertRow();
+  plain(row,name);plain(row,number(v.files));plain(row,number(v.n));plain(detail,name);plain(detail,number(v.files));
+  for(const k of ['survival','timely','quiet_200_400','coverage']){
+   show(row,b?.[k],v[k],true);
+   if(k==='timely'&&!dev){
+    const total=document.createElement('small');
+    total.textContent=(b?number(b.on_time)+' → ':'')+number(v.on_time)+' of '+number(v.n);
+    row.cells[row.cells.length-1].append(document.createElement('br'),total)
+   }
+  }
+  for(const k of ['early','on_time','late','unseen','median_ms','p90_ms'])show(detail,b?.[k],v[k])
+ }
+ $('pairedFiles').textContent=dev||!pair.paired_files?'':'Files where on-time release improved / tied / declined · '+
+  Object.entries(pair.paired_files).map(([k,r])=>k+' '+r.improved+' / '+r.tied+' / '+r.worse).join(' · ');
+ $('timingSummary').textContent=current.events?
+  number(current.events)+' events · Survived means no early release. Quiet measures time with at least two low channels. Coverage uses the strongest channel in the middle of each hold.':
+  'No complete gestures with usable pointer timestamps on this split.';
+ const longest=Math.max(0,...Object.values(current.groups).map(v=>v.longest_ms));
+ const skipped=Object.entries(current.excluded).map(([k,n])=>number(n)+' '+k.replaceAll('_',' '));
+ $('timeExclusions').textContent='Longest interval '+fixed(longest/1000)+' s. Exclusions by reason · '+(skipped.join(' · ')||'none');
+ const p=report.chosen.params;
+ $('timeSettings').textContent='Trial #'+report.chosen.number+' · Rest weight ×'+fixed(p.rest_weight)+' · Recovery weight ×'+fixed(p.recovery_weight)+' · Long-history split gain ×'+fixed(p.history_gain)+
+  (dev?' Counts and latency percentiles are for {{version}}.':saved&&saved!=='reference'?' The latest matching V10 weights reproduced the original C cutoff curves.':'')
+}
+$('timeSplit').onchange=$('timeRate').onchange=timing;
 function poses(){
  $('orientation').hidden=false;
  const dev=$('poseSplit').value==='development';

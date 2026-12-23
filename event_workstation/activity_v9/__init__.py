@@ -16,3 +16,7 @@ BINARY_SCHEMA = "local-psd-binary-v10"
 BINARY_TARGET = "local-active-v10"
 BINARY_RUNS = "binary_runs_v10"
 DEFAULT_TRIALS = 400
+
+TIMED_SCHEMA = "local-psd-binary-v10.1"
+TIMED_RUNS = "binary_runs_v101"
+TIMED_OBJECTIVE = "whole-hold-v10.1"

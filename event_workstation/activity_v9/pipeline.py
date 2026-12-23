@@ -3,6 +3,8 @@
 import argparse
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import numpy as np
 from .. import lp_activity as lp
 from ..activity_v8.inventory import fingerprint
@@ -13,6 +15,10 @@ from . import (
     BINARY_SCHEMA,
     BINARY_TARGET,
     BINARY_RUNS,
+    TIMED_SCHEMA,
+    TIMED_RUNS,
+    TIMED_OBJECTIVE,
+    timing,
     compare,
     MODEL_FEATURES,
     TARGET,
@@ -25,6 +31,7 @@ from . import (
     train,
     encoder,
     metrics,
+    oracle,
     evaluate,
     export,
 )
@@ -70,15 +77,93 @@ def reviewed_selection(a, meta):
     return True
 
 
-def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=print, *, binary=False):
+def local_baseline(folder, identity, a, meta, x, v, idx):
+    """Replay the newest matching saved weights as data. Never compile local run files."""
+    from lightgbm import Booster
+    from lightgbm.basic import LightGBMError
+    from ..lp_activity_web import RUN_ID
+
+    if folder.parent.name != TIMED_RUNS:
+        return None
+    runs = folder.parent.parent / BINARY_RUNS
+    for path in sorted(runs.glob("*/report.json"), reverse=True):
+        if not RUN_ID.fullmatch(path.parent.name):
+            continue
+        try:
+            old = lp.read_json(path)
+            if compare.identity(path.parent, old) != identity:
+                continue
+            export.validate(path.parent, binary=True)
+            cols = old["selected_indices"]
+            booster = Booster(model_file=str(path.parent / "model.txt"))
+            if booster.num_feature() != len(cols) or booster.num_trees() != old["trees"]:
+                continue
+            model = SimpleNamespace(booster_=booster, n_features_in_=len(cols))
+            cells = (3 * idx[:, None] + np.arange(3)).ravel()
+            scores = oracle.probability(oracle.predict(model, train.matrix(x, cells, cols)))
+            q = metrics.quantize(np.where(v[idx], scores.reshape(-1, 3), -1.))
+            # The historical curves were computed by the original C header.
+            fixed = evaluate.fixed_cutoffs(metrics.Local(a, meta, idx), q, meta["file"][idx])
+            if fixed == old["historical"]["fixed"]:
+                return path.parent.name, old, q
+        except (ValueError, OSError, TypeError, KeyError, IndexError, LightGBMError):
+            continue
+    return None
+
+
+def test_timing(folder, report, m, a, meta, x, v, idx, q):
+    """Only run after all training, thresholds and selection have been frozen."""
+    markers, skipped = timing.load_markers(m, test=True)
+    held = timing.prepare(m, a, v, markers, test=True, skipped=skipped)
+    streams = {"test": q}
+    key = compare.identity(folder, report)
+    source = "reference"
+    prior = local_baseline(folder, key, a, meta, x, v, idx) if held.windows else None
+    if prior:
+        source, old, streams["reference"] = prior
+    elif held.windows:
+        ref = ROOT / "binary_reference"
+        old = lp.read_json(ref / "report.json")
+        if key == compare.identity(ref, old):
+            path = export.validate(ref, binary=True)
+            with TemporaryDirectory() as build:
+                run = export.compile_stream(path, Path(build))
+                streams["reference"] = run(a["raw"][idx], meta["reset"][idx], meta["counted"][idx])[1]
+
+    def measure(replay):
+        indices = idx.searchsorted(replay.frames)
+        np.testing.assert_array_equal(idx[indices], replay.frames)
+        rates = {k: {} for k in streams}
+        results = {k: replay.measure(stream[indices], details=True, file_rates=rates[k])
+                   for k, stream in streams.items()}
+        if "reference" in streams:
+            results["paired_files"] = timing.paired_files(rates["test"], rates["reference"])
+        return results
+
+    results = measure(held)
+    if "reference" in streams:
+        results["reference"].update(header_sha256=old["parity"]["header_sha256"],
+                                    trials=old["trials"], run=source)
+    # Sensitivity checks use the same eligible events and original PSD timestamps.
+    results["other_rates"] = {
+        str(hz): measure(timing.Replay(held.windows, a["t"], held.excluded, hz))
+        for hz in (46, 50)
+    }
+    return results
+
+
+def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=print, *, binary=False, replay=None):
     model, inputs, count, dev, oof = fitted
+    timed = replay is not None
+    if timed and (not binary or study["objective"] != TIMED_OBJECTIVE):
+        raise ValueError("V10.1 requires whole-hold binary selection")
     name = "binary" if binary else "regression"
-    schema = BINARY_SCHEMA if binary else MODEL_SCHEMA
+    schema = TIMED_SCHEMA if timed else BINARY_SCHEMA if binary else MODEL_SCHEMA
     target = BINARY_TARGET if binary else TARGET
     chosen = study["completed"][0]
     summary = summarize(m, a)
     inputs_names = [encoder.NAMES[i] for i in inputs]
-    payload = export.write_header(folder, model, inputs, binary=binary)
+    payload = export.write_header(folder, model, inputs, binary=binary, timed=timed)
     model.booster_.save_model(str(folder / "model.txt"))
     info = dict(
         schema=schema,
@@ -89,13 +174,15 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         review_sha256=fingerprint(rows),
         inputs=inputs,
         input_names=inputs_names,
-        parameters=train.parameters(chosen["params"]),
+        parameters=train.fit_parameters(chosen["params"], inputs),
         pose_balance=chosen["params"]["pose_balance"],
         refit_weights=train.REFIT_WEIGHTS,
         name=name,
         training_rows=count,
         model_bytes=payload,
     )
+    if timed:
+        info["tuning"] = chosen["params"]
     lp.atomic_json(folder / "model.json", info)
     lp.atomic_json(folder / "reviews.json", rows)
     queue = data.snapshot_view(root, "queue.json")
@@ -137,6 +224,12 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         audit=b.audit,
         coverage_points=compare.freeze(b, scores),
     )
+    if timed:
+        positions = dev.searchsorted(replay.frames)
+        np.testing.assert_array_equal(dev[positions], replay.frames)
+        selection["timing"] = replay.measure(scores[positions], details=True)
+        np.testing.assert_allclose(selection["timing"]["score"], chosen["timing"]["score"],
+                                   rtol=0, atol=1e-6)
     lp.atomic_json(folder / "selection.json", selection)
     lp.atomic_json(folder / "curves.json", {name: curve})
     del b
@@ -195,6 +288,10 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
     report["matched"] = compare.measure(
         metrics.Local(a, meta, idx), q, selection["coverage_points"], report["historical"]["fixed"]
     )
+    if timed:
+        progress("Replay first release on held-out pointer intervals", 0, 1)
+        report["timing"] = dict(development=selection["timing"],
+                                **test_timing(folder, report, m, a, meta, x, v, idx, q))
     if rows:
         if a["manual"][idx].any():
             report["reviewed"] = evaluate.table(a, meta, idx, q, selection, reviewed=True)
@@ -215,7 +312,8 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
     return report
 
 
-def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *, binary=False, pair_folder=None):
+def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *,
+              binary=False, pair_folder=None, timed=False):
     """Freeze reviews and compute feature and label arrays once for a paired run."""
     m, a = labels.load(root)
     if any(r.get("queue") != m["queue_id"] for r in rows):
@@ -229,9 +327,16 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *, bina
     progress("Find sustained soft activity and early rest examples", 0, 1)
     plan = soft.prepare(m, a, v, y)
     reviewed = reviewed_selection(a, meta)
+    replay = None
+    if timed:
+        if not binary or pair_folder is not None:
+            raise ValueError("Choose the V10.1 binary job")
+        progress("Check pointer intervals in development files", 0, 1)
+        markers, skipped = timing.load_markers(m)
+        replay = timing.prepare(m, a, v, markers, skipped=skipped)
 
     def fit(destination, classifier):
-        name = "V10 binary" if classifier else "V9.5 regression"
+        name = "V10.1 binary" if timed else "V10 binary" if classifier else "V9.5 regression"
 
         def stage(message, done=0, total=1):
             progress(f"{name} · {message}", done, total)
@@ -239,13 +344,14 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *, bina
         truth = train.binary_targets(y) if classifier else y
         targets = dict(plan, target=train.binary_targets(plan["target"])) if classifier else plan
         study = train.search(
-            m, a, meta, x, v, truth, destination, trials, reviewed, stage, targets, binary=classifier
+            m, a, meta, x, v, truth, destination, trials, reviewed, stage, targets,
+            binary=classifier, replay=replay
         )
         fitted = train.refit(
             m, a, meta, x, v, targets, destination, study, stage, binary=classifier
         )
         return finish(root, destination, m, a, meta, rows, x, v, truth, study, fitted, stage,
-                      binary=classifier)
+                      binary=classifier, replay=replay)
 
     first = fit(folder, binary)
     if pair_folder is None:
@@ -255,7 +361,8 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *, bina
     return compare.pair(folder, pair_folder)
 
 
-ACTIONS = ("label", "train", "run", "binary-train", "binary-run", "pair-train", "pair-run")
+ACTIONS = ("label", "train", "run", "binary-train", "binary-run", "pair-train", "pair-run",
+           "timed-train", "timed-run")
 
 
 def execute(state, action, trials=DEFAULT_TRIALS):
@@ -268,7 +375,7 @@ def execute(state, action, trials=DEFAULT_TRIALS):
         lp.atomic_json(
             state / "job.json",
             dict(
-                schema=BINARY_SCHEMA if mode == "binary" else MODEL_SCHEMA,
+                schema=TIMED_SCHEMA if mode == "timed" else BINARY_SCHEMA if mode == "binary" else MODEL_SCHEMA,
                 action=action,
                 status=status,
                 trials=trials,
@@ -293,10 +400,11 @@ def execute(state, action, trials=DEFAULT_TRIALS):
                 raise ValueError("Build V9 labels first")
             root = state / "snapshots" / latest["folder"]
             rows = lp.read_json(state / (latest["queue_sha"] + ".json"), [])
-            binary = mode == "binary"
-            folder = state / (BINARY_RUNS if binary else RUNS) / job
+            timed = mode == "timed"
+            binary = timed or mode == "binary"
+            folder = state / (TIMED_RUNS if timed else BINARY_RUNS if binary else RUNS) / job
             pair_folder = state / BINARY_RUNS / job if mode == "pair" else None
-            run_train(root, folder, rows, progress, trials, binary=binary, pair_folder=pair_folder)
+            run_train(root, folder, rows, progress, trials, binary=binary, pair_folder=pair_folder, timed=timed)
         progress("Finished", 1, 1, "done")
     except Exception as exc:
         progress(str(exc), 0, 1, "failed")

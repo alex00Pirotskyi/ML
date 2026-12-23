@@ -24,14 +24,18 @@ Each trainer has its own labels, results and firmware download.
 | Page | Start here | Export | Default model data budget |
 | --- | --- | --- | --- |
 | [TAP](http://127.0.0.1:8765/) | Resume a session or start V10 binary contact review. Uncertain edges stay out of fitting. | `TAP_EVENT.h` in `models.zip` | 14 KiB, adjustable |
-| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Choose [Train & compare](http://127.0.0.1:8765/muscle-activity/compare) to train V9.5 regression and V10 binary on identical files. | `LP_ACTIVITY.h` | 20 KiB |
+| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Open [V10.1 Binary](http://127.0.0.1:8765/muscle-activity/v10.1) to train and compare whole holds and releases against V10. | `LP_ACTIVITY.h` | 20 KiB |
 | [Fit check](http://127.0.0.1:8765/fit-check) | Choose **Auto-label**, then **Train model** for three-channel electrode contact regression. | `FIT_3CH.h` | 4 KiB |
 
 ### Muscle activity versions
 
+Open [V10.1 Binary · Hold & release](http://127.0.0.1:8765/muscle-activity/v10.1). Choose **Train V10.1 from snapshot** with the existing labels or **Rebuild & train V10.1** after adding recordings. Keep the original PSD files with their pointer markers. This job runs 400 Optuna trials by default. Under **Hold and release**, compare the selected run with the latest matching saved V10 or the bundled V10. See the [evaluation protocol](activity_v9/PROTOCOL.md) for the timing assumptions and exclusions.
+
+Choose **Download V10.1 LP_ACTIVITY.h** and verify `LP_ACTIVITY_RUNTIME_VERSION 10` and `LP_ACTIVITY_BINARY_REVISION 2`. This uses the existing three-channel API and raw PSD inputs. Release timing only influences model selection. The tap and release logic stays in firmware.
+
 [Muscle activity](http://127.0.0.1:8765/muscle-activity) opens V9.5. The [V9 bookmark](http://127.0.0.1:8765/muscle-activity/v9) opens the same training, review and export page.
 
-Open [Train & compare](http://127.0.0.1:8765/muscle-activity/compare) and choose **Train both from snapshot** to reuse your existing activity labels and reviews. Choose **Rebuild & train both** to include new recordings. Each model gets **400 Optuna trials** by default, for 800 total. The paired job stores independent reports and headers under the same run ID. Check the trial count and run ID before downloading. The two bundled references ran 40 trials each.
+Open [V9.5 vs V10](http://127.0.0.1:8765/muscle-activity/compare) and choose **Train both from snapshot** to reuse your existing activity labels and reviews. Choose **Rebuild & train both** to include new recordings. Each model gets **400 Optuna trials** by default, for 800 total. The paired job stores independent reports and headers under the same run ID. Check the trial count and run ID before downloading. The two bundled references ran 40 trials each.
 
 Open [V10 Binary](http://127.0.0.1:8765/muscle-activity/v10) to train or inspect only the classifier. Its header defines `LP_ACTIVITY_RUNTIME_VERSION 10` and `LP_ACTIVITY_BINARY_REVISION 1`. Use one activity header at a time. Each model scores the three electrodes separately, sharing one set of trees within the 20 KiB budget.
 
@@ -47,7 +51,7 @@ Expand **Older versions** to open the previous workstations and header links.
 - [V8 activity and TAP hold](http://127.0.0.1:8765/muscle-activity/v8) retains the [V8 experiment](activity_v8/README.md) and [TAP hold testing](tap_hold/README.md) with a separate `TAP_HOLD.h`.
 - [V7 intensity](http://127.0.0.1:8765/muscle-activity/v7) retains [Optuna training and hold replay](LP_ACTIVITY.md), saved V7 runs and the V5 and V6 rollback headers.
 
-The current APIs use `/api/muscle-activity/v9/`, `/api/muscle-activity/v10/` and `/api/muscle-activity/compare`. The unversioned activity API remains available to existing V7 clients.
+The current APIs use `/api/muscle-activity/v9/`, `/api/muscle-activity/v10/`, `/api/muscle-activity/v10.1/` and `/api/muscle-activity/compare`. The unversioned activity API remains available to existing V7 clients.
 Muscle activity and [fit check](FIT_CHECK.md) share a worker lock. Finish one job before starting the other.
 
 ## Resume existing runs

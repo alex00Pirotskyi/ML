@@ -1,4 +1,4 @@
-"""Two model histories and one file split, snapshot, review journal and job lock."""
+"""Versioned model histories and one file split, snapshot, review journal and job lock."""
 
 from pathlib import Path
 
@@ -7,11 +7,14 @@ from fastapi.responses import FileResponse, HTMLResponse
 from .. import lp_activity as lp
 from ..navigation import render_page
 from ..activity_v8.web import register_jobs, register_review, Decision
-from . import ROOT, SCHEMA, MODEL_SCHEMA, RUNS, DEFAULT_TRIALS, labels, data, BINARY_SCHEMA, BINARY_RUNS
+from . import (ROOT, SCHEMA, MODEL_SCHEMA, RUNS, DEFAULT_TRIALS, labels, data, BINARY_SCHEMA,
+               BINARY_RUNS, TIMED_RUNS, TIMED_SCHEMA)
 
 BINARY_REF = ROOT / "binary_reference"
+TIMED_REF = ROOT / "timed_reference"
 WORKER = "event_workstation.activity_v9.pipeline"
-TABS = (("v9", "V9.5 Regression"), ("v10", "V10 Binary"), ("compare", "Train &amp; compare"))
+TABS = (("v10.1", "V10.1 Binary · Hold &amp; release"), ("v10", "V10 Binary"),
+        ("v9", "V9.5 Regression"), ("compare", "V9.5 vs V10"))
 
 
 def render(view, no_auth, show_v2):
@@ -21,11 +24,21 @@ def render(view, no_auth, show_v2):
     for key, label in TABS:
         active = ' aria-current="true"' if key == view else ""
         links.append(f'<a href="/muscle-activity/{key}"{active}>{label}</a>')
-    binary = view == "v10"
+    timed = view == "v10.1"
+    binary = timed or view == "v10"
     values = dict(
-        tabs="".join(links), trials=DEFAULT_TRIALS, version="V10" if binary else "V9.5",
+        tabs="".join(links), trials=DEFAULT_TRIALS, version="V10.1" if timed else "V10" if binary else "V9.5",
+        api=view,
         runtime=10 if binary else 9, name="binary" if binary else "regression",
-        revision="BINARY_REVISION 1" if binary else "REGRESSION_REVISION 5",
+        revision="BINARY_REVISION 2" if timed else "BINARY_REVISION 1" if binary else "REGRESSION_REVISION 5",
+        goal=("Whole holds and the first release after movement drive selection. "
+              "Only the PSD scores reach firmware. " if timed else ""),
+        ranking=("55% hold and release, 20% orientation, 8% pooled performance and 17% RMSE. "
+                 "Extra loss applies if hold survival drops over 2 percentage points or coverage drops "
+                 "over 1 point against the V10 settings on these validation files." if timed else
+                 "RMSE plus a performance term weighted 70% toward orientation consistency and 30% toward pooled results."),
+        timing_head=("<th>Hold &amp; release</th><th>Strong survival</th><th>Mid survival</th>"
+                     "<th>Swipe on time</th><th>Soft coverage</th>" if timed else ""),
         description=(
             "Each score estimates active versus rest. A high score can also reflect light contraction."
             if binary else "Higher scores mean stronger evidence of local activation."
@@ -56,10 +69,10 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         path = state / (s["queue_sha"] + ".json")
         return root, path, lp.read_json(path, []), s
 
-    def run_dir(run, binary=False):
+    def run_dir(run, binary=False, timed=False):
         if run == "reference":
-            return BINARY_REF if binary else ROOT / "reference"
-        folder = state / (BINARY_RUNS if binary else RUNS) / run
+            return TIMED_REF if timed else BINARY_REF if binary else ROOT / "reference"
+        folder = state / (TIMED_RUNS if timed else BINARY_RUNS if binary else RUNS) / run
         if RUN_ID.fullmatch(run) and (folder / "report.json").exists():
             return folder
         raise HTTPException(404, "Unknown run")
@@ -75,6 +88,11 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
     def binary_page():
         return render("v10", no_auth, show_v2)
 
+    @app.get("/muscle-activity/v10.1", response_class=HTMLResponse)
+    @app.get("/muscle-activity/v101", response_class=HTMLResponse)
+    def timed_page():
+        return render("v10.1", no_auth, show_v2)
+
     @app.get("/muscle-activity/compare", response_class=HTMLResponse)
     def comparison():
         return render("compare", no_auth, show_v2)
@@ -85,7 +103,7 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
             if RUN_ID.fullmatch(p.parent.name)
         ] + ["reference"]
 
-    def status(binary):
+    def status(binary, timed=False):
         job = lp.read_json(state / "job.json", dict(status="idle"))
         if job.get("status") == "running" and not jobs.busy():
             job = dict(status="interrupted", stage="Job interrupted. Check job.log and retry.")
@@ -105,10 +123,11 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
                 queue=len(queue),
                 priority_clips=sum("priority" in t for t in queue),
             )
-        return dict(job=job, snapshot=latest, runs=history(BINARY_RUNS if binary else RUNS),
+        return dict(job=job, snapshot=latest, runs=history(TIMED_RUNS if timed else BINARY_RUNS if binary else RUNS),
                     default_trials=DEFAULT_TRIALS)
 
     binary_base = "/api/muscle-activity/v10"
+    timed_base = "/api/muscle-activity/v10.1"
     paired = "/api/muscle-activity/compare"
 
     @app.get(base + "/status", dependencies=protected)
@@ -118,6 +137,10 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
     @app.get(binary_base + "/status", dependencies=protected)
     def binary_status():
         return status(True)
+
+    @app.get(timed_base + "/status", dependencies=protected)
+    def timed_status():
+        return status(True, True)
 
     @app.get(paired + "/status", dependencies=protected)
     def paired_status():
@@ -132,7 +155,8 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
 
-    for route, schema, prefix in ((base, MODEL_SCHEMA, ""), (binary_base, BINARY_SCHEMA, "binary-")):
+    for route, schema, prefix in ((base, MODEL_SCHEMA, ""), (binary_base, BINARY_SCHEMA, "binary-"),
+                                  (timed_base, TIMED_SCHEMA, "timed-")):
         register_review(
             app, route, protected, state, snapshot, jobs, labels.load, SCHEMA, WORKER,
             ("run", "label", "train"), LocalDecision, trial_default=DEFAULT_TRIALS,
@@ -149,8 +173,12 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
     def binary_artifact(run: str, file: str):
         return artifact(run, file, True)
 
-    def artifact(run, file, binary):
-        folder = run_dir(run, binary)
+    @app.get(timed_base + "/runs/{run}/{file}", dependencies=protected)
+    def timed_artifact(run: str, file: str):
+        return artifact(run, file, True, True)
+
+    def artifact(run, file, binary, timed=False):
+        folder = run_dir(run, binary, timed)
         if (
             file
             not in (
@@ -174,11 +202,12 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
             from .export import validate
 
             try:
-                validate(folder, binary=binary)
+                validate(folder, binary=binary, timed=timed)
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 raise HTTPException(409, "Incompatible activity header") from exc
         return FileResponse(
             folder / file,
             filename=file,
-            headers={"Cache-Control": "no-store", "X-LP-Activity-Pipeline": BINARY_SCHEMA if binary else MODEL_SCHEMA},
+            headers={"Cache-Control": "no-store",
+                     "X-LP-Activity-Pipeline": TIMED_SCHEMA if timed else BINARY_SCHEMA if binary else MODEL_SCHEMA},
         )
