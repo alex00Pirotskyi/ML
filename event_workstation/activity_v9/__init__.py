@@ -20,3 +20,8 @@ DEFAULT_TRIALS = 400
 TIMED_SCHEMA = "local-psd-binary-v10.1"
 TIMED_RUNS = "binary_runs_v101"
 TIMED_OBJECTIVE = "whole-hold-v10.1"
+
+LITE_SCHEMA = "local-psd-binary-v10.2"
+LITE_FEATURES = "psd-diff-lite-v10.2"
+LITE_RUNS = "binary_runs_v102"
+LITE_OBJECTIVE = "whole-hold-v10.2"

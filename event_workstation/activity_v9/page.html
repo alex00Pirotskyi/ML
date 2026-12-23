@@ -26,6 +26,11 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 #versions .actions{gap:8px 20px;margin:8px 0}#versions a{font-size:13px}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:22px}.tabs a{padding:9px 13px;text-decoration:none;border-radius:7px;color:var(--muted);background:#202832;font-weight:600}
 .tabs a[aria-current],.tabs a:hover{background:#204039;color:var(--mint)}
+#litePanel{margin:16px 0 22px}#litePanel h3{margin-top:12px}
+#liteFeatures{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:8px;margin:10px 0}
+#liteFeatures div{padding:10px 12px;background:#141b22;border-left:3px solid var(--line);border-radius:4px}
+#liteFeatures .used{border-color:var(--mint)}#liteFeatures .used b{color:var(--mint)}
+#liteFeatures small{display:block}#liteFeatures b{font-size:15px}
 #timing{margin:20px 0 26px}#timing td span{color:var(--muted);font-size:12px}
 #timing td b{font-weight:600}#timing .up{color:var(--mint)}#timing .down{color:var(--gold)}
 #timing td:first-child{text-transform:capitalize}#timing th:first-child,#timing td:first-child{position:sticky;left:0;background:var(--card)}
@@ -59,7 +64,7 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 <section>
 <div class="bar"><h2 class="grow">Train {{version}}</h2><span id="snapshot"></span></div>
 <p id="summary">Start with Rebuild &amp; train {{version}} to prepare labels and train from the original PSD recordings.</p>
-<p>100 PSD features including differences → RFE → Optuna · LightGBM {{name}}. Four validation folds and one test fold split by file. Files from one wearer can appear in multiple folds.</p>
+<p>{{pool}} → RFE → Optuna · LightGBM {{name}}. Four validation folds and one test fold split by file. Files from one wearer can appear in multiple folds.</p>
 <p>{{goal}}Optuna compares horizontal, vertical and reverse at the same cutoffs. The models share one snapshot and review history. Each has a 20 KiB flash limit.</p>
 <div class="actions"><label for="trials">Optuna trials<input type="number" id="trials" value="{{trials}}" min="1" max="100000" step="1" required></label>
 <button class="primary" id="run">Rebuild &amp; train {{version}}</button><button id="train" disabled>Train {{version}} from snapshot</button><button id="build">Rebuild labels</button></div>
@@ -97,6 +102,20 @@ details{margin-top:15px}summary{color:var(--blue)}#curve{height:175px}#signals,#
 <div class="bar"><h2 class="grow">{{version}} results</h2><select id="runs" aria-label="Select a run"></select></div>
 <p class="amber" id="decision"></p>
 <div id="training" class="stats"></div>
+<div id="litePanel" hidden>
+<div class="bar"><h3 id="liteTitle" class="grow"></h3><a href="/muscle-activity/v10.1">Open V10.1</a></div>
+<div id="liteFeatures"></div>
+<small>Folds show where RFE kept each PSD feature at the selected width. Final RFE runs again on all development files. Splits count how often the exported trees use that feature.</small>
+<details><summary>What changed with the extra inputs?</summary>
+<p>Trial 1 uses the bundled V10.1 settings with the five new candidates added before RFE. The last row shows the selected V10.2 trial. All rows use the same validation intervals at 150 Hz. Higher rates are better.</p>
+<div class="scroll"><table><thead><tr><th>Validation</th><th>Hold and release</th><th>Mid survival</th><th>Strong survival</th><th>Quiet after strong</th><th>Soft coverage</th><th>Orientation</th></tr></thead><tbody id="liteStudy"></tbody></table></div>
+<small>Hold and release is a weighted score. Quiet after strong measures time with at least two low channels 200–400 ms after pointer-up. See the test replay for results on separate files.</small>
+</details>
+<details id="sustained" hidden><summary>Does coverage fade? · 60-second simulation</summary>
+<p>Repeated PSD from the middle of each eligible test hold. Compare the original interval with the same samples after one minute of repetition. Each cell measures time with at least one channel at 25/100 or higher. This simulation isolates adaptation and cannot measure real minute-long contact.</p>
+<div class="scroll"><table><thead><tr><th>Gesture</th><th>Files</th><th>Intervals</th><th>V10.1 original → repeated</th><th>V10.2 original → repeated</th></tr></thead><tbody id="longRows"></tbody></table></div>
+</details>
+</div>
 <div id="timing" hidden>
 <div class="bar"><h2 class="grow">Hold and release</h2>
 <label>Replay <select id="timeSplit"><option value="test">Test · exported C</option><option value="development">Validation · Optuna</option></select></label>
@@ -286,7 +305,42 @@ async function results(){
  metrics([['Features after RFE',r.inputs.length+' / '+r.candidates],['Optuna trials',r.completed+' / '+r.trials],['Best trial','#'+r.chosen.number],['Trees',r.trees],['Linked flash',b.verified?number(b.linked_bytes)+' B':'Unverified']],'training');
  $('hardware').textContent=b.verified?number(b.linked_bytes)+' / 20,480 bytes flash · '+number(b.ram_bytes)+' bytes RAM · '+number(b.stack_upper_bytes)+' bytes stack bound · board timing pending':b.reason;
  $('hash').textContent='SHA-256 '+r.parity.header_sha256;
- options($('model'),Object.keys(c).map(k=>[k,names[k]]));$('model').value=r.winner;timing();poses();replay();update()
+ options($('model'),Object.keys(c).map(k=>[k,names[k]]));$('model').value=r.winner;litePanel();timing();poses();replay();update()
+}
+function litePanel(){
+ const lite=report.lite;
+ $('litePanel').hidden=!lite;
+ if(!lite)return;
+ $('liteTitle').textContent='PSD Lite · '+lite.selected.length+' of '+lite.candidates.length+' in this export';
+ $('liteFeatures').replaceChildren(...lite.candidates.map(key=>{
+  const tile=document.createElement('div'),title=document.createElement('b'),info=document.createElement('small'),folds=document.createElement('small');
+  const used=lite.selected.includes(key);
+  tile.className=used?'used':'';
+  title.textContent=key.replace('psd_lite_','');
+  info.textContent=(used?'Selected':'Dropped')+' · '+lite.splits[key]+' splits';
+  folds.textContent='Folds '+(lite.folds[key].join(', ')||'—');
+  tile.append(title,info,folds);
+  return tile
+ }));
+ const repeated=report.timing.persistence;
+ $('sustained').hidden=!repeated?.events;
+ const blocks=$('longRows');blocks.replaceChildren();
+ for(const name of ['strong','mid','soft']){
+  const entry=repeated?.groups[name];
+  if(!entry)continue;
+  const row=blocks.insertRow();
+  const rates=x=>x?pct(x.first)+' → '+pct(x.repeated):'—';
+  for(const cell of [name,entry.files,entry.n,rates(entry.reference),rates(entry.test)])row.insertCell().textContent=cell
+ }
+ const rows=$('liteStudy');rows.replaceChildren();
+ for(const [label,r] of [['V10.1 · 100 candidates',report.baseline],['Trial 1 · 105 candidates',lite.first],['V10.2 · #'+report.chosen.number,report.chosen]]){
+  if(!r)continue;
+  const g=r.timing.groups,row=rows.insertRow();
+  row.insertCell().textContent=label;
+  for(const value of [r.timing.score,g.mid?.survival,g.strong?.survival,g.strong?.quiet_200_400,g.soft?.coverage,r.orientation.score]){
+   row.insertCell().textContent=pct(value)
+  }
+ }
 }
 function timing(){
  const t=report.timing;
@@ -299,10 +353,10 @@ function timing(){
  const current=dev?t.development:pair.test;
  const previous=dev?report.baseline?.timing:pair.reference;
  const saved=t.reference?.run;
- const source=dev?'V10 settings in trial 1':(saved==='reference'?'Bundled V10':'Saved V10 '+saved)+' ('+t.reference?.trials+' trials)';
+ const source=dev?'{{validation}}':(saved==='reference'?'Bundled {{previous}}':'Saved {{previous}} '+saved)+' ('+t.reference?.trials+' trials)';
  $('timingNote').textContent=previous?
   'Left to right · '+source+' → {{version}}. Rates give each file equal weight. Green marks gains and amber marks declines.':
-  'Showing {{version}} alone. Comparing with V10 requires matching files, labels and reviews.';
+  'Showing {{version}} alone. Comparing with {{previous}} requires matching files, labels and reviews.';
  const rows=$('timingRows'),counts=$('timeCounts');
  rows.replaceChildren();counts.replaceChildren();
  const plain=(row,v)=>{row.insertCell().textContent=v??'—'};
@@ -322,7 +376,7 @@ function timing(){
   plain(row,name);plain(row,number(v.files));plain(row,number(v.n));plain(detail,name);plain(detail,number(v.files));
   for(const k of ['survival','timely','quiet_200_400','coverage']){
    show(row,b?.[k],v[k],true);
-   if(k==='timely'&&!dev){
+   if(k==='timely'&&(!dev||report.lite)){
     const total=document.createElement('small');
     total.textContent=(b?number(b.on_time)+' → ':'')+number(v.on_time)+' of '+number(v.n);
     row.cells[row.cells.length-1].append(document.createElement('br'),total)
@@ -340,7 +394,7 @@ function timing(){
  $('timeExclusions').textContent='Longest interval '+fixed(longest/1000)+' s. Exclusions by reason · '+(skipped.join(' · ')||'none');
  const p=report.chosen.params;
  $('timeSettings').textContent='Trial #'+report.chosen.number+' · Rest weight ×'+fixed(p.rest_weight)+' · Recovery weight ×'+fixed(p.recovery_weight)+' · Long-history split gain ×'+fixed(p.history_gain)+
-  (dev?' Counts and latency percentiles are for {{version}}.':saved&&saved!=='reference'?' The latest matching V10 weights reproduced the original C cutoff curves.':'')
+  (dev?(report.lite?'':' Counts and latency percentiles are for {{version}}.'):saved&&saved!=='reference'?' The latest matching {{previous}} weights reproduced the original C cutoff curves.':'')
 }
 $('timeSplit').onchange=$('timeRate').onchange=timing;
 function poses(){
@@ -351,9 +405,11 @@ function poses(){
  const metricsInUse=Object.values(a.measures).filter(m=>Math.min(...Object.values(m.files))>=2).length;
  metrics([['Orientation score',pct(a.score)],['Mean across positions',pct(a.mean)],['Weakest per measure',pct(a.worst)],['Average gap (pp)',points(a.gap)]],'poseStats');
  $('poseInfo').textContent=metricsInUse===0?'Insufficient orientation coverage. '+(dev?'The search used pooled results only.':'No combined test score.'):(dev?'Validation determined the winner. ':'Test files were held out of selection. ')+metricsInUse+' of 5 measures have enough files for the combined score.';
- const old=report.winner==='binary'?null:(dev?report.baseline?.orientation:report.previous_test?.orientation);
+ const prior=report.timing?.comparison??report.previous_test;
+ const older=report.lite?'V10.1':'V9.4';
+ const old=report.winner==='binary'&&!report.lite?null:(dev?report.baseline?.orientation:prior?.orientation);
  if(old?.score!=null&&a.score!=null){
-  $('poseInfo').textContent+=' V9.4 '+(dev?'configuration':'reference')+' scored '+pct(old.score)+' with a '+points(old.gap)+' pp average gap.'
+  $('poseInfo').textContent+=' '+older+' '+(dev?'configuration':'reference')+' scored '+pct(old.score)+' with a '+points(old.gap)+' pp average gap.'
  }
  const list=['horizontal','vertical','reverse'];
  const label=p=>p[0].toUpperCase()+p.slice(1);
@@ -368,10 +424,10 @@ function poses(){
   }
   return row
  }));
- $('oldField').hidden=!report.previous_test;
+ $('oldField').hidden=!prior;$('oldField').textContent=older+' time high';
  $('field').replaceChildren(...list.map(p=>{
-  const row=document.createElement('tr'),v=report.field[p],old=report.previous_test?.field?.[p];
-  for(const cell of [label(p),fixed(v.duration_ms/1000)+' s',number(v.frames),...(report.previous_test?[pct(old?.sha256===v.sha256?old.high[i]:null)]:[]),pct(v.high[i])])row.insertCell().textContent=cell;
+  const row=document.createElement('tr'),v=report.field[p],old=prior?.field?.[p];
+  for(const cell of [label(p),fixed(v.duration_ms/1000)+' s',number(v.frames),...(prior?[pct(old?.sha256===v.sha256?old.high[i]:null)]:[]),pct(v.high[i])])row.insertCell().textContent=cell;
   return row
  }))
 }
@@ -382,6 +438,7 @@ function replay(){
  if(!f)return;
  $('cutoffValue').textContent=t;
  const rows=[['{{version}}',f]];
+ if(report.timing?.comparison)rows.push(['V10.1',report.timing.comparison.fixed]);
  if(report.previous_test?.fixed)rows.push(['V9.4 reference',report.previous_test.fixed]);
  $('paired').replaceChildren(...rows.map(([label,r],i)=>{
   const row=document.createElement('tr');

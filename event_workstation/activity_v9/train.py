@@ -8,7 +8,7 @@ import optuna
 import export_plus as EX
 
 from .. import activity_training as common, lp_activity as lp
-from . import ROOT, SEED, TIMED_OBJECTIVE, encoder, metrics, soft, orientation, timing
+from . import ROOT, SEED, TIMED_OBJECTIVE, LITE_OBJECTIVE, encoder, metrics, soft, orientation, timing
 from .labels import ACTIVE, REST, ARTIFACT
 
 FOLDS = (1, 2, 3, 4)
@@ -159,8 +159,8 @@ def fit_parameters(config, cols):
     gain = config.get("history_gain", 1.)
     if gain < 1:
         params["feature_contri"] = [
-            gain if encoder.NAMES[c] in ("slow_rise", "above_slow", "slow_z", "fast_minus_slow")
-            or encoder.NAMES[c].endswith(("_lag8", "_9")) else 1. for c in cols
+            gain if encoder.LITE_NAMES[c] in ("slow_rise", "above_slow", "slow_z", "fast_minus_slow")
+            or encoder.LITE_NAMES[c].endswith(("_lag8", "_9")) else 1. for c in cols
         ]
     return params
 
@@ -236,9 +236,12 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
     if not 1 <= trials <= 100000:
         raise ValueError("Invalid Optuna trial count")
     timed = replay is not None
+    lite = x.shape[-1] == len(encoder.LITE_NAMES) if x is not None else False
+    if lite and not timed:
+        raise ValueError("PSD Lite requires whole-hold selection")
     if timed and (not binary or not any(w[1] != "swipe" for w in replay.windows)):
-        raise ValueError("V10.1 needs complete pointer intervals. Rebuild from the original PSD files.")
-    flat = x.reshape(-1, encoder.DIM)
+        raise ValueError("Whole-hold selection needs complete pointer intervals. Rebuild from the original PSD files.")
+    flat = x.reshape(-1, x.shape[-1])
     sample = soft.select(m, a, plan)
     sampling = soft.audit(m, plan, sample)
     sx = flat[sample]
@@ -264,11 +267,23 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
         raise ValueError("Reserved file entered model selection")
     splits = []
     rfe = {}
+    baseline = None
+    if lite:
+        # Re-evaluate V10.1 on these development files with its own 100-column RFE.
+        # It is a fixed comparator, outside the 400 new Optuna candidates.
+        prior = lp.read_json(ROOT / "timed_reference" / "report.json")["chosen"]["params"]
+        reference = np.empty(len(all_rows), "f4")
     for f in FOLDS:
         progress("RFE · file fold", f, len(FOLDS))
         tr = np.flatnonzero(fold != f)
         va = np.flatnonzero(check_fold == f)
         w = weights(sy[tr], files[tr], plan, sample[tr])
+        if lite:
+            original = common.eliminate(sx[tr, :encoder.DIM], sy[tr], w, WIDTHS, threads(), binary=True)
+            cols = original[prior["width"]]
+            model = common._fit(sx[np.ix_(tr, cols)], sy[tr], refit_weights(plan, meta, sample[tr], prior),
+                                threads(), fit_parameters(prior, cols), binary=True)
+            reference[va] = common._predict(model, check_x[np.ix_(va, cols)], threads())
         choices = common.eliminate(sx[tr], sy[tr], w, WIDTHS, threads(), binary=binary)
         rfe[str(f)] = {str(width): idx.tolist() for width, idx in choices.items()}
         splits.append((tr, va, choices))
@@ -278,6 +293,14 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
     workers = min(len(FOLDS), threads()) if timed else 1
     per_fit = max(1, threads() // workers)
     anchor = None
+    if lite:
+        reference[~available] = -1
+        ref_pred = reference[unpack]
+        anchor = replay.measure(metrics.quantize(ref_pred[boundary:].reshape(-1, 3)), details=True)
+        ref_metrics, _ = score(ref_pred[len(validation):boundary])
+        baseline = dict(version="V10.1", params=prior, timing=anchor, **ref_metrics)
+        del reference, ref_pred
+        progress(f"V10.1 validation · hold/release {anchor['score']:.2%}", 1, 1)
 
     def objective(trial):
         nonlocal anchor
@@ -328,7 +351,7 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
         trial.set_user_attr("tree_bytes", max(sizes))
         if timed:
             result = replay.measure(metrics.quantize(prediction[boundary:].reshape(-1, 3)))
-            if trial.number == 0:
+            if trial.number == 0 and not lite:
                 anchor = result
             if anchor is None:
                 raise ValueError("Could not establish the V10 development baseline")
@@ -350,13 +373,15 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
             else:
                 stage += " · insufficient position coverage"
         progress(stage, t.number + 1, trials)
-        print("V10.1" if timed else "V10" if binary else "V9.5", t.number + 1, t.value, t.user_attrs.get("orientation", {}).get("score"), flush=True)
+        print("V10.2" if lite else "V10.1" if timed else "V10" if binary else "V9.5", t.number + 1, t.value, t.user_attrs.get("orientation", {}).get("score"), flush=True)
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=SEED))
+    if lite:
+        # Same settings with the expanded pool isolate the effect of adding the features.
+        study.enqueue_trial(prior)
     if timed:
-        baseline = lp.read_json(ROOT / "binary_reference" / "report.json")["chosen"]["params"]
-        timing.enqueue(study, baseline)
+        timing.enqueue(study, lp.read_json(ROOT / "binary_reference" / "report.json")["chosen"]["params"])
     # Replay the V9.4 configuration under the new loss before exploring alternatives.
     for strength in (0.0, 1.0):
         study.enqueue_trial(dict(
@@ -435,7 +460,7 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
     if not completed:
         raise RuntimeError("No completed trial within the flash budget")
     result = dict(
-        objective=TIMED_OBJECTIVE if timed else "binary-orientation-v10" if binary else "orientation-v9.5",
+        objective=LITE_OBJECTIVE if lite else TIMED_OBJECTIVE if timed else "binary-orientation-v10" if binary else "orientation-v9.5",
         trials=trials,
         completed=completed,
         search_rows=len(sample),
@@ -443,12 +468,14 @@ def search(m, a, meta, x, v, y, folder, trials, reviewed, progress, plan, *, bin
         reviewed=reviewed,
         sampling=sampling,
     )
+    if lite:
+        result["baseline"] = baseline
     lp.atomic_json(folder / "trials.json", result)
     return result
 
 
 def matrix(x, cells, cols):
-    return x.reshape(-1, encoder.DIM)[np.ix_(cells, cols)]
+    return x.reshape(-1, x.shape[-1])[np.ix_(cells, cols)]
 
 
 def predict(model, x, cols, idx, valid):
@@ -480,13 +507,13 @@ def refit(m, a, meta, x, v, plan, folder, study, progress, *, binary=False):
     progress("Final RFE on development files", 0, 1)
     base = weights(y[sample], meta["file"][sample // 3], plan, sample)
     final = common.eliminate(
-        matrix(x, sample, np.arange(encoder.DIM)), y[sample], base, WIDTHS, threads(), binary=binary
+        matrix(x, sample, np.arange(x.shape[-1])), y[sample], base, WIDTHS, threads(), binary=binary
     )
     inputs = final[width].tolist()
     lp.atomic_json(
         folder / "rfe_report.json",
         dict(
-            feature_names=encoder.NAMES,
+            feature_names=encoder.names(study["objective"] == LITE_OBJECTIVE),
             by_validation_fold=fold_rfe,
             final={str(k): v.tolist() for k, v in final.items()},
             selected=inputs,

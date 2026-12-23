@@ -1,4 +1,4 @@
-# V9.5, V10 and V10.1 activity protocol
+# V9.5, V10, V10.1 and V10.2 activity protocol
 
 ## Split and evaluation labels
 
@@ -104,6 +104,30 @@ Minimize `0.55 × (1 − H) + 0.20 × (1 − R) + 0.08 × (1 − U) + 0.17 × RM
 ### Extra input check
 
 With V10 parameters fixed, compare the original feature set with two additional candidates on four validation folds. The candidates were the smallest four-band drop over eight spectra and the three-frame mean dB minus the nine-frame mean dB. RFE retained only the mean difference in each fold. Across 2,296 eligible intervals the hold and release score H fell from 46.74% to 46.25%. The orientation score rose from 82.30% to 82.51%. Keep the existing inputs and firmware layout.
+
+## V10.2 PSD Lite experiment
+
+V10.2 offers all five PSD analogues of `cload_lite` to RFE alongside the original 100 inputs. Existing raw PSD codes feed the local dB conversion. The new scalar level is the weighted average of bands 1–4 with weights 1, 2, 2, 1 divided by 6. Band 0 is excluded from this average. Each channel has its own state. No WL, fit signal, IMU, tap, press state or neighboring channel enters this calculation.
+
+Update on each fresh, usable spectrum including the 32-spectrum warmup. A duplicate without a counter advance reuses the cached value. An invalid spectrum clears that electrode’s history before the next usable observation. The usual gap and explicit reset rules apply. The current block and up to nine completed blocks determine the floor and peak. A block contains 46 fresh observations, so the window spans roughly 9–10 seconds at 46 Hz. The duration changes with the spectrum rate. The handler replay rate is independent.
+
+| Candidate | Definition |
+| --- | --- |
+| `psd_lite_rise10` | Current level minus floor |
+| `psd_lite_fall10` | Peak minus current level |
+| `psd_lite_range10` | Peak minus floor |
+| `psd_lite_dev3` | Eight times the exponentially smoothed absolute value of xm |
+| `psd_lite_xm` | Current level minus the updated exponential mean |
+
+Both exponential updates use a coefficient of 1/128. Seed the mean with the first valid level and deviation with zero. The encoder uses float32 dB arithmetic for both offline and embedded inference. The third feature is the sum of the first two, so RFE can drop it while retaining information about the range.
+
+Keep V10.1 targets, eligible rows, fold assignment, RFE widths, tree budget, file weighting and whole-hold scoring. Before the new search, recompute the bundled V10.1 configuration using the original 100 inputs and fold-local RFE on the current development snapshot. Its out-of-fold metrics serve as the reference for penalty D. Trial 1 uses the same parameters with RFE on 105 candidates. The remaining trials tune as usual. Losses use different reference settings across versions, so compare the component metrics and frozen test results. Never force new inputs into the final model.
+
+On test files replay V10.2 alongside the latest matching V10.1 weights or the V10.1 reference. The comparison permits the 100-to-105 input change. It requires identical recording hashes, file assignments, reviews, proposal labels, sampled training rows, test frames and evidence status. Verify the original C cutoff curves when using local weights. The held-out data is historical and was used to evaluate earlier versions.
+
+### Simulated long holds
+
+A separate test checks whether an initially high score fades as history adapts. It uses only eligible held-out soft, mid and strong intervals after the winner is frozen. Remove 300 ms at each end and require at least 500 ms of contiguous usable interior data. Restore each recording's actual history from its last reset, then repeat the interior in the original order. Compare coverage on the first pass and on the first full repeat that starts at least 60 seconds later. Verify the initial integer scores against each original test replay. Coverage uses the strongest channel at 25/100 and observed time within each interval, then equal weight per file. Repetition creates artificial seams and excludes changes in real effort and contact. Report it separately from observed performance. It never enters RFE, Optuna or the firmware.
 
 ## Export and limitations
 

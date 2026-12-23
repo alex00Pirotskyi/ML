@@ -7,8 +7,11 @@ from . import metrics, train, encoder, orientation
 
 
 def scores(raw, reset, counted, model):
-    x, v = encoder.encode(raw, reset, counted)
     regressor, inputs = model
+    if any(i >= encoder.DIM for i in inputs):
+        x, v = encoder.encode(raw, reset, counted, lite=True)
+    else:
+        x, v = encoder.encode(raw, reset, counted)
     return metrics.quantize(train.predict(regressor, x, inputs, np.arange(len(v)), v))
 
 

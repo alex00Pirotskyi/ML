@@ -1,0 +1,74 @@
+"""One identity per training job, UI history and firmware revision."""
+
+from dataclasses import dataclass
+
+from . import (
+    BINARY_RUNS,
+    BINARY_SCHEMA,
+    LITE_FEATURES,
+    LITE_OBJECTIVE,
+    LITE_RUNS,
+    LITE_SCHEMA,
+    MODEL_FEATURES,
+    MODEL_SCHEMA,
+    ROOT,
+    RUNS,
+    TIMED_OBJECTIVE,
+    TIMED_RUNS,
+    TIMED_SCHEMA,
+)
+
+
+@dataclass(frozen=True)
+class Version:
+    label: str
+    view: str
+    mode: str
+    schema: str
+    runs: str
+    objective: str
+    revision: str
+    features: str = MODEL_FEATURES
+
+    @property
+    def binary(self):
+        return self.mode != ""
+
+    @property
+    def timed(self):
+        return self.mode in ("timed", "lite")
+
+    @property
+    def lite(self):
+        return self.mode == "lite"
+
+    @property
+    def prefix(self):
+        return self.mode + "-" if self.mode else ""
+
+    @property
+    def reference(self):
+        return ROOT / (f"{self.mode}_reference" if self.mode else "reference")
+
+
+V95 = Version("V9.5", "v9", "", MODEL_SCHEMA, RUNS, "orientation-v9.5", "REGRESSION_REVISION 5")
+V10 = Version(
+    "V10", "v10", "binary", BINARY_SCHEMA, BINARY_RUNS, "binary-orientation-v10", "BINARY_REVISION 1"
+)
+V101 = Version("V10.1", "v10.1", "timed", TIMED_SCHEMA, TIMED_RUNS, TIMED_OBJECTIVE, "BINARY_REVISION 2")
+V102 = Version(
+    "V10.2", "v10.2", "lite", LITE_SCHEMA, LITE_RUNS, LITE_OBJECTIVE, "BINARY_REVISION 3", LITE_FEATURES
+)
+ALL = (V95, V10, V101, V102)
+BY_MODE = {v.mode: v for v in ALL}
+BY_VIEW = {v.view: v for v in ALL}
+
+
+def resolve(binary, timed, lite=False):
+    if (timed and not binary) or (lite and not timed):
+        raise ValueError("Whole-hold selection requires a binary classifier")
+    if lite:
+        return V102
+    if timed:
+        return V101
+    return V10 if binary else V95

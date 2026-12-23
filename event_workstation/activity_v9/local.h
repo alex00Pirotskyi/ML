@@ -1,11 +1,18 @@
 /* Every persistent field belongs to a single electrode. */
 #define MA9_WARM 32
+#ifdef MA9_PSD_LITE
+#define MA9_DIM 105
+#else
 #define MA9_DIM 100
+#endif
 typedef struct {
     float init[4][MA9_WARM], center[4], scale[4], fast, slow, last;
     float history[9][6];
     uint8_t used, head;
     lp_psd_channel_t prior;
+#ifdef MA9_PSD_LITE
+    ma9_lite_state lite;
+#endif
 } ma9_local;
 
 static inline float ma9_abs(float x){return x<0.f?-x:x;}
@@ -77,6 +84,9 @@ static inline int ma9_encode(ma9_local *s,const uint16_t *raw,float *f){
         for(unsigned j=0;j<LP_PSD_BINS;j++)s->prior.hist[j]=0;
         return 0;
     }
+#ifdef MA9_PSD_LITE
+    ma9_lite_update(&s->lite,db,s->used==0,s->used>=MA9_WARM?f+100:0);
+#endif
     ma9_history(s,raw,x,db,f);
     lp_psd_update(&s->prior,raw,f,0);
     if(s->used<MA9_WARM){

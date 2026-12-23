@@ -62,24 +62,32 @@ NAMES += (
     ),
 )
 DIM = len(NAMES)
+PSD_LITE = tuple("psd_lite_" + name for name in ("rise10", "fall10", "range10", "dev3", "xm"))
+LITE_NAMES = NAMES + PSD_LITE
 
 
-def kernel():
+def names(lite=False):
+    return LITE_NAMES if lite else NAMES
+
+
+def kernel(lite=False):
     h = (ROOT.parent / "activity_psd.h").read_text()
     # Reuse only the original single-electrode PSD statistics.
     source = h[h.index("#define LP_PSD_COUNT") : h.index("/* Only the streaming")]
     source += h[h.index("static inline float lp_psd_db") : h.index("static inline void lp_psd_step")]
     local = (ROOT / "local.h").read_text()
-    if f"#define MA9_DIM {DIM}\n" not in local:
+    if lite:
+        source += (ROOT / "psd_lite.h").read_text()
+    if f"#define MA9_DIM {len(names(lite))}\n" not in local:
         raise ValueError("PSD feature schema differs from the streaming kernel")
     return "#include <stdint.h>\n" + source + local
 
 
 @lru_cache(None)
-def library():
+def library(lite=False):
     with TemporaryDirectory() as tmp:
         build = Path(tmp)
-        (build / "encode.c").write_text(kernel() + """
+        (build / "encode.c").write_text(kernel(lite) + """
 void extract(unsigned n,const uint16_t *raw,const uint8_t *reset,const uint8_t *counted,float *x,uint8_t *valid){
     ma9_local s[3]={0};
     for(unsigned i=0;i<n;i++){
@@ -107,13 +115,13 @@ void extract(unsigned n,const uint16_t *raw,const uint8_t *reset,const uint8_t *
         return f
 
 
-def encode(raw, reset, counted=None):
+def encode(raw, reset, counted=None, *, lite=False):
     if not len(raw) or not reset[0] or raw.shape != (len(reset), 3, 5):
         raise ValueError("Start a new local stream at the first spectrum")
-    x = np.zeros((len(raw), 3, DIM), "f4")
+    x = np.zeros((len(raw), 3, len(names(lite))), "f4")
     valid = np.empty((len(raw), 3), "u1")
     count = np.zeros(len(raw), "u1") if counted is None else np.broadcast_to(counted, (len(raw),))
-    library()(
+    library(lite)(
         len(raw),
         np.ascontiguousarray(raw, "u2"),
         np.ascontiguousarray(reset, "u1"),

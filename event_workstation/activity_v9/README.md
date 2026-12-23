@@ -1,6 +1,6 @@
-# Muscle activity · V10.1, V10 and V9.5
+# Muscle activity · V10.2, V10.1, V10 and V9.5
 
-V10.1 selects a binary classifier for whole holds and timely releases. V10 selects a binary classifier on local activity and orientation. V9.5 trains a LightGBM regressor for graded activity evidence. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
+V10.2 adds five PSD-based `cload_lite` candidates to the V10.1 workflow. V10.1 selects a binary classifier for whole holds and timely releases. V10 selects a binary classifier on local activity and orientation. V9.5 trains a LightGBM regressor for graded activity evidence. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
 
 ## Train from the workstation
 
@@ -8,6 +8,10 @@ From the repository root, install the [workstation requirements](../requirements
 
     python -m pip install -r event_workstation/requirements.txt
     python -m event_workstation
+
+Open [V10.2 Binary · PSD Lite](http://127.0.0.1:8765/muscle-activity/v10.2). Choose **Train V10.2 from snapshot** with existing labels, or **Rebuild & train V10.2** after changing files. The default is 400 Optuna trials. This page stores new runs in `lp_activity_v9/binary_runs_v102`. Earlier training histories remain independent. See the [bundled header](lite_reference/LP_ACTIVITY.h), [report](lite_reference/report.json), [RFE selections](lite_reference/rfe_report.json) and [all trials](lite_reference/trials.json).
+
+Check for `LP_ACTIVITY_RUNTIME_VERSION 10` and `LP_ACTIVITY_BINARY_REVISION 3` in a V10.2 export. The existing `lp_activity_predict_probabilities`, `lp_activity_reset` and `lp_activity_v10_update` API remains unchanged. The activity header owns its PSD history. No extra call or change to `core_type_def.h` is required.
 
 Open [V10.1 Binary · Hold & release](http://127.0.0.1:8765/muscle-activity/v10.1). Choose **Train V10.1 from snapshot** to reuse existing labels. Choose **Rebuild & train V10.1** if recordings changed. The original compressed recordings must still be available for timing. Saved runs use `lp_activity_v9/binary_runs_v101`. The [bundled header](timed_reference/LP_ACTIVITY.h), [report](timed_reference/report.json) and [selected features](timed_reference/model.json) work without a local training run.
 
@@ -19,13 +23,50 @@ Open [Muscle activity](http://127.0.0.1:8765/muscle-activity). Set **Optuna tria
 
 Use [V10 Binary](http://127.0.0.1:8765/muscle-activity/v10) to train just the classifier. For a matched experiment open [V9.5 vs V10](http://127.0.0.1:8765/muscle-activity/compare). Choose **Train both from snapshot** for existing labels, or **Rebuild & train both** after adding files. The worker runs V9.5 first, then V10 with the same labels and reviews. The default is **400 trials each**. You may close the browser while the server runs. A completed pair has the same run ID in both lists.
 
-The worker extracts 100 causal PSD features including differences and ratios. Recursive feature elimination (RFE) runs separately inside each training fold. Each model has its own Optuna search on validation files. The winner goes through final RFE on development files and a full refit before export. The [protocol](PROTOCOL.md) describes how scoring and selection work.
+The worker extracts 100 causal PSD features (105 for V10.2) including differences and ratios. Recursive feature elimination (RFE) runs separately inside each training fold. Each model has its own Optuna search on validation files. The winner goes through final RFE on development files and a full refit before export. The [protocol](PROTOCOL.md) describes how scoring and selection work.
 
 The split uses **recording files only**. All three electrodes and every frame in a file stay together. Different recordings from one person can land in any fold. This evaluates other files and cannot establish performance on new people.
 
 Expand **Optuna trial results** to see the best ten trials and download [all trials](reference/trials.json). Under **Selected features and training files** you can download the [RFE choices](reference/rfe_report.json), [feature map](reference/feature_schema.json) and [LightGBM model](reference/model.txt). The model uses the selected columns in the order recorded in [model.json](reference/model.json).
 
 **Train V9.5 from snapshot** reuses V9.1 through V9.4 raw snapshots and saved reviews. File folds are recalculated on load. The original journal stays keyed to its source queue. Priority clips come first, with stable IDs. Rebuilding can change the source queue when recordings change. The V9.5 selector lists `lp_activity_v9/regression_runs_v95` and the bundled run. Previous runs stay on disk, including V9.4 in `regression_runs_v94`. See [V9.4](https://github.com/alex00Pirotskyi/ML/tree/bd8da198fbea2209eb9943ecece2cb133ad8002b/event_workstation/activity_v9), [V9.3](https://github.com/alex00Pirotskyi/ML/tree/eda76615add9f614c6e80278cf1e1fe1b520779c/event_workstation/activity_v9), [V9.2](https://github.com/alex00Pirotskyi/ML/tree/c09395b77023fc79f25cfe611e177e0424dd5086/event_workstation/activity_v9) and [V9.1](https://github.com/alex00Pirotskyi/ML/tree/e0235f13f0861fa14fd3451e90146dbfda109109/event_workstation/activity_v9) for previous headers and code.
+
+## V10.2 vs V10.1
+
+The **PSD Lite** panel shows the five new candidates, the number of folds that kept each at the selected width and the final selection. Expand the feature comparison to see how V10.1 performed, what happened when the feature pool alone changed and what tuning achieved on identical validation intervals. The [protocol](PROTOCOL.md) defines each calculation.
+
+**Hold and release** compares the exported V10.2 model with the latest matching local V10.1 at training time or the bundled V10.1. For a new dataset, run V10.1 first and V10.2 second from the same snapshot and review history. Without a match, the test page shows V10.2 alone. The 60-second replay repeats short held-out PSD intervals to check for adaptation. It cannot establish performance during actual minute-long holds.
+
+### V10.2 reference results
+
+Both searches completed 400 trials on the same file folds. On 2,296 validation intervals, the weighted hold and release score was 48.44% for V10.1. Using the same settings with 105 candidates gave 45.62% in the first V10.2 trial. Tuning brought it to 47.33% in trial 246. This composite score accounts for both early releases and holds that never release.
+
+The winning configuration kept 64 inputs and 68 trees. At that width RFE retained all five PSD Lite inputs in each validation fold and in the final fit. They account for 352 of 1,088 splits. Split counts indicate use, and the matched replay below measures performance.
+
+| Input | Tree splits |
+| --- | ---: |
+| `rise10` | 30 |
+| `fall10` | 49 |
+| `range10` | 17 |
+| `dev3` | 176 |
+| `xm` | 80 |
+
+**Keep V10.1 for release-sensitive testing.** V10.2 reduced premature releases on strong holds from 3 to 1, but late releases increased from 4 to 8. One strong release in each model remained unobserved after 500 ms. V10.2 lost 21 on-time swipes and 3 on-time drags. Its orientation score on the reserved files rose from 86.91% to 87.31%, while the combined hold and release score fell from 50.22% to 48.33%. V10.1 also led on this combined score in the 46 and 50 Hz replays.
+
+Both exported C models saw the same 655 eligible intervals at a simulated 150 Hz handler rate. The table counts first releases within 300 ms on either side of pointer-up for holds and drags. Swipes allow 0–300 ms after pointer-up. A release requires at least two channels at or below 10/100 for four consecutive handler calls.
+
+| Protocol | Files | V10.1 on time | V10.2 on time | Files improved / tied / worse |
+| --- | ---: | ---: | ---: | ---: |
+| Strong | 4 | 6/14 | 4/14 | 0 / 2 / 2 |
+| Mid | 2 | 7/15 | 7/15 | 1 / 0 / 1 |
+| Soft | 4 | 6/31 | 6/31 | 0 / 4 / 0 |
+| Drag | 12 | 57/90 | 54/90 | 2 / 5 / 5 |
+| Swipe | 114 | 257/500 | 236/500 | 1 / 94 / 19 |
+| Other | 1 | 0/5 | 0/5 | 0 / 1 / 0 |
+
+The workstation percentages weight each file equally. Strong hold coverage at 25/100 increased from 92.38% to 95.26%. Mid coverage went from 91.29% to 89.97% and soft coverage from 78.11% to 78.18%. Two-channel quiet time 200–400 ms after strong holds fell from 45.56% to 42.64%. These are historical pointer-based estimates. There were only two mid and four strong files. The simulated 60-second repeats also showed lower final coverage for V10.2 across all three efforts. Real long holds and physical release times require separate device tests.
+
+The Cortex-M4F probe linked at **18,196 / 20,480 bytes** including 13,600 bytes of trees. Static RAM was 3,480 bytes and the compiler stack bound was 904 bytes. The compiled C and float32 reference agreed on all 390,019 held-out frames. Timing on the band remains unmeasured.
 
 ## V10.1 hold and release
 
