@@ -8,8 +8,8 @@ TEACHER = "quiet-excursions-v9.1"
 FEATURES = "local-normalized-v9.1"
 SEED = 9091
 
-MODEL_SCHEMA = "local-psd-regression-v9.3"
+MODEL_SCHEMA = "local-psd-regression-v9.4"
 MODEL_FEATURES = "psd-diff-v9.3"
 TARGET = "local-persistence-v9.3"
-RUNS = "regression_runs_v93"
+RUNS = "regression_runs_v94"
 DEFAULT_TRIALS = 40

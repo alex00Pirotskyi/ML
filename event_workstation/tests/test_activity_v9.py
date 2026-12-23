@@ -16,6 +16,7 @@ from event_workstation.activity_v9 import (
     TEACHER,
     FEATURES,
     encoder,
+    evaluate,
     export,
     labels,
     metrics,
@@ -37,10 +38,12 @@ def test_workstation_default_is_v9_and_legacy_pages_are_separate(tmp_path, no_au
         assert home.status_code == 200
         assert home.content == client.get("/muscle-activity/v9").content
         assert "Muscle activity · V9" in home.text
-        assert "Rebuild &amp; train V9.3" in home.text
-        assert "Train V9.3 from snapshot" in home.text
+        assert "Rebuild &amp; train V9.4" in home.text
+        assert "Train V9.4 from snapshot" in home.text
         assert "V9.2 · Previous regression" in home.text
-        assert "Download V9.3 LP_ACTIVITY.h" in home.text
+        assert "V9.3 · Previous regression" in home.text
+        assert "Test files at the same cutoff" in home.text
+        assert "Download V9.4 LP_ACTIVITY.h" in home.text
         assert f"fetch('{API}'" in home.text
         assert "fetch('/api/muscle-activity/'" not in home.text
         assert 'id="trials" value="40"' in home.text
@@ -75,9 +78,24 @@ def test_reference_and_fold_integrity():
     assert report["sampling"]["recovered_rows"] > report["sampling"]["bridged_rows"] > 0
     assert report["previous_test"]["target_sha256"] == report["snapshot"]["target_sha256"]
     assert report["previous_test"]["frame_sha256"] == report["historical"]["frame_sha256"]
+    for source, points in (
+        (report["historical"], report["historical"]["models"]["regression"]),
+        (report["previous_test"], report["previous_test"]["points"]),
+    ):
+        replay = source["fixed"]
+        assert replay["quiet_files"] > 0
+        for p in points.values():
+            t = p["threshold"]
+            assert replay["occupancy"][t] == pytest.approx(p["occupancy"])
+            assert replay["motion_rest_high"][t] == pytest.approx(p["motion_rest_high"])
+            for level in ("soft", "mid", "strong"):
+                assert replay["hits"][level][t] == pytest.approx(p["effort"][level]["recall"])
+                assert replay["coverage"][level][t] == pytest.approx(p["hold_coverage"][level])
     assert report["snapshot"]["priority_clips"] > 0
+    assert report["refit"]["weights"] == train.REFIT_WEIGHTS
+    assert lp.read_json(REF / "model.json")["refit_weights"] == train.REFIT_WEIGHTS
     for i, k in enumerate(metrics.BUDGETS):
-        trial = report["chosen"]
+        trial = report["refit"]
         point = report["development"]["regression"][str(k)]
         assert point["threshold"] == trial["thresholds"][i]
         assert point["weak"]["macro"] == pytest.approx(trial["weak"][i])
@@ -87,7 +105,7 @@ def test_reference_and_fold_integrity():
     assert report["candidates"] == 100 and len(report["inputs"]) in train.WIDTHS
     assert report["snapshot"]["split"] == "sha256-file-v1"
     assert report["chosen"]["number"] == lp.read_json(REF / "trials.json")["completed"][0]["number"]
-    assert "#define LP_ACTIVITY_REGRESSION_REVISION 3" in header
+    assert "#define LP_ACTIVITY_REGRESSION_REVISION 4" in header
     assert manifest["queue_sha"] == fingerprint(lp.read_json(REF / "queue.json"))
     ids = set()
     for sha, fold, *_ in manifest["records"]:
@@ -191,6 +209,24 @@ def test_regression_targets_continuous_and_masked():
     assert t[4] == t[5] == t[8] == -1
 
 
+def test_refit_keeps_positive_ratios_and_increases_early_rest_after_balancing():
+    rows = np.array([0, 1, 3, 4, 5])
+    meta = dict(file=np.array([0, 1]))
+    plan = dict(
+        target=np.array([0, 0.7, -1, 0, 1, 0], dtype="f4"),
+        release=np.array([False, False, False, True, False, False]),
+        weak=np.array([False, True, False, False, False, False]),
+        mass=np.array([1, 2]),
+        soft_file=np.array([True, False]),
+    )
+    config = dict(weak_boost=2.0, soft_mass=5.0)
+    base = train.weights(plan["target"][rows], meta["file"][rows // 3], plan, rows, **config)
+    tuned = train.refit_weights(plan, meta, rows, config)
+    relative = tuned / base
+    assert tuned.mean() == pytest.approx(1.0)
+    np.testing.assert_allclose(relative / relative[1], [1.12, 1, 1.40, 1, 1.12], rtol=1e-6)
+
+
 def test_trial_request_reaches_worker(tmp_path, monkeypatch):
     from event_workstation.activity_v8 import web
 
@@ -237,6 +273,28 @@ def test_local_metric_no_neighbor_credit_and_very_short_events():
     a["y"][:] = 0
     empty = metrics.Local(a, meta, ids, reviewed=True)
     assert empty.report(q, 50, 1, True)["weak"]["macro"] is None
+
+
+def test_fixed_cutoff_keeps_missing_scores_and_tracks_quiet_file_contributions():
+    a = arrays()
+    a["y"][:] = labels.REST
+    a["manual"] = np.ones_like(a["y"], bool)
+    ids = np.arange(len(a["t"]))
+    files = np.where(ids < 100, 4, 17)
+    meta = dict(file=files, protocol=ids * 0, kinds=["ARCHIVE"], reverse=ids < 0)
+    bench = metrics.Local(a, meta, ids, reviewed=True)
+    q = np.full_like(a["y"], -1, dtype="i2")
+    q[:20, 1] = q[100:160, 0] = 50
+    result = evaluate.fixed_cutoffs(bench, q, files)
+    assert result["quiet_files"] == 2
+    assert result["top_quiet"][50] == {"file": 17, "share": 0.75}
+    assert result["top_quiet"][51] is None
+    assert result["occupancy"][0] == result["occupancy"][50] == pytest.approx(80 / (199 * 3))
+    assert result["occupancy"][51] == 0
+    assert result["motion_rest_high"] == [None] * 101
+    bench.rest[:] = False
+    missing = evaluate.fixed_cutoffs(bench, q, files)
+    assert missing["quiet_files"] == 0 and missing["occupancy"] == [None] * 101
 
 
 def test_blind_web_and_human_overrides(tmp_path):

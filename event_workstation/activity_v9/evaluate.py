@@ -61,6 +61,49 @@ def matched_quiet(local, q, cut):
     )
 
 
+def fixed_cutoffs(local, q, files):
+    """Replay the same integer cutoff across exports, independent of budget selection."""
+    values = q.T.ravel()
+    peak = np.maximum.reduceat(np.where(local.pos, values, -1), local.b)
+
+    def rates(scores, weights=None):
+        # Unavailable (-1) observations remain in the denominator at every cutoff.
+        hist = np.bincount(scores + 1, weights=weights, minlength=102)
+        if not hist.sum():
+            return [None] * 101
+        return (np.cumsum(hist[:0:-1])[::-1] / hist.sum()).tolist()
+
+    holds = {}
+    for name, effort in local.effort.items():
+        long = effort & (local.duration >= 500)
+        mask = local.pos.copy()
+        mask[local.pos] = np.repeat(long, local.length)
+        holds[name] = rates(values[mask], local.dt[mask])
+
+    # Presumed quiet files can have poor contact. Expose concentration without
+    # removing high-scoring recordings or using their scores as contact labels.
+    rest = local.rest & (local.dt > 0)
+    file_ids, groups = np.unique(files[np.flatnonzero(rest) % local.n], return_inverse=True)
+    bins = groups * 102 + values[rest] + 1
+    hist = np.bincount(bins, weights=local.dt[rest], minlength=102 * len(file_ids))
+    times = np.cumsum(hist.reshape(-1, 102)[:, :0:-1], axis=1)[:, ::-1]
+    top = []
+    for column in times.T:
+        if not column.sum():
+            top.append(None)
+        else:
+            i = column.argmax()
+            top.append(dict(file=int(file_ids[i]), share=float(column[i] / column.sum())))
+    return dict(
+        quiet_files=len(file_ids),
+        top_quiet=top,
+        occupancy=rates(values[rest], local.dt[rest]),
+        motion_rest_high=rates(values[local.motion_rest]),
+        hits={name: rates(peak[mask]) for name, mask in local.effort.items()},
+        coverage=holds,
+    )
+
+
 def table(a, meta, idx, q, selection, reviewed=False):
     local = metrics.Local(a, meta, idx, reviewed=reviewed)
     name = selection["winner"]
@@ -70,6 +113,7 @@ def table(a, meta, idx, q, selection, reviewed=False):
     }
     return dict(
         models={name: rows},
+        fixed=fixed_cutoffs(local, q, meta["file"][idx]),
         matched_quiet=matched_quiet(local, q, selection["cut"]),
         frames=len(idx),
         files=len(np.unique(meta["file"][idx])),

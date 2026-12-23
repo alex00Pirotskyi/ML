@@ -1,4 +1,4 @@
-# V9.3 regression protocol
+# V9.4 regression protocol
 
 ## Split and evaluation labels
 
@@ -34,7 +34,15 @@ Truncate the clipped float32 score times 100. For each development quiet-time bu
 | 25% | Mean of soft, mid and strong time coverage for events lasting at least 500 ms |
 | 10% | Fraction of early REST samples below cutoff in ARM, WRIST, SWIPE and DRAG_AND_DROP recordings |
 
-Weight the three operating points 1, 2 and 2 respectively. Minimize RMSE plus 0.65 times one minus that weighted score. Freeze the winning configuration, replay its full validation files and freeze the diagnostic cutoffs. Repeat RFE on the development sample and fit the selected inputs on all eligible development rows with the chosen weights. Fold 0 contributes to none of these decisions.
+Weight the three operating points 1, 2 and 2 respectively. Minimize RMSE plus 0.65 times one minus that weighted score. Freeze the winning configuration. The Optuna leaderboard always reports the original search objective before refitting.
+
+## Sensitivity adjustment
+
+Keep the feature ranking and search weights unchanged. For each fit of the winner, start from the class-balanced search weights. Multiply zero-target weights by 1.12. Apply another factor of 1.25 to labeled REST within 160 ms of activity on the same electrode. This gives those early rest samples 1.40 times their former weight relative to positives. Normalize the resulting weights to mean one. This step leaves the targets, positive-to-positive ratios and file split unchanged. It does not infer REST from high or low model scores.
+
+Replay the four validation folds with this adjustment and recompute diagnostic cutoffs on their out-of-fold predictions. Repeat RFE on the development sample. Apply the same adjusted weighting to all eligible development rows for the final fit. The report distinguishes the original Optuna winner (`chosen`) from weighted validation (`refit`). Fold 0 contributes to none of these decisions.
+
+For the fixed-cutoff comparison, replay both exported C headers with integer scores truncated after multiplication by 100. Report time above cutoff within long holds, event hits, movement recovery and presumed quiet time at each identical cutoff. Keep missing scores in the denominator. Show the largest individual recording contribution to presumed quiet time high. This identifies concentration without inferring disconnection or dropping any recordings. The archived V9.3 comparison is suppressed when the snapshot, target ledger, weakness cutoff or test frame set changes, or when there are saved review revisions.
 
 ## Export and limitations
 

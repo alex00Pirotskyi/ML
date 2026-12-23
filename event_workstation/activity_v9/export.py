@@ -42,7 +42,7 @@ def write_header(folder, model, inputs):
  * Warmup and invalid spectra return zero. Use validity bits to distinguish these.
  * Compile with -ffp-contract=off and without fast-math for reproducible scores. */
 #define LP_ACTIVITY_RUNTIME_VERSION 9
-#define LP_ACTIVITY_REGRESSION_REVISION 3
+#define LP_ACTIVITY_REGRESSION_REVISION 4
 #define LP_ACTIVITY_NUM_OUTPUTS 3
 #define LP_ACTIVITY_STATIC_MODEL_BYTES %du
 #include "core_type_def.h"
@@ -234,9 +234,11 @@ def validate(folder):
         or model["schema"] != MODEL_SCHEMA
         or model["features"] != MODEL_FEATURES
         or model["target"] != TARGET
+        or model["refit_weights"] != train.REFIT_WEIGHTS
+        or report["refit"]["weights"] != model["refit_weights"]
         or model["snapshot"] != report["snapshot"]["id"]
         or model["inputs"] != report["selected_indices"]
-        or "#define LP_ACTIVITY_REGRESSION_REVISION 3" not in path.read_text()
+        or "#define LP_ACTIVITY_REGRESSION_REVISION 4" not in path.read_text()
         or sha256(path.read_bytes()).hexdigest() != report["parity"]["header_sha256"]
     ):
         raise ValueError("Incompatible V9 regression export")

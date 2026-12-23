@@ -14,6 +14,7 @@ FOLDS = (1, 2, 3, 4)
 WIDTHS = (12, 24, 40, 64)
 MAX_BYTES = 20480
 TREE_BUDGET = MAX_BYTES - 5120  # Reserve flash for the streaming encoder and prediction code.
+REFIT_WEIGHTS = dict(zero_target=1.12, early_rest=1.25)
 
 
 def threads():
@@ -95,6 +96,17 @@ def weights(y, files, plan=None, rows=None, weak_boost=1.0, soft_mass=8.0):
         w[plan["release"][rows]] *= 1.5
     w /= np.bincount(pos.astype(int), weights=w)[pos.astype(int)]
     return (w / w.mean()).astype("f4")
+
+
+def refit_weights(plan, meta, rows, config):
+    """Keep the search objective stable. Tune the winner on labeled returns to rest."""
+    y = plan["target"][rows]
+    w = weights(y, meta["file"][rows // 3], plan, rows, config["weak_boost"], config["soft_mass"])
+    # Apply after class balancing, which would otherwise cancel the zero-target weight.
+    w[y == 0] *= REFIT_WEIGHTS["zero_target"]
+    w[plan["release"][rows]] *= REFIT_WEIGHTS["early_rest"]
+    w /= w.mean()
+    return w
 
 
 def parameters(p, budget=TREE_BUDGET):
@@ -340,9 +352,7 @@ def refit(m, a, meta, x, v, plan, folder, study, progress):
         cols = fold_rfe[str(f)][str(width)]
         tr = sample[folds != f]
         va = np.flatnonzero((meta["fold"] == f) & ~meta["stress"])
-        w = weights(
-            y[tr], meta["file"][tr // 3], plan, tr, config["weak_boost"], config["soft_mass"]
-        )
+        w = refit_weights(plan, meta, tr, config)
         model = common._fit(matrix(x, tr, cols), y[tr], w, threads(), params)
         oof[dev.searchsorted(va)] = predict(model, x, cols, va, v)
     progress("Final RFE on development files", 0, 1)
@@ -361,7 +371,7 @@ def refit(m, a, meta, x, v, plan, folder, study, progress):
         ),
     )
     tr = np.flatnonzero((y >= 0) & np.repeat(meta["fold"] > 0, 3))
-    w = weights(y[tr], meta["file"][tr // 3], plan, tr, config["weak_boost"], config["soft_mass"])
+    w = refit_weights(plan, meta, tr, config)
     progress("Fit LightGBM regression on all eligible development samples", 0, 1)
     model = common._fit(matrix(x, tr, inputs), y[tr], w, threads(), params)
     return model, inputs, len(tr), dev, oof

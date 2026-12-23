@@ -83,6 +83,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         inputs=inputs,
         input_names=inputs_names,
         parameters=train.parameters(chosen["params"]),
+        refit_weights=train.REFIT_WEIGHTS,
         name=name,
         training_rows=count,
         model_bytes=payload,
@@ -109,6 +110,12 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
     )
     progress("Freeze score cutoffs on development files", 0, 1)
     b = metrics.Local(a, meta, dev, reviewed=study["reviewed"])
+    # The Optuna leaderboard describes the unmodified search. Recompute all
+    # operating points on out-of-fold predictions from the weighted refit.
+    cells, score = train.event_evaluation(b)
+    refit, _ = score(oof[dev.searchsorted(cells // 3), cells % 3])
+    refit["weights"] = train.REFIT_WEIGHTS
+    del cells, score
     scores = metrics.quantize(oof)
     curve = b.curve(scores, study["cut"])
     points = {p: b.report(scores, t, study["cut"]) for p, t in metrics.thresholds(curve).items()}
@@ -118,6 +125,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         reviewed=study["reviewed"],
         table={name: points},
         trial=chosen,
+        refit=refit,
         split=m["split"],
         audit=b.audit,
     )
@@ -153,6 +161,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
         trials=study["trials"],
         completed=len(study["completed"]),
         chosen=chosen,
+        refit=refit,
         search_rows=study["search_rows"],
         sampling=study["sampling"],
         training_rows=count,
@@ -180,7 +189,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
     # Display the archived C replay only when the recordings, label ledger,
     # weakness cutoff and test frame set all match. Never feed it to Optuna.
     if not rows:
-        prior = lp.read_json(ROOT / "v92_test.json", {})
+        prior = lp.read_json(ROOT / "v93_test.json", {})
         if (
             prior.get("snapshot") == summary["id"]
             and prior.get("target_sha256") == summary["target_sha256"]
