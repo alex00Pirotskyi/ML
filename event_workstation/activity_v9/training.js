@@ -24,7 +24,7 @@ async function poll(){
   $('progress').hidden=!running;$('progress').max=j.total||1;$('progress').value=j.done||0;
   if(running)watch=setTimeout(poll,2000);
   if(historyKey!==state.runs.join()){
-   $('runs').replaceChildren(...state.runs.map(id=>new Option(id==='reference'?'Bundled V11 · 400 trials':id,id)));
+   $('runs').replaceChildren(...state.runs.map(id=>new Option(id==='reference'?'Bundled {{version}} · 400 trials':id,id)));
    $('empty').hidden=!!state.runs.length;
    if(state.runs.length)await show();
    historyKey=state.runs.join()

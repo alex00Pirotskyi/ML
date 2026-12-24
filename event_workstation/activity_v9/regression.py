@@ -12,6 +12,7 @@ import optuna
 from .. import activity_training as common
 from .. import lp_activity as lp
 from . import (
+    effort,
     encoder,
     export,
     labels,
@@ -178,9 +179,15 @@ def evaluation(a, meta, valid, events):
     return rows, exposure, events
 
 
+def version(summary):
+    return versions.V111 if "effort_counts" in summary else V11
+
+
 def prepare(m, a, meta, x, valid, plan, events, folder, progress):
     rows, exposure, events = evaluation(a, meta, valid, events)
     sample, y, summary = training_rows(m, a, meta, valid, plan)
+    if "effort_counts" in plan:
+        summary["effort_counts"] = plan["effort_counts"]
     fold = meta["fold"][sample // 3]
     sx = x.reshape(-1, x.shape[-1])[sample]
     stream = level.Stream(
@@ -194,7 +201,7 @@ def prepare(m, a, meta, x, valid, plan, events, folder, progress):
     design = []
     rfe = {}
     for f in train.FOLDS:
-        progress("V11 regression · RFE on training files", f, len(train.FOLDS))
+        progress(f"{version(summary).label} regression · RFE on training files", f, len(train.FOLDS))
         tr = np.flatnonzero(fold != f)
         va = np.flatnonzero(meta["fold"][rows] == f)
         d = Design(meta, plan, sample, y, tr)
@@ -215,7 +222,7 @@ def prepare(m, a, meta, x, valid, plan, events, folder, progress):
     )
 
 
-def propose(t):
+def propose(t, graded=False):
     t.suggest_categorical("width", WIDTHS)
     t.suggest_int("num_leaves", 17, 31)
     t.suggest_float("capacity", 0.68, 1.0)
@@ -229,7 +236,24 @@ def propose(t):
     t.suggest_float("recovery", 1.0, 5.0, log=True)
     t.suggest_float("balance", 0.0, 1.0)
     t.suggest_float("rest", 0.6, 2.2, log=True)
-    for key, bounds in level.RANGES.items():
+    ranges = level.RANGES
+    if graded:
+        # Stay near the tested V11 response while allowing a softer onset.
+        ranges = dict(
+            ranges,
+            attack=(0.22, 0.50),
+            release=(0.065, 0.18),
+            on=(0.34, 0.58),
+            off_ratio=(0.28, 0.58),
+            gain=(0.90, 1.36),
+            tracking=(0.30, 0.55),
+            trend=(0.03, 0.08),
+            linear=(0.16, 0.30),
+            curve=(6.0, 15.0),
+            rise_rate=(0.16, 0.42),
+            rise_db=(3.7, 5.5),
+        )
+    for key, bounds in ranges.items():
         t.suggest_float(key, *bounds)
     return t.params
 
@@ -290,6 +314,8 @@ def validation(a, meta, prepared):
     if "manual" in a:
         target[a["manual"][rows][positive]] = 1.0
 
+    bands = effort.Zones(events) if version(prepared["summary"]) is versions.V111 else None
+
     def measure(pred, p):
         values = stream.apply(pred, p)
         q = metrics.quantize(values)
@@ -300,9 +326,13 @@ def validation(a, meta, prepared):
         mae = float(np.mean(abs(values[positive] - target))) if len(target) else 0.0
         if rest.any():
             mae = 0.5 * (mae + float(values[rest].mean()))
-        return dict(
+        result = dict(
             groups=g, exposure=exp, worst=worst, poses=poses, mae=mae, loss=score(exp, g, worst, poses, mae)
         )
+        if bands is not None:
+            result["zones"] = bands.measure(q[at])
+            result["loss"] = effort.objective(result["loss"], exp, g, result["zones"])
+        return result
 
     return measure
 
@@ -321,8 +351,11 @@ def search(a, meta, x, prepared, folder, trials, progress):
     workers = min(train.threads(), len(splits))
     threads = max(1, train.threads() // workers)
 
+    spec = version(prepared["summary"])
+    graded = spec is versions.V111
+
     def fit(t):
-        p = propose(t)
+        p = propose(t, graded)
         pred = np.empty((len(rows), 3), "f4")
 
         def evaluate(split):
@@ -344,38 +377,43 @@ def search(a, meta, x, prepared, folder, trials, progress):
         g = winner.user_attrs["groups"]
         quiet = winner.user_attrs["exposure"]["quiet"]
         progress(
-            f"V11 · Optuna · best loss {winner.value:.5f} · zero {quiet['zero']:.1%} · mid survival {g['mid']['survival']:.1%} · strong {g['strong']['survival']:.1%}",
+            f"{spec.label} · Optuna · best loss {winner.value:.5f} · zero {quiet['zero']:.1%} · mid survival {g['mid']['survival']:.1%} · strong {g['strong']['survival']:.1%}",
             t.number + 1,
             trials,
         )
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=SEED))
-    study.enqueue_trial(
-        dict(
-            width=24,
-            num_leaves=25,
-            capacity=0.93,
-            learning_rate=0.125,
-            min_child_samples=40,
-            reg_lambda=3.0,
-            colsample_bytree=0.8,
-            quiet_mass=1.8,
-            soft_mass=1.0,
-            weak=1.0,
-            recovery=2.0,
-            balance=0.8,
-            rest=1.05,
-            attack=0.39,
-            release=0.135,
-            fall=3.0,
-            fast=0.58,
-            on=0.32,
-            off_ratio=0.34,
-            offset_ratio=0.35,
-            gain=1.25,
+    if graded:
+        seed = lp.read_json(V11.reference / "selection.json")["calibration"]["params"]
+        study.enqueue_trial(seed)
+        study.enqueue_trial(dict(seed, on=0.43, gain=1.15, rise_db=4.8, soft_mass=1.8, weak=1.6))
+    else:
+        study.enqueue_trial(
+            dict(
+                width=24,
+                num_leaves=25,
+                capacity=0.93,
+                learning_rate=0.125,
+                min_child_samples=40,
+                reg_lambda=3.0,
+                colsample_bytree=0.8,
+                quiet_mass=1.8,
+                soft_mass=1.0,
+                weak=1.0,
+                recovery=2.0,
+                balance=0.8,
+                rest=1.05,
+                attack=0.39,
+                release=0.135,
+                fall=3.0,
+                fast=0.58,
+                on=0.32,
+                off_ratio=0.34,
+                offset_ratio=0.35,
+                gain=1.25,
+            )
         )
-    )
     with ThreadPoolExecutor(max_workers=workers) as pool:
         study.optimize(fit, n_trials=trials, callbacks=[callback])
     log = [dict(number=t.number + 1, loss=t.value, params=t.params, **t.user_attrs) for t in study.trials]
@@ -414,7 +452,8 @@ def eligible(candidate, original):
 
 def calibrate(a, meta, x, prepared, chosen, progress):
     """A small bounded calibration grid on the winning model's out-of-fold scores."""
-    progress("V11 · check operating thresholds on validation files", 0, 1)
+    spec = version(prepared["summary"])
+    progress(f"{spec.label} · check operating thresholds on validation files", 0, 1)
     rows = prepared["rows"]
     pred = np.empty((len(rows), 3), "f4")
     p = chosen["params"]
@@ -443,7 +482,7 @@ def calibrate(a, meta, x, prepared, chosen, progress):
     # A slow gate can remain active for too long in rest intervals. Evaluate a
     # separate fast estimate without changing the trees or the survival guard.
     if initial["exposure"]["between"]:
-        progress("V11 · calibrate return to rest on validation files", 0, 1)
+        progress(f"{spec.label} · calibrate return to rest on validation files", 0, 1)
         for entry, tracking, trend, linear, curve in product(
             (0.0, 0.03), (0.3, 0.4, 0.5), (0.05, 0.09), (0.18, 0.26), (4.0, 8.0, 12.0)
         ):
@@ -463,7 +502,7 @@ def calibrate(a, meta, x, prepared, chosen, progress):
                 best = candidate
     # Test whether requiring a sustained rise above the local PSD reference
     # allows a more responsive regression threshold without adding false starts.
-    progress("V11 · check sustained activation on validation files", 0, 1)
+    progress(f"{spec.label} · check sustained activation on validation files", 0, 1)
     base = best["params"]
     off = base["on"] * base["off_ratio"]
     for reduction, rate, rise in product(
@@ -476,11 +515,15 @@ def calibrate(a, meta, x, prepared, chosen, progress):
         candidate = dict(params=params, **measure(pred, params))
         if candidate["loss"] < best["loss"] and eligible(candidate, initial):
             best = candidate
+    if spec is versions.V111:
+        progress("V11.1 · calibrate effort scale on validation files", 0, 1)
+        best = effort.calibrate(measure, pred, best)
     return best
 
 
 def refit(plan, meta, prepared, chosen, folder, progress):
-    progress("V11 · final RFE on development files", 0, 1)
+    spec = version(prepared["summary"])
+    progress(f"{spec.label} · final RFE on development files", 0, 1)
     sx, y, sample = prepared["sx"], prepared["y"], prepared["sample"]
     d = Design(meta, plan, sample, y, np.arange(len(y)))
     p = chosen["params"]
@@ -493,7 +536,7 @@ def refit(plan, meta, prepared, chosen, folder, progress):
         selected=inputs,
     )
     lp.atomic_json(folder / "rfe_report.json", rfe)
-    progress("V11 · refit selected regression", 0, 1)
+    progress(f"{spec.label} · refit selected regression", 0, 1)
     model = d.fit(sx[:, inputs], p, train.threads())
     return model, inputs
 
@@ -550,7 +593,7 @@ def duration_checks(events, q):
     return scores
 
 
-def score_test(m, a, meta, valid, idx, q, field, folder, progress):
+def score_test(m, a, meta, valid, idx, q, field, folder, progress, current=V11):
     markers, skipped = timing.load_markers(m, test=True)
     events = timing.prepare(m, a, valid, markers, test=True, skipped=skipped)
     exposure = Exposure(a, meta, idx, valid[idx])
@@ -559,15 +602,18 @@ def score_test(m, a, meta, valid, idx, q, field, folder, progress):
         150: events,
         **{hz: timing.Replay(events.windows, a["t"], events.excluded, hz) for hz in (46, 50)},
     }
-    for step, spec in enumerate((versions.V95, versions.V102, V11), 1):
+    compared = (
+        (versions.V102, V11, current) if current is versions.V111 else (versions.V95, versions.V102, V11)
+    )
+    for step, spec in enumerate(compared, 1):
         progress("Compare exported regression and binary headers", step, 3)
-        where = folder if spec is V11 else spec.reference
+        where = folder if spec is current else spec.reference
         header = where / "LP_ACTIVITY.h"
-        if spec is not V11:
+        if spec is not current:
             export.validate(where, binary=spec.binary, timed=spec.timed, lite=spec.lite)
         with TemporaryDirectory() as tmp:
             run = export.compile_stream(header, Path(tmp))
-            if spec is V11:
+            if spec is current:
                 out, poses = q, field
             else:
                 _, out = run(a["raw"][idx], meta["reset"][idx], meta["counted"][idx])
@@ -579,6 +625,8 @@ def score_test(m, a, meta, valid, idx, q, field, folder, progress):
             loc = idx.searchsorted(e.frames)
             np.testing.assert_array_equal(idx[loc], e.frames)
             scores[str(hz)] = duration_checks(e, out[loc])
+            if current is versions.V111:
+                scores[str(hz)]["zones"] = effort.Zones(e).measure(out[loc])
         comparisons[spec.view] = dict(
             header_sha256=sha256(header.read_bytes()).hexdigest(),
             poses=poses,
@@ -587,16 +635,20 @@ def score_test(m, a, meta, valid, idx, q, field, folder, progress):
             other_rates={k: scores[k] for k in ("46", "50")},
             simulated_60s=extended,
         )
+        if current is versions.V111:
+            comparisons[spec.view]["relaxed"] = effort.relaxed(exposure, out)
     return comparisons
 
 
 def finish(m, a, meta, x, valid, plan, prepared, chosen, folder, trials, progress):
+    spec = version(prepared["summary"])
+    graded = spec is versions.V111
     calibration = calibrate(a, meta, x, prepared, chosen, progress)
     model, inputs = refit(plan, meta, prepared, calibration, folder, progress)
     p = calibration["params"]
     selection = dict(
-        schema=V11.schema,
-        objective=V11.objective,
+        schema=spec.schema,
+        objective=spec.objective,
         snapshot=m["id"],
         trials=trials,
         chosen=chosen,
@@ -607,11 +659,11 @@ def finish(m, a, meta, x, valid, plan, prepared, chosen, folder, trials, progres
         validation_intervals=len(prepared["events"].windows),
     )
     lp.atomic_json(folder / "selection.json", selection)
-    progress("V11 · export LP_ACTIVITY.h and verify C predictions", 0, 1)
-    payload = export.write_header(folder, model, inputs, timed=True, lite=True, envelope=p)
+    progress(f"{spec.label} · export LP_ACTIVITY.h and verify C predictions", 0, 1)
+    payload = export.write_header(folder, model, inputs, timed=True, lite=True, envelope=p, graded=graded)
     model.booster_.save_model(str(folder / "model.txt"))
     if selection != lp.read_json(folder / "selection.json"):
-        raise ValueError("V11 settings changed after selection")
+        raise ValueError(f"{spec.label} settings changed after selection")
     idx = np.flatnonzero((meta["fold"] == 0) & ~meta["stress"])
     if not len(idx):
         raise ValueError("Need test recordings in fold 0")
@@ -631,10 +683,10 @@ def finish(m, a, meta, x, valid, plan, prepared, chosen, folder, trials, progres
     )
     arm = parity["arm"]
     if arm["verified"] and not 0 < arm["linked_bytes"] <= train.MAX_BYTES:
-        raise ValueError("V11 linked code exceeds 20 KiB")
-    measurements = score_test(m, a, meta, valid, idx, q, parity["field"], folder, progress)
+        raise ValueError(f"{spec.label} linked code exceeds 20 KiB")
+    measurements = score_test(m, a, meta, valid, idx, q, parity["field"], folder, progress, spec)
     info = dict(
-        schema=V11.schema,
+        schema=spec.schema,
         inputs=inputs,
         input_names=[encoder.LITE_NAMES[i] for i in inputs],
         parameters=train.parameters(p),
@@ -649,7 +701,7 @@ def finish(m, a, meta, x, valid, plan, prepared, chosen, folder, trials, progres
         frames=len(idx),
         files=len(np.unique(meta["file"][idx])),
         models=measurements,
-        features=V11.features,
+        features=spec.features,
         input_names=info["input_names"],
     )
     lp.atomic_json(folder / "report.json", report)
@@ -662,7 +714,7 @@ def run(m, a, meta, x, valid, plan, events, folder, trials, progress):
     return finish(m, a, meta, x, valid, plan, obj, chosen, folder, trials, progress)
 
 
-def validate(folder):
+def validate(folder, spec=V11):
     path = folder / "LP_ACTIVITY.h"
     header = path.read_bytes()
     lines = header.splitlines()
@@ -672,11 +724,12 @@ def validate(folder):
     chosen = report["chosen"]
     indices = model["inputs"]
     if (
-        report["schema"] != V11.schema
-        or model["schema"] != V11.schema
-        or report["objective"] != V11.objective
+        spec not in (V11, versions.V111)
+        or report["schema"] != spec.schema
+        or model["schema"] != spec.schema
+        or report["objective"] != spec.objective
         or not 1 <= chosen["number"] <= report["trials"] <= 100000
-        or report["features"] != V11.features
+        or report["features"] != spec.features
         or report["inputs"] != indices
         or any(i < 0 or i >= len(encoder.LITE_NAMES) for i in indices)
         or model["input_names"] != [encoder.LITE_NAMES[i] for i in indices]
@@ -686,12 +739,12 @@ def validate(folder):
         or report["frames"] <= 0
         or report["parity"]["header_sha256"] != sha256(header).hexdigest()
         or b"#define LP_ACTIVITY_RUNTIME_VERSION 11" not in lines
-        or b"#define LP_ACTIVITY_REGRESSION_REVISION 1" not in lines
+        or f"#define LP_ACTIVITY_{spec.revision}".encode() not in lines
         or b"ma11_step(&s->activity" not in header
         or b"LP_ACTIVITY_ZERO_CANDIDATE" in header
         or report["tree_bytes"] != model["model_bytes"]
         or not 0 < report["tree_bytes"] <= train.TREE_BUDGET
         or (arm["verified"] and not 0 < arm["linked_bytes"] <= train.MAX_BYTES)
     ):
-        raise ValueError("Incompatible V11 regression header")
+        raise ValueError(f"Incompatible {spec.label} regression header")
     return path

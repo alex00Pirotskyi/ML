@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Muscle activity · V11 Regression</title>
+<title>Muscle activity · {{heading}}</title>
 <style>
 {{training_css}}
 h1{letter-spacing:-.6px}
@@ -24,59 +24,60 @@ th:first-child{width:40%}
 <!-- workstation-nav -->
 <main>
 <div class="tabs" role="navigation" aria-label="Activity models">{{tabs}}</div>
-<h1>V11 Regression</h1>
+<h1>{{heading}}</h1>
 <p>Three independent electrode scores. Compare relaxed readings, hold stability and release timing across the same recordings.</p>
 <!-- workstation-login -->
 <section>
-<div class="row"><h2 class="grow">Train V11</h2><small>105 PSD features · RFE · File-only folds · 20 KiB</small></div>
+<div class="row"><h2 class="grow">Train {{version}}</h2><small>105 PSD features · RFE · File-only folds · 20 KiB</small></div>
 <p id="snapshot">Checking for a saved snapshot…</p>
 <div class="actions">
 <label>Optuna trials <input type="number" id="trials" min="1" max="100000" step="1" value="{{trials}}" required></label>
-<button id="train" disabled>Train V11 from snapshot</button>
-<button id="run" disabled>Rebuild &amp; train V11</button>
+<button id="train" disabled>Train {{version}} from snapshot</button>
+<button id="run" disabled>Rebuild &amp; train {{version}}</button>
 </div>
 <div id="job" role="status"></div><progress hidden id="progress"></progress>
 <div role="alert" id="error"></div>
-<small id="help">Each trial trains a regressor on four file splits and adjusts how quickly scores rise and fall. Selection prioritizes quiet readings and uninterrupted mid and strong holds. Lower loss is better.</small>
+<small id="help">Each trial trains a regressor on four file splits and adjusts how quickly scores rise and fall. Selection prioritizes quiet readings and uninterrupted mid and strong holds. {{objective_note}}Lower loss is better within this version.</small>
 <details><summary>Training data and settings</summary>
 <p>Use original PSD recordings with pointer markers. Rebuild after adding recordings. The shared <a href="/muscle-activity/v9">activity review queue</a> provides manual corrections. Training includes screened rest examples from quiet recordings. Contact quality and physical force are unknown.</p>
 <p>Each source file stays in a single fold. Folds 1–4 rotate through validation. Fold 0 and the three pose checks are reserved for evaluation. A host C compiler is required. Install clang, lld and binutils for the Cortex-M4F size check.</p>
 </details>
 </section>
-<section id="empty" hidden><h2>No V11 runs yet</h2></section>
+<section id="empty" hidden><h2>No {{version}} runs yet</h2></section>
 <section id="results" hidden>
-<div class="row"><h2 class="grow">Test results</h2><select id="runs" aria-label="V11 run"></select></div>
+<div class="row"><h2 class="grow">Test results</h2><select id="runs" aria-label="{{version}} run"></select></div>
 <p id="summary"></p>
 <div class="summary" id="cards"></div>
 <p id="notes" class="warn"></p>
-<div class="actions"><button class="primary" id="header">Download V11 LP_ACTIVITY.h</button><span id="size"></span></div>
+<div class="actions"><button class="primary" id="header">Download {{version}} LP_ACTIVITY.h</button><span id="size"></span></div>
 <small>Replace the activity header and keep <code>lp_activity_predict_probabilities()</code>. Reset on startup, refit or reconnect. Allow 32 fresh spectra for warmup with the hand relaxed.</small>
+{{bands}}
 <h3>Relaxed baseline</h3>
 <small>Zero requires all three valid channels at 0/100. High means any channel reaches 25/100. Quiet files count equally. Rest in hold files uses automatic or reviewed rest labels.</small>
-<div class="scroll"><table><thead><tr><th>Time</th><th>V9.5</th><th>V10.2</th><th>V11</th></tr></thead><tbody id="quiet"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Time</th>{{columns}}</tr></thead><tbody id="quiet"></tbody></table></div>
 <details><summary>Mostly relaxed pose checks</summary>
 <p>Three separate recordings include possible light contractions. They have no influence on model selection.</p>
-<div class="scroll"><table><thead><tr><th>Time</th><th>V9.5</th><th>V10.2</th><th>V11</th></tr></thead><tbody id="poses"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Time</th>{{columns}}</tr></thead><tbody id="poses"></tbody></table></div>
 </details>
 <div class="row"><h2 class="grow">Holds and releases</h2><label>Handler rate <select id="hz"><option>150</option><option>50</option><option>46</option></select> Hz</label></div>
 <p><small>Coverage is the time any channel reaches 25/100 in the hold interior, averaged by file. A gap is at least 100 ms with all three scores below 25. An early release can interrupt a hold even at high coverage. Release requires two channels at or below 10 for four consecutive calls. On time means within ±300 ms of the pointer marker.</small></p>
-<div class="scroll"><table><thead><tr><th>Measure</th><th>V9.5</th><th>V10.2</th><th>V11</th></tr></thead><tbody id="holds"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Measure</th>{{columns}}</tr></thead><tbody id="holds"></tbody></table></div>
 <details><summary>Simulated 60-second holds</summary>
 <p>The same middle section repeats for a minute. The table shows average coverage in the final repeat. This checks score decay on repeating input. It cannot predict fatigue or contact changes.</p>
-<div class="scroll"><table><thead><tr><th>Coverage</th><th>V9.5</th><th>V10.2</th><th>V11</th></tr></thead><tbody id="long"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Coverage</th>{{columns}}</tr></thead><tbody id="long"></tbody></table></div>
 </details>
 <details><summary>Selected features and verification</summary>
 <p id="inputs"></p><p id="statusLine"></p>
 </details>
 <div class="actions"><button id="report">Test report</button><button id="study">All Optuna trials</button><button id="selection">Selected settings</button><button id="rfe">RFE</button></div>
-<small>V9.5 and V10.2 are the bundled reference headers. Each comparison replays the same test inputs through compiled C. Scores estimate activity. Measuring force requires separate calibration.</small>
+<small>{{comparators}} are the bundled reference headers. Each comparison replays the same test inputs through compiled C. Scores estimate activity. Measuring force requires separate calibration.</small>
 </section></main>
 <script>
 'use strict';
 const OPEN_ACCESS = false;
 {{training_js}}
 function validHeader(text){
- return /^#define LP_ACTIVITY_RUNTIME_VERSION 11$/m.test(text)&&/^#define LP_ACTIVITY_REGRESSION_REVISION 1$/m.test(text)
+ return /^#define LP_ACTIVITY_RUNTIME_VERSION 11$/m.test(text)&&/^#define LP_ACTIVITY_{{revision}}$/m.test(text)
 }
 function runPath(){return 'runs/'+$('runs').value+'/'}
 let models;
@@ -106,6 +107,7 @@ function holds(){
   row('holds',name+' on time',g.map(r=>r.on_time+' / '+r.n))
  }
  if(!$('holds').rows.length)row('holds','No eligible intervals',[]);
+ {{band_script}}
  const c=groups[2],quiet=models[2].exposure.quiet;
  $('cards').replaceChildren();
  card('Relaxed at zero',pct(quiet?.zero),(quiet?.files??0)+' quiet files');
@@ -124,7 +126,7 @@ async function show(){
  $('results').hidden=true;
  const r=await (await request(path+'report.json')).json();
  if(path!==runPath())return;
- models=['v9','v10.2','v11'].map(key=>r.models[key]);
+ models=[{{model_keys}}].map(key=>r.models[key]);
  $('summary').textContent=r.files+' test files · '+r.frames.toLocaleString()+' frames · Trial '+r.chosen.number+' of '+r.trials+' · CV loss '+r.chosen.loss.toFixed(5)+' · After calibration '+r.calibration.loss.toFixed(5);
  for(const id of ['quiet','poses','long'])$(id).replaceChildren();
  for(const [k,name] of [['quiet','Quiet files'],['between','Rest in hold files']]){

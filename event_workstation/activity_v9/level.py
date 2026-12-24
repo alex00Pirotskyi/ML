@@ -23,9 +23,9 @@ RANGES = dict(
 )
 
 
-def coefficients(p):
+def coefficients(p, *, full=False):
     off = p["on"] * p["off_ratio"]
-    return dict(
+    values = dict(
         attack=p["attack"],
         release=p["release"],
         fall=p["fall"],
@@ -41,12 +41,20 @@ def coefficients(p):
         rise_rate=p.get("rise_rate", 0.0),
         rise_db=p.get("rise_db", 0.0),
     )
+    if full or "zone_mix" in p:
+        values.update(
+            zone_mix=p.get("zone_mix", 0.0),
+            zone_low=p.get("zone_low", 0.0),
+            zone_high=p.get("zone_high", 1.0),
+        )
+    return values
 
 
 def kernel(p=None):
-    source = Template((ROOT / "level.h.in").read_text())
+    grading = (ROOT / "effort.h.in").read_text() if p is None or "zone_mix" in p else ""
+    source = Template((ROOT / "level.h.in").read_text().replace("${grading}", grading))
     if p is None:
-        values = {k: f"cfg[{i}]" for i, k in enumerate(coefficients(dict.fromkeys(RANGES, 1.0)))}
+        values = {k: f"cfg[{i}]" for i, k in enumerate(coefficients(dict.fromkeys(RANGES, 1.0), full=True))}
         return source.substitute(args=",const float *cfg", **values)
     return source.substitute(args="", **{k: f"{v:.10e}f" for k, v in coefficients(p).items()})
 
@@ -102,7 +110,7 @@ class Stream:
         if score.shape != self.mode.shape:
             raise ValueError("Incomplete V11 score stream")
         out = np.empty(self.mode.shape, "f4")
-        cfg = np.array(list(coefficients(params).values()), "f4")
+        cfg = np.array(list(coefficients(params, full=True).values()), "f4")
         compiled()(
             len(score), np.ascontiguousarray(score, "f4"), self.change, self.rise, self.mode, cfg, out
         )

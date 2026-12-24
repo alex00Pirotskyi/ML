@@ -18,3 +18,14 @@ tbody tr:last-child td{border-bottom:none}td:first-child,th:first-child{text-ali
 .gain{color:var(--green)}.loss{color:var(--gold)}a,summary{color:var(--blue);cursor:pointer}
 details{margin-top:16px}code{overflow-wrap:anywhere}#help{font-size:13px}#job:empty{display:none}#results h3{margin-top:18px}
 @media(max-width:640px){main{padding:18px 12px}section{padding:14px}h1{font-size:24px}.tabs a{font-size:12px;padding:8px}td,th{padding:8px 4px;font-size:12px}.actions button,.actions label{width:100%}}
+.effort{margin:22px 0 24px}
+#zone-chart{display:grid;grid-template-columns:1fr .9fr repeat(4,1.5fr);gap:5px;margin:10px 0}
+#zone-chart>div{display:flex;align-items:center;justify-content:center;min-height:43px;border-radius:6px;white-space:pre-line;text-align:center;font-size:14px}
+#zone-chart .cue,#zone-chart .band-head:first-child{justify-content:start}
+#zone-chart .band-head{color:var(--tone,var(--muted));font-size:13px}
+#zone-chart .band-0{--tone:#a7bacb}#zone-chart .band-1{--tone:#82e5bd}
+#zone-chart .band-2{--tone:#ffd287}#zone-chart .band-3{--tone:#ffa09a}
+#zone-chart .median{font-weight:650}
+#zone-chart>div:not(.band-head,.cue,.median){background:linear-gradient(to right,color-mix(in srgb,var(--tone) 22%,#10171c) var(--fill,0%),#10171c var(--fill,0%))}
+#zone-chart .target{box-shadow:inset 0 0 0 1px var(--tone);color:var(--tone);font-weight:700}
+@media(max-width:600px){#zone-chart{gap:3px;grid-template-columns:repeat(6,1fr)}#zone-chart>div,#zone-chart .band-head{font-size:11px}}

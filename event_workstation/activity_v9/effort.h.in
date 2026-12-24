@@ -1,0 +1,10 @@
+    /* Only grade activity already detected. A continuous monotone blend
+     * uses the existing per-channel PSD rise, with no extra history. */
+    if(${zone_mix}>0.f && s->reported>.25f){
+        float power=(s->rise-${zone_low})/(${zone_high}-${zone_low});
+        power=power<0.f ? 0.f : power>1.f ? 1.f : power;
+        float support=5.f*(s->reported-.25f);
+        if(support>1.f)support=1.f;
+        float target=.25f+(.11f+.64f*power)*support;
+        s->reported+=${zone_mix}*(target-s->reported);
+    }

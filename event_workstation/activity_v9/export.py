@@ -28,11 +28,11 @@ static inline float ma10_probability(float x){
 """
 
 
-def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False, experimental=None, envelope=None):
+def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False, experimental=None, envelope=None, graded=False):
     """Use export_plus scalar trees with only the local PSD adapter."""
-    spec = versions.resolve(binary, timed, lite)
+    spec = versions.resolve(binary, timed, lite, graded=graded)
     names = encoder.names(lite)
-    if (spec is versions.V11) != (envelope is not None):
+    if (spec in (versions.V11, versions.V111)) != (envelope is not None):
         raise ValueError("V11 requires a fitted regression envelope")
     if experimental is not None and spec is not versions.V102:
         raise ValueError("Paired experimental exports require the PSD Lite feature pool")
@@ -60,7 +60,7 @@ def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False
     # The timestamp is the only non-reproducible line in export_plus.
     title = "V10 shared PSD binary" if binary else "V9 shared PSD regression"
     if timed:
-        title = f"{spec.label} shared PSD binary / whole-hold selection" if binary else "V11 PSD regression / quiet and whole holds"
+        title = f"{spec.label} shared PSD binary / whole-hold selection" if binary else f"{spec.label} PSD regression / quiet and whole holds"
     generated = re.sub(r"(?m)^ \* Generated: .*?$", " * " + title, generated)
     indices = ",".join(map(str, inputs))
     version = 10 if binary else 9
@@ -72,7 +72,7 @@ def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False
     if envelope is not None:
         from . import level
         version = 11
-        target = "graded-quiet-v11"
+        target = "effort-zones-v111" if graded else "graded-quiet-v11"
         kernel += "\n" + level.kernel(envelope)
         state = "    ma11_envelope activity;\n"
         step = """            if(s->valid) s->cached=ma11_step(&s->activity,s->cached,f[7],f[23]);
@@ -318,16 +318,16 @@ def verify(folder, model, inputs, a, meta, idx, x, valid, *, binary=False, envel
     )
 
 
-def validate(folder, *, binary=False, timed=False, lite=False):
+def validate(folder, *, binary=False, timed=False, lite=False, graded=False):
     report = lp.read_json(folder / "report.json")
     model = lp.read_json(folder / "model.json")
     path = folder / "LP_ACTIVITY.h"
     header = path.read_bytes()
     lines = header.decode().splitlines()
-    spec = versions.resolve(binary, timed, lite)
-    if spec is versions.V11:
+    spec = versions.resolve(binary, timed, lite, graded=graded)
+    if spec in (versions.V11, versions.V111):
         from . import regression
-        return regression.validate(folder)
+        return regression.validate(folder, spec)
     if timed:
         if (not binary or not isinstance(report, dict) or report.get("schema") != spec.schema
                 or not report["timing"]["development"]["events"]

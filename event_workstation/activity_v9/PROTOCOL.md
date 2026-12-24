@@ -1,4 +1,4 @@
-# V9.5 through V11 activity protocol
+# V9.5 through V11.1 activity protocol
 
 ## Split and evaluation labels
 
@@ -160,3 +160,21 @@ Replay V11 and the bundled V9.5 and V10.2 headers on identical test inputs. Chec
 Each quiet file has equal weight. Use observed time after the first second with all channels valid, ignoring gaps and intervals over 60 ms. Report the fraction of time all three truncated scores are zero, and the fraction with at least one score at or above 25. Rest in hold files uses simultaneous rest labels on all channels. The three separate orientation recordings may contain light contractions.
 
 Use the existing whole-hold replay and report counts alongside equal-file coverage. A gap is 100 ms or more with all channels below 25 during the hold interior. Simulated release uses two channels at or below 10 for four calls. Thus one strong channel can preserve coverage while a simulated press ends. Repeating a central interval for a minute tests adaptation on a looped signal. The test cannot establish physical release latency or performance on unseen wearers. Fold 0 is a historical comparison set reused across model versions.
+
+## V11.1 four zones
+
+The four zones use truncated 0–100 firmware scores. The higher zone starts at 25, 50 or 75. For each sample take the maximum of the three valid electrodes. In a hold exclude the first and last 300 ms, give each remaining handler call equal weight within the hold, then average holds within each file and files within each cue. A score below 25 counts toward the relaxed column even during a hold. Quiet files use the V11 observed-time rules. The median is the first integer whose cumulative weight reaches half. Cue names describe the instructed effort. The recordings lack measured force and precise physical contact times.
+
+### Training labels
+
+Use the V11 snapshot and file split. Only the development copies of the targets, weak flags and recovery flags change. Within confirmed, uninterrupted soft, mid and strong hold interiors, blend each electrode's positive automatic evidence toward 0.375, 0.625 or 0.875. The blend weight is 0.55 times the smaller of 1 and the local target divided by 0.4. Keep manual decisions, quiet files, nonpositive rest targets, invalid samples and hold edges unchanged.
+
+A soft interior can recover an additional uncertain center when all five observations on the same electrode are valid, unreviewed, ACTIVE or UNCERTAIN, have z above 0.55 and rise above 0.5 dB, and cover 40–180 ms. Require two ACTIVE observations. With the changed-PSD clock, require local PSD changes. Initialize a recovered target with the original positive evidence formula before blending. The report counts adjusted cells before row sampling. This supervision never reads another electrode to assign its strength.
+
+### Selection and firmware
+
+Use the V11 file-only RFE and regression workflow. The first trial starts from the bundled V11 parameters. The [selection loss](effort.py) adds within-zone time and absolute error from the target center to V11's quiet, hold, orientation and release metrics. It also penalizes excessive high readings during quiet and between holds, loss of zero time, and shortfalls in coverage or survival. Losses across versions use different scales.
+
+On the winner's out-of-fold development predictions, run the V11 operating-point checks and then test one fixed scale per model. Use the existing smoothed local PSD rise and regression score in the [firmware mapping](effort.h.in). Evaluate low anchors of 2–8 dB, high anchors of 12–20 dB and seven blend weights from 0.50 to 0.90. Keep the original readout unless a candidate lowers loss. Prefer fewer cue medians outside their requested zones, then minimize loss plus 0.1 times the miss rate in the least accurate active zone. Reject any change to the activation, quiet or release metrics during this scale step. The model and thresholds learned in earlier steps can still differ from V11.
+
+Export revision 2 of the V11 runtime with the chosen constants. No new state, orientation input or gesture input is needed. Compare with the bundled V11 and V10.2 on the same historical files. The historical set was inspected during development. Measure performance on fresh recordings before treating the zones as reliable for a specific wearer.

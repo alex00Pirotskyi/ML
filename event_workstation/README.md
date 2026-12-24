@@ -25,10 +25,12 @@ Each trainer has its own labels, results and firmware download.
 | Page | Start here | Export | Default model data budget |
 | --- | --- | --- | --- |
 | [TAP](http://127.0.0.1:8765/) | Resume a session or start V10 binary contact review. Uncertain edges stay out of fitting. | `TAP_EVENT.h` in `models.zip` | 14 KiB, adjustable |
-| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Open [V11 Regression](http://127.0.0.1:8765/muscle-activity/v11) to compare quiet scores, hold stability and releases against V9.5 and V10.2. | `LP_ACTIVITY.h` | 20 KiB |
+| [Muscle activity](http://127.0.0.1:8765/muscle-activity) | Open [V11.1 Four zones](http://127.0.0.1:8765/muscle-activity/v11.1) to compare relaxed, soft, mid and strong readings against V11 and V10.2. | `LP_ACTIVITY.h` | 20 KiB |
 | [Fit check](http://127.0.0.1:8765/fit-check) | Choose **Auto-label**, then **Train model** for three-channel electrode contact regression. | `FIT_3CH.h` | 4 KiB |
 
 ### Muscle activity versions
+
+[V11.1 Four zones](http://127.0.0.1:8765/muscle-activity/v11.1) offers a [bundled header](activity_v9/v111_reference/LP_ACTIVITY.h) and an independent training history. Choose **Train V11.1 from snapshot** to reuse the current files and reviews. The new effort labels are generated during training. Check for `LP_ACTIVITY_REGRESSION_REVISION 2` and see the [comparison](activity_v9/README.md#v111-four-zones).
 
 Open [V11 Regression](http://127.0.0.1:8765/muscle-activity/v11). **Download V11 LP_ACTIVITY.h** gets the selected run, including the bundled 400-trial reference. To retrain, use **Train V11 from snapshot** with existing labels or **Rebuild & train V11** after changing files. The standard firmware prediction call returns all three V11 activity levels. Check for `LP_ACTIVITY_RUNTIME_VERSION 11`. Read the [V11 training and firmware guide](activity_v9/README.md#v11-regression).
 
@@ -58,7 +60,7 @@ Expand **Older versions** to open the previous workstations and header links.
 - [V8 activity and TAP hold](http://127.0.0.1:8765/muscle-activity/v8) retains the [V8 experiment](activity_v8/README.md) and [TAP hold testing](tap_hold/README.md) with a separate `TAP_HOLD.h`.
 - [V7 intensity](http://127.0.0.1:8765/muscle-activity/v7) retains [Optuna training and hold replay](LP_ACTIVITY.md), saved V7 runs and the V5 and V6 rollback headers.
 
-The current APIs use `/api/muscle-activity/v9/`, `/api/muscle-activity/v10/`, `/api/muscle-activity/v10.1/`, `/api/muscle-activity/v10.2/`, `/api/muscle-activity/v11/`, `/api/muscle-activity/experimental/` and `/api/muscle-activity/compare`. The unversioned activity API remains available to existing V7 clients.
+The current APIs use `/api/muscle-activity/v9/`, `/api/muscle-activity/v10/`, `/api/muscle-activity/v10.1/`, `/api/muscle-activity/v10.2/`, `/api/muscle-activity/v11/`, `/api/muscle-activity/v11.1/`, `/api/muscle-activity/experimental/` and `/api/muscle-activity/compare`. The unversioned activity API remains available to existing V7 clients.
 Muscle activity and [fit check](FIT_CHECK.md) share a worker lock. Finish one job before starting the other.
 
 ## Resume existing runs

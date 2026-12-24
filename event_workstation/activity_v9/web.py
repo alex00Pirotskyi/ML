@@ -10,13 +10,15 @@ from ..activity_v8.web import register_jobs, register_review, Decision
 from . import ROOT, SCHEMA, DEFAULT_TRIALS, labels, data, versions
 
 WORKER = "event_workstation.activity_v9.pipeline"
-TABS = (("v11", "V11 Regression"), ("v10.2", "V10.2 Binary · PSD Lite"), ("experimental", "Experimental · Zero baseline"),
+TABS = (("v11.1", "V11.1 · Four zones"), ("v11", "V11 Regression"), ("v10.2", "V10.2 Binary · PSD Lite"), ("experimental", "Experimental · Zero baseline"),
         ("v10.1", "V10.1 Binary · Hold &amp; release"), ("v10", "V10 Binary"),
         ("v9", "V9.5 Regression"), ("compare", "V9.5 vs V10"))
 
 
 def render(view, no_auth, show_v2):
     file = f"{view}.html" if view in ("compare", "experimental", "v11") else "page.html"
+    if view == "v11.1":
+        file = "v11.html"
     template = render_page(ROOT / file, "/muscle-activity", no_auth, show_v2=show_v2)
     links = []
     for key, label in TABS:
@@ -48,7 +50,20 @@ def render(view, no_auth, show_v2):
         ),
     )
     html = template.body.decode()
-    if view in ("experimental", "v11"):
+    if file == "v11.html":
+        graded = spec is versions.V111
+        comparisons = (versions.V102, versions.V11, spec) if graded else (versions.V95, versions.V102, spec)
+        values.update(
+            heading="V11.1 Regression · Four zones" if graded else "V11 Regression",
+            columns="".join(f"<th>{v.label}</th>" for v in comparisons),
+            comparators=f"{comparisons[0].label} and {comparisons[1].label}",
+            model_keys=",".join(f"'{v.view}'" for v in comparisons),
+            bands=(ROOT / "effort.html").read_text() if graded else "",
+            band_script=(ROOT / "effort.js").read_text() if graded else "",
+            objective_note=("The strongest channel is scored against the four intended effort zones. "
+                            "Labels are adjusted only inside confirmed holds. " if graded else ""),
+        )
+    if view in ("experimental", "v11", "v11.1"):
         html = html.replace("{{training_css}}", (ROOT / "training.css").read_text())
         html = html.replace("{{training_js}}", (ROOT / "training.js").read_text())
     for key, value in values.items():
@@ -102,6 +117,10 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
     @app.get("/muscle-activity/v102", response_class=HTMLResponse)
     def lite_page():
         return render("v10.2", no_auth, show_v2)
+
+    @app.get("/muscle-activity/v11.1", response_class=HTMLResponse)
+    def effort_page():
+        return render("v11.1", no_auth, show_v2)
 
     @app.get("/muscle-activity/v11", response_class=HTMLResponse)
     def regression_page():
@@ -172,7 +191,7 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         def model_artifact(run: str, file: str):
             return artifact(run, file, spec)
 
-        if spec in (versions.EXPERIMENTAL, versions.V11):
+        if spec in (versions.EXPERIMENTAL, versions.V11, versions.V111):
             register_jobs(app, route, protected, state, snapshot, jobs, spec.schema, WORKER,
                           ("run", "train"), trial_default=DEFAULT_TRIALS, job_prefix=spec.prefix)
             return
@@ -212,7 +231,7 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
                     from .zero import validate as validate_pair
                     validate_pair(folder)
                 else:
-                    validate(folder, binary=spec.binary, timed=spec.timed, lite=spec.lite)
+                    validate(folder, binary=spec.binary, timed=spec.timed, lite=spec.lite, graded=spec is versions.V111)
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 raise HTTPException(409, "Incompatible activity header") from exc
         return FileResponse(

@@ -28,5 +28,5 @@ static inline float ma11_step(ma11_envelope *s,float raw,float change,float rise
     s->rise+=${rise_rate}*(rise-s->rise);
     int allowed=${rise_rate}==0.f || s->reported>0.f || s->rise>${rise_db};
     s->reported=allowed ? s->output : 0.f;
-    return s->reported;
+${grading}    return s->reported;
 }

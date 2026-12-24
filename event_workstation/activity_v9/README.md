@@ -1,6 +1,6 @@
-# Muscle activity · V11, V10.2, V10.1, V10 and V9.5
+# Muscle activity · V11.1, V11, V10.2, V10.1, V10 and V9.5
 
-V11 trains a continuous per-electrode regression model for relaxed readings, uninterrupted holds and timely releases. V10.2 adds five PSD-based `cload_lite` candidates to the V10.1 workflow. V10.1 selects a binary classifier for whole holds and timely releases. V10 selects a binary classifier on local activity and orientation. V9.5 trains a LightGBM regressor for graded activity evidence. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
+V11.1 adds four effort zones to V11. V11 trains a continuous per-electrode regression model for relaxed readings, uninterrupted holds and timely releases. V10.2 adds five PSD-based `cload_lite` candidates to the V10.1 workflow. V10.1 selects a binary classifier for whole holds and timely releases. V10 selects a binary classifier on local activity and orientation. V9.5 trains a LightGBM regressor for graded activity evidence. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
 
 ## Train from the workstation
 
@@ -8,6 +8,29 @@ From the repository root, install the [workstation requirements](../requirements
 
     python -m pip install -r event_workstation/requirements.txt
     python -m event_workstation
+
+### V11.1 four zones
+
+Open [V11.1 Four zones](http://127.0.0.1:8765/muscle-activity/v11.1) and choose **Download V11.1 LP_ACTIVITY.h** for the [bundled model](v111_reference/LP_ACTIVITY.h). It keeps the [V11 firmware calls and warmup](#v11-regression). Check for `LP_ACTIVITY_RUNTIME_VERSION 11` and `LP_ACTIVITY_REGRESSION_REVISION 2`. Use the three output scores as before. For a single display value during testing, take the largest valid channel and truncate 100 times its score. Leave the release handler on its three separate channel inputs.
+
+Use **Train V11.1 from snapshot** to generate the new targets from existing labels. Use **Rebuild & train V11.1** if the recording files changed. New results go to `lp_activity_v9/regression_runs_v111`. V11 and its history remain available separately. The [protocol](PROTOCOL.md#v111-four-zones) explains the local evidence required to adjust an automatic label.
+
+The bundled model used [400 Optuna trials](v111_reference/trials.json) and [file-only RFE](v111_reference/rfe_report.json). [Trial 305](v111_reference/selection.json) retained 64 of 105 inputs including all five PSD Lite features. After scaling, the development medians were 45 for soft, 70 for mid and 75 for strong. The linked Cortex-M4F test used 18,425 bytes of flash and 3,540 bytes of static RAM. Compiled integer outputs matched replay across 390,019 test frames.
+
+#### Historical comparison
+
+The [report](v111_reference/report.json) compares the same 680 historical files, including 16 quiet files. The table uses the strongest channel at each sample. Each file counts equally. Hold interiors exclude the first and last 300 ms. The effort labels describe instructions and are only approximate. These recordings were inspected during development.
+
+| Cue and target | V11 median | V11.1 median | V11 time in zone | V11.1 time in zone |
+| --- | ---: | ---: | ---: | ---: |
+| Relaxed 0–24 | 0 | 0 | 90.2% | 89.4% |
+| Soft 25–49 | 23 | 35 | 8.0% | 29.0% |
+| Mid 50–74 | 73 | 47 | 32.4% | 33.0% |
+| Strong 75–100 | 81 | 82 | 67.7% | 78.3% |
+
+At 150 Hz the fraction of hold time at or above 25 increased from 48.4% to 56.7% for soft, from 91.5% to 91.6% for mid and from 99.5% to 99.8% for strong. Mid still reads low on the two test files with 15 eligible holds. The simulated release rule ended 6 of those 15 early in both versions. It ended 0 of 14 strong holds early with V11.1 versus 2 with V11. Strong releases within ±300 ms of the marker rose from 2 to 9. Mid releases in that window fell from 7 to 6. Swipe releases rose from 174 to 177 out of 500. Pointer markers only approximate contact.
+
+Quiet time at zero fell from 86.7% to 85.4%. Time at or above 50 fell from 6.4% to 1.1%. In three separate mostly relaxed pose checks, any channel reached 25 for 55.2% of horizontal, 0.0% of vertical and 9.9% of reverse time. Those checks may include slight contractions. Test horizontal rest, mid holds and moving releases on fresh recordings before switching firmware.
 
 ### V11 regression
 

@@ -9,6 +9,7 @@ from event_workstation import lp_activity as lp
 from event_workstation import lp_activity_web
 from event_workstation.activity_v8 import web
 from event_workstation.activity_v9 import (
+    effort,
     labels,
     level,
     pipeline,
@@ -27,7 +28,9 @@ def workstation(directory, no_auth=True):
     return TestClient(app)
 
 
-def test_v11_training_replay_and_integrity(tmp_path, monkeypatch):
+@pytest.mark.parametrize("spec", [versions.V11, versions.V111])
+def test_v11_training_replay_and_integrity(tmp_path, monkeypatch, spec):
+    api = f"/api/muscle-activity/{spec.view}/"
     monkeypatch.setenv("LP_ACTIVITY_THREADS", "1")
     state = tmp_path / "lp_activity_v9"
     root = state / "snapshots" / "sample"
@@ -42,7 +45,7 @@ def test_v11_training_replay_and_integrity(tmp_path, monkeypatch):
     seen = []
 
     def markers(m, test=False):
-        selections = list((state / versions.V11.runs).glob("*/selection.json"))
+        selections = list((state / spec.runs).glob("*/selection.json"))
         assert bool(selections) == test
         seen.append(test)
         return {
@@ -52,9 +55,9 @@ def test_v11_training_replay_and_integrity(tmp_path, monkeypatch):
         }, {}
 
     monkeypatch.setattr(timing, "load_markers", markers)
-    pipeline.execute(state, "v11-train", trials=2)
+    pipeline.execute(state, spec.prefix + "train", trials=2)
     assert seen == [False, True]
-    folder = next((state / versions.V11.runs).iterdir())
+    folder = next((state / spec.runs).iterdir())
     report = lp.read_json(folder / "report.json")
     frozen = lp.read_json(folder / "manifest.json")
     assert len(frozen["records"]) == len(manifest["records"])
@@ -68,17 +71,27 @@ def test_v11_training_replay_and_integrity(tmp_path, monkeypatch):
     assert report["parity"]["arm"].get("linked_bytes", 0) <= 20480
     log = lp.read_json(folder / "trials.json")
     assert report["chosen"] == min(log["completed"], key=lambda r: r["loss"])
-    assert set(report["models"]) == {"v9", "v10.2", "v11"}
+    if spec is versions.V111:
+        assert set(report["models"]) == {"v10.2", "v11", "v11.1"}
+        assert "effort_counts" in report["sampling"]
+        with pytest.raises(ValueError):
+            regression.validate(folder, versions.V11)
+        for result in report["models"].values():
+            assert sum(result["relaxed"]["fractions"]) == pytest.approx(1)
+            for zone in result["timing"]["zones"].values():
+                assert sum(zone["fractions"]) == pytest.approx(1)
+    else:
+        assert set(report["models"]) == {"v9", "v10.2", "v11"}
     for r in report["models"].values():
         assert r["exposure"]["quiet"]["files"] == 1 and r["timing"]["events"] == 4
         assert r["other_rates"]["46"]["events"] == 4
     with workstation(tmp_path) as client:
-        runs = client.get(API + "status").json()["runs"]
+        runs = client.get(api + "status").json()["runs"]
         assert runs[0] == folder.name and runs[1:] in ([], ["reference"])
-        route = API + "runs/" + folder.name + "/"
+        route = api + "runs/" + folder.name + "/"
         assert client.get(route + "model.jl").status_code == 404
         assert client.get(route + "LP_ACTIVITY.h").status_code == 200
-        header = regression.validate(folder)
+        header = regression.validate(folder, spec)
         header.write_bytes(header.read_bytes() + b"// changed")
         assert client.get(route + "LP_ACTIVITY.h").status_code == 409
 
@@ -254,12 +267,14 @@ def test_duration_checks_separate_one_active_electrode_from_early_release():
     assert regression.duration_checks(events, q)["groups"]["mid"]["gaps_100ms"] == 1
 
 
-def test_v11_reference_scores_and_folds(tmp_path):
+@pytest.mark.parametrize("spec", [versions.V11, versions.V111])
+def test_v11_reference_scores_and_folds(tmp_path, spec):
     from event_workstation.activity_v9 import data, encoder, export, train
 
-    spec = versions.V11
+    graded = spec is versions.V111
+    api = f"/api/muscle-activity/{spec.view}/"
     root = spec.reference
-    header = export.validate(root, timed=True, lite=True).read_bytes()
+    header = export.validate(root, timed=True, lite=True, graded=graded).read_bytes()
     assert b"lp_activity_predict_probabilities(" in header and b"lp_activity_v11_update(" in header
     assert b"Task: REGRESSOR" in header
     assert b"fit_check" not in header.lower() and b"lp_activity_get_zero_candidate" not in header
@@ -268,11 +283,24 @@ def test_v11_reference_scores_and_folds(tmp_path):
     assert r["trials"] == len(original) == 400
     assert r["chosen"] == min(original, key=lambda x: x["loss"])
     for row in original:
-        assert row["loss"] == pytest.approx(
-            regression.score(**{k: row[k] for k in ("exposure", "groups", "worst", "poses", "mae")})
-        )
+        score = regression.score(**{k: row[k] for k in ("exposure", "groups", "worst", "poses", "mae")})
+        if graded:
+            score = effort.objective(score, row["exposure"], row["groups"], row["zones"])
+        assert row["loss"] == pytest.approx(score)
     assert r["calibration"]["loss"] <= r["chosen"]["loss"] + 1e-7
-    assert regression.eligible(r["calibration"], r["chosen"])
+    original, final = r["chosen"], r["calibration"]
+    if graded:
+        assert original["groups"] == final["groups"] and original["exposure"] == final["exposure"]
+        for result in r["models"].values():
+            quiet = result["exposure"]["quiet"]
+            assert result["relaxed"]["fractions"][0] == pytest.approx(1 - quiet["high"])
+            for replay in [result["timing"], *result["other_rates"].values()]:
+                for k, zone in replay["zones"].items():
+                    assert 0 <= zone["median"] <= 100
+                    assert sum(zone["fractions"]) == pytest.approx(1)
+                    assert 1 - zone["fractions"][0] == pytest.approx(replay["groups"][k]["coverage"])
+    else:
+        assert regression.eligible(final, original)
     assert 0 < r["parity"]["arm"]["linked_bytes"] <= train.MAX_BYTES
     assert r["parity"]["integer_mismatches"] == 0 and r["parity"]["isolation"]
     rfe = lp.read_json(root / "rfe_report.json")
@@ -288,6 +316,6 @@ def test_v11_reference_scores_and_folds(tmp_path):
     assert len(held) == r["files"] and sum(f["frames"] for f in held) == r["frames"]
     assert len({v["timing"]["events"] for v in r["models"].values()}) == 1
     with workstation(tmp_path) as client:
-        assert client.get(API + "status").json()["runs"] == ["reference"]
-        response = client.get(API + "runs/reference/LP_ACTIVITY.h")
+        assert client.get(api + "status").json()["runs"] == ["reference"]
+        response = client.get(api + "runs/reference/LP_ACTIVITY.h")
         assert response.headers["X-LP-Activity-Pipeline"] == spec.schema and response.content == header
