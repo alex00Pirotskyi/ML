@@ -1,3 +1,6 @@
+# From the activated Python environment, run make to update and restart the workstation.
+.DEFAULT_GOAL := workstation
+
 # TAP training on the server.
 #
 #   make train      update the code, then start the TAP training in the background (scripts/train_tap_f1.sh):
@@ -144,6 +147,16 @@ HOLD     ?= device
 LIKEW    ?= 2
 ZIP      ?=
 F1_LOG   := $(LOGDIR)/tap_f1_$(LABELS)_$(FEATURES)_rows$(TAPROWS)_wl$(WL)_lite$(LITE)_emg$(EMG)_aug$(AUG)_hand$(HANDW)_fist$(FISTW)_finger$(FINGERW)_neg$(NEGW)$(NEGROWS)_$(OBJECTIVE)_$(RULE)_runs$(RUNS)$(HOLD)_like$(LIKEW)_$(shell date +%Y%m%d_%H%M%S).log
+
+PORT ?= 8765
+
+.PHONY: workstation stop-workstation
+workstation:
+	@if [ "$(PULL)" = "1" ]; then git pull --ff-only origin "$$(git branch --show-current)"; fi
+	@$(PYTHON) -m event_workstation.restart --port "$(PORT)"
+
+stop-workstation:
+	@$(PYTHON) -m event_workstation.restart --stop
 
 .PHONY: train train-unified status stop smoke labels-zip
 

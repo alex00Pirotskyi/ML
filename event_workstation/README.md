@@ -1,9 +1,10 @@
 # Gesture workstation
 
-Run from the repository root in your Linux Python environment.
+Install dependencies once from the repository root in your Linux Python environment.
 
     python -m pip install -r event_workstation/requirements.txt
-    python -m event_workstation
+
+Run `make` to pull updates and restart the combined workstation in the background. It replaces web servers launched by this user from this checkout, including the separate TAP server. It leaves detached trainers alone. Use `make stop-workstation` to stop the servers, or `tail -f logs/workstation.log` to watch startup. For a foreground launch with custom options, run `python -m event_workstation` directly.
 
 Open [the workstation](http://127.0.0.1:8765/) on the server. From another computer,
 open the **Network address** printed in the terminal for the shared network.

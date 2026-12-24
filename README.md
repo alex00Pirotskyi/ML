@@ -4,12 +4,19 @@ Python utilities for gesture dataset validation, organization, PSD processing, a
 
 ## Gesture workstation
 
-Start the combined workstation from a Linux checkout.
+In your Linux checkout with the Python environment activated, run the install command once. After that, run `make` each time you want to update and restart the workstation.
 
 ```bash
 python -m pip install -r event_workstation/requirements.txt
-python -m event_workstation
+make
 ```
+
+`make` pulls the current branch from origin with a fast-forward only. A failed pull leaves the server running. It stops all workstation servers launched by this user from this checkout, including a separate TAP server, and starts one combined server in the background on port 8765. Detached training jobs are left alone. The command prints the V11 page address when the new server is listening.
+
+- Use `make stop-workstation` to stop the web servers without restarting.
+- Use `tail -f logs/workstation.log` to watch the server log.
+- Use `make PULL=0` to restart without updating or `make PORT=8767` to change the port.
+- Use `python -m event_workstation` for a foreground server. `make train` still starts TAP training.
 
 Open [the workstation](http://127.0.0.1:8765/) on the server or use the network
 address printed at startup from another machine. Access is open by default.
