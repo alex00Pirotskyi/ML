@@ -10,12 +10,13 @@ from ..activity_v8.web import register_jobs, register_review, Decision
 from . import ROOT, SCHEMA, DEFAULT_TRIALS, labels, data, versions
 
 WORKER = "event_workstation.activity_v9.pipeline"
-TABS = (("v10.2", "V10.2 Binary · PSD Lite"), ("v10.1", "V10.1 Binary · Hold &amp; release"), ("v10", "V10 Binary"),
+TABS = (("v10.2", "V10.2 Binary · PSD Lite"), ("experimental", "Experimental · Zero baseline"),
+        ("v10.1", "V10.1 Binary · Hold &amp; release"), ("v10", "V10 Binary"),
         ("v9", "V9.5 Regression"), ("compare", "V9.5 vs V10"))
 
 
 def render(view, no_auth, show_v2):
-    file = "compare.html" if view == "compare" else "page.html"
+    file = f"{view}.html" if view in ("compare", "experimental") else "page.html"
     template = render_page(ROOT / file, "/muscle-activity", no_auth, show_v2=show_v2)
     links = []
     for key, label in TABS:
@@ -26,7 +27,7 @@ def render(view, no_auth, show_v2):
     baseline = "V10.1" if spec.lite else "V10"
     values = dict(
         tabs="".join(links), trials=DEFAULT_TRIALS, version=spec.label,
-        api=view,
+        api=view, schema=spec.schema,
         runtime=10 if binary else 9, name="binary" if binary else "regression",
         revision=spec.revision,
         previous=baseline,
@@ -71,7 +72,7 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         return root, path, lp.read_json(path, []), s
 
     def run_dir(run, spec):
-        if run == "reference":
+        if run == "reference" and spec is not versions.EXPERIMENTAL:
             return spec.reference
         folder = state / spec.runs / run
         if RUN_ID.fullmatch(run) and (folder / "report.json").exists():
@@ -99,6 +100,10 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
     def lite_page():
         return render("v10.2", no_auth, show_v2)
 
+    @app.get("/muscle-activity/experimental", response_class=HTMLResponse)
+    def experimental_page():
+        return render("experimental", no_auth, show_v2)
+
     @app.get("/muscle-activity/compare", response_class=HTMLResponse)
     def comparison():
         return render("compare", no_auth, show_v2)
@@ -107,7 +112,7 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         return [
             p.parent.name for p in sorted((state / directory).glob("*/report.json"), reverse=True)
             if RUN_ID.fullmatch(p.parent.name)
-        ] + ["reference"]
+        ] + ([] if directory == versions.EXPERIMENTAL.runs else ["reference"])
 
     def status(spec):
         job = lp.read_json(state / "job.json", dict(status="idle"))
@@ -158,6 +163,11 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         def model_artifact(run: str, file: str):
             return artifact(run, file, spec)
 
+        if spec is versions.EXPERIMENTAL:
+            register_jobs(app, route, protected, state, snapshot, jobs, spec.schema, WORKER,
+                          ("run", "train"), trial_default=DEFAULT_TRIALS, job_prefix=spec.prefix)
+            return
+
         register_review(
             app, route, protected, state, snapshot, jobs, labels.load, SCHEMA, WORKER,
             ("run", "label", "train"), LocalDecision, trial_default=DEFAULT_TRIALS,
@@ -189,7 +199,11 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
             from .export import validate
 
             try:
-                validate(folder, binary=spec.binary, timed=spec.timed, lite=spec.lite)
+                if spec is versions.EXPERIMENTAL:
+                    from .zero import validate as validate_pair
+                    validate_pair(folder)
+                else:
+                    validate(folder, binary=spec.binary, timed=spec.timed, lite=spec.lite)
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 raise HTTPException(409, "Incompatible activity header") from exc
         return FileResponse(
@@ -199,7 +213,7 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
                      "X-LP-Activity-Pipeline": spec.schema},
         )
 
-    for spec in versions.ALL:
+    for spec in (*versions.ALL, versions.EXPERIMENTAL):
         register_version(spec)
     register_jobs(app, paired, protected, state, snapshot, jobs, versions.V95.schema, WORKER,
                   ("run", "train"), trial_default=DEFAULT_TRIALS, job_prefix="pair-")

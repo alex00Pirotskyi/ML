@@ -1,0 +1,23 @@
+typedef struct { float drive, last, peak, wake; } ma10_stable_state;
+static inline void ma10_zero_step(ma10_stable_state *s, float p, ${args}){
+    /* Blend local rise with the median relative to the anchored PSD floor. */
+    const float db=${rise}+${med}*(${fast}-${rise});
+    s->drive+=${rate}*(db-s->drive);
+    s->peak=s->drive>s->peak ? s->drive : s->peak+${peak_rate}*(s->drive-s->peak);
+    s->wake+=${alpha}*(${prior}-s->wake);
+
+    /* A recent fall can close the gate even if absolute power remains high. */
+    const float relative=s->peak*${ratio}-${shift};
+    const int idle=s->last==0.f;
+    float limit=idle ? ${open} : ${close};
+    if(relative>limit) limit=relative;
+    const float z=s->wake+${onset}*(${rapid}-${slow});
+    if(s->drive<limit || (idle ? p<${p} || z<${wake} : z<${sleep})){
+        s->last=0.f;
+        return;
+    }
+    /* Carry evidence across brief dips only while the gate is open. */
+    float q=s->last*${decay};
+    if(p>q) q=p;
+    s->last=q<=${drop} ? 0.f : q;
+}

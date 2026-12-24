@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Muscle activity · Experimental zero baseline</title>
+<style>
+:root{color-scheme:dark;--bg:#101419;--card:#191f26;--line:#303943;--muted:#aebdcb;--green:#83e3bf;--blue:#92c5ff;--gold:#ffd28c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf3f8;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1110px;margin:auto;padding:30px 24px 80px}
+.tabs,.row,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.tabs{gap:6px;margin-bottom:22px}.tabs a{padding:9px 13px;text-decoration:none;border-radius:7px;color:var(--muted);background:#202832;font-weight:600}
+.tabs a[aria-current],.tabs a:hover{background:#204039;color:var(--green)}
+h1,h2,h3,p{margin:0}h1{font-size:30px;letter-spacing:-.8px}h2{font-size:19px}h3{font-size:15px}
+p,small,label{color:var(--muted)}p{margin:6px 0 14px;max-width:95ch}small{display:block;font-size:12px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}
+button,select,input{font:inherit;background:#252d37;color:inherit;border:1px solid #465464;border-radius:6px;padding:8px 12px;max-width:100%}
+button,select,summary{cursor:pointer}button:hover:enabled{border-color:var(--green)}button:disabled{opacity:.4;cursor:default}
+.primary{background:var(--green);border-color:var(--green);color:#102820;font-weight:650}
+input{width:104px}label{font-size:13px}label select,label input{color:#edf3f8;margin-left:5px}
+.grow{flex:1 1 auto}.actions{margin:14px 0}
+#job{margin:12px 0 4px}#error,.warn{color:var(--gold)}#error:empty{display:none}progress{width:100%;accent-color:var(--green)}
+table{width:100%;border-collapse:collapse}.scroll{overflow:auto;margin:10px 0 18px}th,td{text-align:right;border-bottom:1px solid var(--line);padding:9px 10px}th{font-size:12px;color:var(--muted);font-weight:500}
+tbody tr:last-child td{border-bottom:none}td:first-child,th:first-child{text-align:left}th:first-child{width:36%}td:nth-child(3){font-weight:650}
+.gain{color:var(--green)}.loss{color:var(--gold)}a,summary{color:var(--blue);cursor:pointer}
+details{margin-top:16px}code{overflow-wrap:anywhere}#help{font-size:13px}#job:empty{display:none}#results h3{margin-top:18px}
+@media(max-width:640px){main{padding:18px 12px}section{padding:14px}h1{font-size:24px}.tabs a{font-size:12px;padding:8px}td,th{padding:8px 4px;font-size:12px}.actions button,.actions label{width:100%}}
+/* workstation-nav */
+</style></head><body>
+<!-- workstation-nav -->
+<main>
+<div class="tabs" role="navigation" aria-label="Activity models">{{tabs}}</div>
+<h1>Experimental · Zero baseline</h1>
+<p>Compare V10.2 and a quieter output on the same three electrodes. The paired header keeps the usual prediction call and adds a separate readout for the experiment.</p>
+<!-- workstation-login -->
+<section>
+<div class="row"><h2 class="grow">Train the paired model</h2><small>File-only folds · 20 KiB budget</small></div>
+<p id="snapshot">Checking for a saved snapshot…</p>
+<div class="actions">
+<label>Filter trials <input type="number" id="trials" min="1" max="100000" step="1" value="{{trials}}" required></label>
+<button id="train" disabled>Train experimental from snapshot</button>
+<button id="run" disabled>Rebuild &amp; train experimental</button>
+</div>
+<div id="job" role="status"></div><progress hidden id="progress"></progress>
+<div role="alert" id="error"></div>
+<small id="help">The worker repeats RFE and fits V10.2 with trial 246’s settings. It then trains a quiet classifier and tunes the filter with Optuna. You can close this tab while training.</small>
+<details><summary>Data and firmware requirements</summary>
+<p>Use the full ML checkout with the original PSD recordings and pointer markers. Training needs quiet files, soft, mid and strong holds, drags and swipes. Stored reviews come from the <a href="/muscle-activity/v10.2">V10.2 page</a>.</p>
+<p>One file stays in one fold. Four folds supply validation scores. Fold 0 is reserved for replay. Quiet protocols are approximate labels and can include poor electrode contact.</p>
+<p>Install a host C compiler for training. The Cortex-M4F flash check also uses clang, lld and binutils.</p></details>
+</section>
+<section id="empty" hidden><h2>No experimental runs yet</h2><p>Results and the paired firmware header will appear here after training. Standard V10.2 runs stay on their own page.</p></section>
+<section id="results" hidden>
+<div class="row"><h2 class="grow">Test files · exported C</h2><select id="runs" aria-label="Experimental run"></select></div>
+<p id="summary"></p>
+<p class="warn">For logging only. A quiet baseline can hide an active hold. Check early releases alongside coverage.</p>
+<h3>Relaxed baseline</h3>
+<small>Time at zero requires all three valid channels to read zero. Time ≥25 means any channel reaches 25/100. Each file has equal weight. The three pose checks are separate mostly relaxed recordings.</small>
+<div class="scroll"><table><thead><tr><th>Measure</th><th>V10.2</th><th>Experimental</th><th>Change</th></tr></thead><tbody id="quiet"></tbody></table></div>
+<h3>Holds and releases</h3>
+<small>Coverage uses the strongest channel at 25/100 in the middle of each hold. The 150 Hz replay uses two channels at or below 10/100 for four calls. On time means within ±300 ms of the release marker. An earlier release counts as early. Pointer markers approximate contact.</small>
+<div class="scroll"><table><thead><tr><th>Measure</th><th>V10.2</th><th>Experimental</th><th>Change</th></tr></thead><tbody id="holds"></tbody></table></div>
+<h3>Paired firmware</h3>
+<p id="size"></p>
+<div class="actions"><button class="primary" id="header">Download paired LP_ACTIVITY.h</button><button id="report">Test report</button><button id="study">All filter trials</button><button id="selection">Selected settings</button><button id="rfe">RFE</button></div>
+<p>Keep the existing V10.2 update. Immediately afterwards read <code>lp_activity_get_zero_candidate(candidate)</code> into a separate array of three floats. The returned bits identify valid channels. The original output and release handler stay unchanged.</p>
+</section>
+</main>
+<script>
+'use strict';
+const OPEN_ACCESS = false;
+const access=window.workstationLogin, $=id=>document.getElementById(id);
+let watch, historyKey, active=false;
+const pct=x=>x==null?'—':(100*x).toFixed(1)+'%';
+function fail(e){$('error').textContent=e.message||String(e)}
+async function request(path,data){
+ const r=await fetch('/api/muscle-activity/{{api}}/'+path,{method:data?'POST':'GET',cache:'no-store',
+ headers:{...access?.headers(),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});
+ if(r.status===401)access?.required();
+ if(!r.ok){const msg=(await r.json().catch(()=>({}))).detail;throw Error(typeof msg==='string'?msg:r.statusText)}
+ return r
+}
+function row(body,label,a,b,total){
+ const tr=$(body).insertRow(), change=a==null||b==null?null:b-a;
+ const show=x=>x==null?'—':total?x+' / '+total:pct(x);
+ const delta=change==null?'—':(change>0?'+':'')+(total?change:(100*change).toFixed(1)+' pp');
+ for(const value of [label,show(a),show(b),delta])tr.insertCell().textContent=value;
+ if(change)tr.lastChild.className=((label.includes('early')||label.includes('≥25'))?change<0:change>0)?'gain':'loss'
+}
+function runPath(){return 'runs/'+$('runs').value+'/'}
+async function show(){
+ const path=runPath();
+ $('results').hidden=true;
+ const r=await (await request(path+'report.json')).json();
+ if(path!==runPath())return;
+ const b=r.base,c=r.candidate;
+ $('summary').textContent=r.files+' recordings · '+r.frames.toLocaleString()+' frames · Filter trial '+r.chosen+' of '+r.trials;
+ $('quiet').replaceChildren();$('holds').replaceChildren();
+ for(const [k,name] of [['quiet','Quiet recordings'],['between','Rest in hold files']]){
+  const exp=b.exposure[k];
+  row('quiet',name+' · zero'+(exp?' ('+exp.files+')':''),exp?.zero,c.exposure[k]?.zero);
+  row('quiet',name+' · ≥25',exp?.high,c.exposure[k]?.high)
+ }
+ for(const k of ['horizontal','vertical','reverse'])row('quiet',k[0].toUpperCase()+k.slice(1)+' · zero',b.poses[k].zero,c.poses[k].zero);
+ for(const k of ['strong','mid','soft','drag','swipe']){
+  const a=b.timing.groups[k],d=c.timing.groups[k],name=k[0].toUpperCase()+k.slice(1);
+  if(!a)continue;
+  if(k!=='swipe'){
+   row('holds',name+' coverage',a.coverage,d.coverage);
+   row('holds',name+' early',a.early,d.early,a.n)
+  }
+  row('holds',name+' on time',a.on_time,d.on_time,a.n)
+ }
+ if(!$('holds').rows.length) $('holds').insertRow().insertCell().textContent='No eligible test intervals';
+ $('size').textContent=r.arm.verified?r.arm.linked_bytes.toLocaleString()+' / 20,480 bytes flash · '+r.arm.ram_bytes.toLocaleString()+' bytes static RAM · Both outputs verified':'Flash size unverified. '+r.arm.reason;
+ $('size').className=r.arm.verified?'':'warn';$('results').hidden=false
+}
+async function poll(){
+ clearTimeout(watch);
+ try{
+  const state=await (await request('status')).json(),snap=state.snapshot,j=state.job;
+  const running=j.status==='running';
+  $('snapshot').textContent=snap?(snap.recordings??'—').toLocaleString()+' recordings · '+snap.reviewed+' reviewed clips. Reuse this snapshot unless your recording files changed.':'No saved snapshot. Rebuild to extract PSD features and prepare labels before training.';
+  $('run').classList.toggle('primary',!snap);$('train').classList.toggle('primary',!!snap);
+  $('run').disabled=$('trials').disabled=running;$('train').disabled=!snap||running;
+  const own=j.schema==='{{schema}}';
+  $('job').textContent=(!running&&!own)?'':(!own?'Shared worker · ':'')+(j.stage||'')+(running&&j.total>1?' · '+j.done+' / '+j.total:'');
+  $('job').className=['failed','interrupted'].includes(j.status)?'warn':'';
+  $('progress').hidden=!running;$('progress').max=j.total||1;$('progress').value=j.done||0;
+  if(running)watch=setTimeout(poll,2000);
+  if(historyKey!==state.runs.join()){
+   $('runs').replaceChildren(...state.runs.map(id=>new Option(id,id)));
+   $('empty').hidden=!!state.runs.length;
+   if(state.runs.length)await show();
+   historyKey=state.runs.join()
+  }
+ }catch(e){fail(e)}
+}
+async function start(action){
+ if(active||!$('trials').reportValidity())return;
+ active=true;$('error').textContent='';$('train').disabled=$('run').disabled=true;
+ try{await request('jobs/'+action,{trials:$('trials').valueAsNumber})}catch(e){fail(e)}
+ finally{active=false;await poll()}
+}
+$('run').onclick=()=>start('run');$('train').onclick=()=>start('train');$('runs').onchange=()=>show().catch(fail);
+async function download(file){
+ const blob=await (await request(runPath()+file)).blob();
+ if(file==='LP_ACTIVITY.h'&&!/^#define LP_ACTIVITY_ZERO_CANDIDATE 1$/m.test(await blob.text()))throw Error('Unexpected header. Download stopped.');
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000)
+}
+for(const [id,file] of Object.entries({header:'LP_ACTIVITY.h',report:'report.json',study:'trials.json',selection:'selection.json',rfe:'rfe_report.json'}))
+ $(id).onclick=()=>download(file).catch(fail);
+if(OPEN_ACCESS||access?.connect(poll))poll();
+</script></body></html>

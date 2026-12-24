@@ -36,11 +36,11 @@ class Version:
 
     @property
     def timed(self):
-        return self.mode in ("timed", "lite")
+        return self.mode in ("timed", "lite", "zero")
 
     @property
     def lite(self):
-        return self.mode == "lite"
+        return self.mode in ("lite", "zero")
 
     @property
     def prefix(self):
@@ -60,8 +60,12 @@ V102 = Version(
     "V10.2", "v10.2", "lite", LITE_SCHEMA, LITE_RUNS, LITE_OBJECTIVE, "BINARY_REVISION 3", LITE_FEATURES
 )
 ALL = (V95, V10, V101, V102)
-BY_MODE = {v.mode: v for v in ALL}
-BY_VIEW = {v.view: v for v in ALL}
+EXPERIMENTAL = Version(
+    "Experimental", "experimental", "zero", "local-psd-v10.2-zero-v1", "experimental_runs_v102",
+    "zero-v1", "BINARY_REVISION 3", LITE_FEATURES,
+)
+BY_MODE = {v.mode: v for v in (*ALL, EXPERIMENTAL)}
+BY_VIEW = {v.view: v for v in BY_MODE.values()}
 
 
 def resolve(binary, timed, lite=False):

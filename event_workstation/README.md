@@ -31,6 +31,8 @@ Each trainer has its own labels, results and firmware download.
 
 Open [V10.2 Binary · PSD Lite](http://127.0.0.1:8765/muscle-activity/v10.2) for the five PSD-based `cload_lite` features. Use **Train V10.2 from snapshot** or **Rebuild & train V10.2**. RFE starts from 105 candidates, with 400 Optuna trials and the same file-only folds and 20 KiB budget. The new panel shows which features survived selection and compares against V10.1. Choose **Download V10.2 LP_ACTIVITY.h** and verify `LP_ACTIVITY_BINARY_REVISION 3`. The firmware API and `core_type_def.h` are unchanged. See [training details and results](activity_v9/README.md).
 
+For a side-by-side test of the quiet filter, open [Experimental · Zero baseline](http://127.0.0.1:8765/muscle-activity/experimental). Click **Train experimental from snapshot** with existing data, or **Rebuild & train experimental** for new recordings. This single job fits the V10.2 base and runs 400 filter trials by default. Read the [paired header instructions](activity_v9/README.md#experimental-zero-baseline) before logging the second output.
+
 Open [V10.1 Binary · Hold & release](http://127.0.0.1:8765/muscle-activity/v10.1). Choose **Train V10.1 from snapshot** with the existing labels or **Rebuild & train V10.1** after adding recordings. Keep the original PSD files with their pointer markers. This job runs 400 Optuna trials by default. Under **Hold and release**, compare the selected run with the latest matching saved V10 or the bundled V10. See the [evaluation protocol](activity_v9/PROTOCOL.md) for the timing assumptions and exclusions.
 
 Choose **Download V10.1 LP_ACTIVITY.h** and verify `LP_ACTIVITY_RUNTIME_VERSION 10` and `LP_ACTIVITY_BINARY_REVISION 2`. This uses the existing three-channel API and raw PSD inputs. Release timing only influences model selection. The tap and release logic stays in firmware.
@@ -53,7 +55,7 @@ Expand **Older versions** to open the previous workstations and header links.
 - [V8 activity and TAP hold](http://127.0.0.1:8765/muscle-activity/v8) retains the [V8 experiment](activity_v8/README.md) and [TAP hold testing](tap_hold/README.md) with a separate `TAP_HOLD.h`.
 - [V7 intensity](http://127.0.0.1:8765/muscle-activity/v7) retains [Optuna training and hold replay](LP_ACTIVITY.md), saved V7 runs and the V5 and V6 rollback headers.
 
-The current APIs use `/api/muscle-activity/v9/`, `/api/muscle-activity/v10/`, `/api/muscle-activity/v10.1/`, `/api/muscle-activity/v10.2/` and `/api/muscle-activity/compare`. The unversioned activity API remains available to existing V7 clients.
+The current APIs use `/api/muscle-activity/v9/`, `/api/muscle-activity/v10/`, `/api/muscle-activity/v10.1/`, `/api/muscle-activity/v10.2/`, `/api/muscle-activity/experimental/` and `/api/muscle-activity/compare`. The unversioned activity API remains available to existing V7 clients.
 Muscle activity and [fit check](FIT_CHECK.md) share a worker lock. Finish one job before starting the other.
 
 ## Resume existing runs

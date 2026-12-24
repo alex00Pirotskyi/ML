@@ -8,7 +8,7 @@ import numpy as np
 from . import ROOT, data, orientation
 
 
-def checks(run, folder=ROOT / "orientation_checks"):
+def checks(run, folder=ROOT / "orientation_checks", *, joint=False):
     """Reset on each file. No person metadata, force labels or scores enter training."""
     results = {}
     for pose in orientation.POSES:
@@ -39,4 +39,12 @@ def checks(run, folder=ROOT / "orientation_checks"):
             high=[float(weight[q >= cutoff].sum() / total) if total else None
                 for cutoff in orientation.CUTOFFS],
         )
+        if joint:
+            weights = elapsed * (q >= 0).all(axis=1)
+            maximum = q.max(axis=1)
+            results[pose] = dict(
+                frames=len(t), valid_ms=float(weights.sum()), sha256=results[pose]["sha256"],
+                zero=float(np.average(maximum == 0, weights=weights)) if weights.sum() else None,
+                high=float(np.average(maximum >= 25, weights=weights)) if weights.sum() else None,
+            )
     return results

@@ -28,10 +28,12 @@ static inline float ma10_probability(float x){
 """
 
 
-def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False):
+def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False, experimental=None):
     """Use export_plus scalar trees with only the local PSD adapter."""
     spec = versions.resolve(binary, timed, lite)
     names = encoder.names(lite)
+    if experimental is not None and not spec.lite:
+        raise ValueError("Paired experimental exports require the PSD Lite feature pool")
     if any(i < 0 or i >= len(names) for i in inputs):
         raise ValueError("Feature index outside activity schema")
     info = dict(group_name="lp_activity", selected_indices=inputs, preprocessing="none")
@@ -62,6 +64,32 @@ def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False
     version = 10 if binary else 9
     score = ("ma10_probability(lp_activity_predict_raw_score(input))" if binary
              else "ma9_limit(lp_activity_predict_raw_score(input),0.f,1.f)")
+    flag = state = step = accessor = ""
+    kernel = encoder.kernel(lite) + (BINARY_LINK if binary else "")
+    if experimental is not None:
+        from . import zero_runtime
+        flag = """/* Bench only. Both legacy entry points return the original V10.2 result.
+ * Read the candidate from lp_activity_get_zero_candidate after updating.
+ * No tap, fit check, IMU, contact markers or other electrodes enter the score. */
+#define LP_ACTIVITY_ZERO_CANDIDATE 1
+"""
+        state = "    ma10_stable_state level;\n"
+        step = """            if(s->valid) ma10_zero_step(&s->level,s->cached,f);
+            else s->level.wake=s->level.drive=s->level.peak=s->level.last=0.f;
+"""
+        kernel += "\n" + zero_runtime.kernel(*experimental)
+        accessor = """
+/* Read only. Validity bit c is set for valid channel c, zero-based.
+ * Call in the same translation unit as the regular V10.2 update. */
+static inline uint8_t lp_activity_get_zero_candidate(float out[LP_ACTIVITY_NUM_OUTPUTS]){
+    uint8_t valid=0;
+    for(unsigned c=0;c<3;c++){
+        out[c]=ma9_channels[c].level.last;
+        valid|=(uint8_t)(ma9_channels[c].valid<<c);
+    }
+    return valid;
+}
+"""
     path.write_text("""#ifndef LP_ACTIVITY_V%d_H
 #define LP_ACTIVITY_V%d_H
 /* %s / %s / %s
@@ -69,7 +97,7 @@ def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False
  * Reset in the same translation unit on startup, refit, reconnect or gap >150 ms.
  * Warmup and invalid spectra return zero. Use validity bits to distinguish these.
  * Compile with -ffp-contract=off and without fast-math for reproducible scores. */
-#define LP_ACTIVITY_RUNTIME_VERSION %d
+%s#define LP_ACTIVITY_RUNTIME_VERSION %d
 #define LP_ACTIVITY_%s
 #define LP_ACTIVITY_NUM_OUTPUTS 3
 #define LP_ACTIVITY_STATIC_MODEL_BYTES %du
@@ -81,7 +109,7 @@ def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False
 %s
 typedef struct {
     ma9_local state;
-    uint16_t last[5];
+%s    uint16_t last[5];
     float cached;
     uint8_t seen, valid;
 } ma9_unit;
@@ -113,7 +141,7 @@ static inline uint8_t lp_activity_v%d_update(const t_core *core,int counted,floa
             s->seen=1;
             s->valid=(uint8_t)ma9_encode(&s->state,s->last,f);
             s->cached=s->valid ? ma9_score(f) : 0.f;
-        }
+%s        }
         out[c]=s->cached;
         valid|=(uint8_t)(s->valid<<c);
     }
@@ -122,14 +150,14 @@ static inline uint8_t lp_activity_v%d_update(const t_core *core,int counted,floa
 static inline void lp_activity_predict_probabilities(const t_core *p_core,float out[LP_ACTIVITY_NUM_OUTPUTS]){
     (void)lp_activity_v%d_update(p_core,0,out);
 }
-#endif
+%s#endif
 """ % (version, version, spec.schema, spec.features,
-       BINARY_TARGET if binary else TARGET, version, spec.revision, size, generated,
-       encoder.kernel(lite) + (BINARY_LINK if binary else ""), indices, score, version, version))
+       BINARY_TARGET if binary else TARGET, flag, version, spec.revision, size, generated,
+       kernel, state, indices, score, version, step, version, accessor))
     return size
 
 
-def compile_stream(path, build):
+def compile_stream(path, build, *, candidate=False):
     fw = previous.fw
     fw.stand_ins(build, fw.core_dims(previous.psd.RAW))
     (build / "core_type_def.h").write_bytes((fw.TEMPLATES / "core_type_def.h").read_bytes())
@@ -150,11 +178,15 @@ void run(unsigned n,const uint16_t *x,const uint8_t *reset,const uint8_t *counte
             lp_activity_predict_probabilities(&core,y);
             for(unsigned c=0;c<3;c++)valid|=ma9_channels[c].valid<<c;
         }
+#ifdef READ_ZERO_CANDIDATE
+        valid=lp_activity_get_zero_candidate(y);
+#endif
         for(unsigned c=0;c<3;c++)*pct++=(valid&(1u<<c))?(int16_t)(100.f*y[c]):-1;
     }
 }
 """)
-    _compile(build, ["-DLEAN_LITE_HOST", "-shared", "-fPIC", "run.c", "-o", "run.so"])
+    flags = ["-DREAD_ZERO_CANDIDATE"] if candidate else []
+    _compile(build, ["-DLEAN_LITE_HOST", *flags, "-shared", "-fPIC", "run.c", "-o", "run.so"])
     f = ctypes.CDLL(str(build / "run.so")).run
     ptr = lambda t: np.ctypeslib.ndpointer(t, flags="C_CONTIGUOUS")
     f.argtypes = [ctypes.c_uint, ptr("u2"), ptr("u1"), ptr("u1"), ptr("f4"), ptr("i2")]

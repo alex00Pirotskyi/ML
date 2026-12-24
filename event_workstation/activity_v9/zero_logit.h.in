@@ -1,0 +1,21 @@
+
+/* Linear classifier on bounded per-channel PSD features from the existing encoder.
+ * Use its logit directly so the extra classifier needs no exponential function. */
+static inline float ma10_zero_logit(const float *f){
+    static const uint8_t cols[19]={${columns}};
+    static const float weights[19]={
+        ${weights}
+    };
+    float raw[19];
+    for(unsigned i=0;i<19;i++) raw[i]=f[cols[i]];
+    raw[3]=ma9_abs(raw[3]-raw[2]);
+    raw[11]=ma9_abs(raw[11]);
+    raw[8]=ma9_abs(raw[8])/3.f;
+    raw[6]*=.33333f;
+    raw[9]*=.5f;
+    raw[10]*=.5f;
+    for(unsigned i=15;i<19;i++) raw[i]*=2.f;
+    float z=${bias};
+    for(unsigned i=0;i<19;i++) z+=weights[i]*ma9_limit(raw[i],-6.f,8.f);
+    return z;
+}

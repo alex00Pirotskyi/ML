@@ -17,6 +17,28 @@ Open [V10.1 Binary · Hold & release](http://127.0.0.1:8765/muscle-activity/v10.
 
 Check the run ID and trial count before exporting. For V10.1, look for `LP_ACTIVITY_RUNTIME_VERSION 10` and `LP_ACTIVITY_BINARY_REVISION 2`. Use the V10 API described below. The feature extractor and `core_type_def.h` are unchanged.
 
+### Experimental zero baseline
+
+1. Open [Experimental · Zero baseline](http://127.0.0.1:8765/muscle-activity/experimental). Keep **Filter trials** at **400** to repeat the bench study.
+2. Choose **Train experimental from snapshot** if your recordings are unchanged. Use **Rebuild & train experimental** for the first run without a snapshot or after changing files. Both options use the shared activity review journal. You can skip training V10.2 separately.
+3. Compare quiet time, time at or above 25/100, hold coverage and early releases on the same files. Choose **Download paired LP_ACTIVITY.h** for side-by-side logging. Experimental runs have their own history under `lp_activity_v9/experimental_runs_v102`.
+
+Use the full checkout with original PSD recordings, pointer markers and a host C compiler. A probability log alone cannot reproduce the inputs. The Cortex-M4F flash check needs clang, lld and binutils. Check for a verified size within 20,480 bytes before testing on hardware.
+
+The worker repeats RFE from 105 PSD features and refits V10.2 using the bundled trial 246 settings. It trains a second, 19-input logistic classifier on existing features and uses its score to open or close each channel's filter. The Optuna trials tune the filter. File folds 1–4 supply out-of-fold predictions, with separate feature selection for each training split. The filter rewards quiet outputs, mid and strong hold coverage, hold survival and timely release, with less weight on soft holds. The objective also tests synthetic feature changes. Higher utility wins and values can exceed one.
+
+After selection, fold 0 is replayed with both outputs from the compiled header. The three orientation recordings are additional checks. The quiet labels from `NOTHING` and `CONNECTED` recordings are provisional and may include light contractions or contact problems. Use the release counts alongside coverage. A single early drop can break a hold even with high coverage.
+
+Look for `LP_ACTIVITY_ZERO_CANDIDATE 1`. Keep the usual update and read the second output in the same translation unit, once per update.
+
+```c
+float activity[3], candidate[3];
+lp_activity_predict_probabilities(&m_feat_core, activity);
+uint8_t valid = lp_activity_get_zero_candidate(candidate);
+```
+
+If you already call `lp_activity_v10_update`, read the candidate after that call instead. Bit `c` of `valid` identifies valid channel `c` (0–2). Keep the existing reset and warmup handling. The original score remains in `activity`. Log the candidate separately and keep it out of the release handler. In the original 400-trial replay it released early on 7 of 14 strong holds and 11 of 15 mid holds. These are simulated releases relative to pointer markers.
+
 ### Other training options
 
 Open [Muscle activity](http://127.0.0.1:8765/muscle-activity). Set **Optuna trials** (default 400), then choose **Train V9.5 from snapshot** if you have a V9 label cache. Otherwise choose **Rebuild & train V9.5**. Install a host C compiler for training and clang, lld and binutils for the Cortex-M4F size check. Leave several GB of memory available. The reference feature matrix alone is about 2.1 GiB.

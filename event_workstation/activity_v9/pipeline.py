@@ -362,7 +362,7 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
 
 
 def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *,
-              binary=False, pair_folder=None, timed=False, lite=False):
+              binary=False, pair_folder=None, timed=False, lite=False, experimental=False):
     """Freeze reviews and compute feature and label arrays once for a paired run."""
     spec = versions.resolve(binary, timed, lite)
     if timed and pair_folder is not None:
@@ -385,6 +385,26 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *,
         progress("Check pointer intervals in development files", 0, 1)
         markers, skipped = timing.load_markers(m)
         replay = timing.prepare(m, a, v, markers, skipped=skipped)
+
+    if experimental:
+        if not spec.lite or not timed:
+            raise ValueError("Experimental filtering needs V10.2 PSD features")
+        from . import zero
+
+        # Freeze the exact review journal and file split used for this paired comparison.
+        lp.atomic_json(folder / "reviews.json", rows)
+        columns = ["sha", "fold", "frames", "stress", "quiet", "pose", "kind"]
+        lp.atomic_json(
+            folder / "manifest.json",
+            dict(
+                id=m["id"], split=m["split"], seed=SEED, queue_sha=m["queue_id"],
+                review_sha256=fingerprint(rows), columns=columns,
+                records=[[r[k] for k in columns] for r in m["records"]],
+            ),
+        )
+        targets = dict(plan, target=train.binary_targets(plan["target"]))
+        model, selection = zero.prepare(m, a, meta, x, v, targets, replay, folder, trials, progress)
+        return zero.finish(m, a, meta, x, v, folder, model, selection, rows, progress)
 
     def fit(destination, classifier):
         name = f"{spec.label} binary" if timed else "V10 binary" if classifier else "V9.5 regression"
@@ -413,7 +433,7 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *,
 
 
 ACTIONS = ("label", "train", "run", "binary-train", "binary-run", "pair-train", "pair-run",
-           "timed-train", "timed-run", "lite-train", "lite-run")
+           "timed-train", "timed-run", "lite-train", "lite-run", "zero-train", "zero-run")
 
 
 def execute(state, action, trials=DEFAULT_TRIALS):
@@ -455,7 +475,7 @@ def execute(state, action, trials=DEFAULT_TRIALS):
             folder = state / spec.runs / job
             pair_folder = state / versions.V10.runs / job if mode == "pair" else None
             run_train(root, folder, rows, progress, trials, binary=spec.binary, pair_folder=pair_folder,
-                      timed=spec.timed, lite=spec.lite)
+                      timed=spec.timed, lite=spec.lite, experimental=spec is versions.EXPERIMENTAL)
         progress("Finished", 1, 1, "done")
     except Exception as exc:
         progress(str(exc), 0, 1, "failed")
