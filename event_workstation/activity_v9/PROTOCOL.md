@@ -1,4 +1,4 @@
-# V9.5, V10, V10.1 and V10.2 activity protocol
+# V9.5 through V11 activity protocol
 
 ## Split and evaluation labels
 
@@ -134,3 +134,29 @@ A separate test checks whether an initially high score fades as history adapts. 
 Tree data may use up to 15,360 bytes, reserving 5,120 for streaming code and constants. The final link check rejects a measured image over 20,480 bytes. Missing ARM tools produce an unverified size. Export with `export_plus` and compare the C stream with LightGBM leaf traversal accumulated in float32. Check resets, duplicates, channel permutations and isolation.
 
 Provisional quiet exposure uses CONNECTED and NOTHING recordings after the first second. The historical files may have appeared in earlier experiments. The file bootstrap resamples eligible files 1,000 times and cannot account for label errors or repeated wearers. Recovery at the proposed interval boundary is a proxy. Unavailable scores cannot count as hits. True release latency requires independent timing. No press state machine or cutoff is included in the header.
+
+## V11 regression
+
+### Inputs and targets
+
+V11 reuses the 105 PSD and difference features from V10.2, including all five PSD-based `cload_lite` candidates. A shared LightGBM regressor predicts continuous V9.5 evidence independently for each electrode. Tap, pointer state, orientation, contact scores, wearer identity and the other electrodes stay out of the model. File hashing and the test split are unchanged.
+
+The previous automatic labels leave `CONNECTED` and `NOTHING` files uncertain. V11 uses a training-only copy of those labels. An unreviewed uncertain cell can become a provisional zero target after the first second if it is valid, away from a gap and near the local reference. Require absolute z below 2.4, absolute rise below 4 dB and a change in rise below 2.5 dB between observations. These checks do not establish physical electrode contact. Keep human corrections and exclude diagnostic protocols. No automatic quiet targets from test files enter training.
+
+Sample within each file by content hash. Keep all eligible manual rows. Reserve space for early rest, positive evidence and zeros, then fill the remaining slots without replacement. Caps and initial file weights are defined by `CAPS` and `MASS` in [regression.py](regression.py). Long holds and quiet files receive more training examples per file than isolated gestures. RFE refits on each training subset at 64, 40, 24 and 12 features. Use the same balanced sample for search and final fitting. Report its row indices and targets by digest.
+
+### Selection and calibration
+
+Each trial trains four regressors, each leaving out a complete development fold. Optuna jointly searches the tree parameters, rest and recovery weights, soft and faint weights, pose balance, and causal response. Replay full files in time order with fresh-spectrum handling identical to the header. For runtime, selection uses at most 72 distinct swipe files chosen by a fixed seed. Final evaluation includes every eligible test swipe.
+
+The [loss](regression.py) rewards zero time and penalizes readings at or above 25/100 across relaxed files, including the weakest quarter of files. It scores rest in hold recordings separately. Each strong and mid group receives weight 0.21 versus 0.052 for soft. Additional penalties apply below the coverage and survival targets. The worst mid/strong orientation score, orientation gap, drag and swipe releases and per-electrode absolute error also contribute. The loss is specific to V11. It is neither a probability nor comparable to V9.5 loss.
+
+A separate envelope per electrode smooths the regression score and uses a higher threshold to enter activity than to leave it. A rapid fall in PSD with low evidence can shorten the decay. The selected trial receives a bounded calibration check on its out-of-fold predictions. Compare the original thresholds against small changes to entry, exit and decay. Accept only a smaller loss with at least the original relaxed zero fraction and no increase in relaxed high time. Protect mid and strong survival and coverage within 0.5 percentage points, soft and drag within 2 points and each on-time fraction within 1.5 points. If the development data include between-hold rest labels, also test a faster readout. It tracks recent evidence and the local PSD change, then smoothly limits the score when activity is falling. This can only lower the envelope output. The readout must reduce high readings between holds and improve the same loss, while keeping the relaxed and survival constraints above. For this trade allow up to 3 points less time above 25 during mid, strong and drag intervals, and 8 points less for soft. A final grid checks whether requiring a sustained rise above each channel’s local PSD reference allows a lower entry threshold. This condition only applies when starting from zero. The same eligibility and loss checks apply to the complete calibration against the original trial. The original trial and final calibration are both saved. Freeze selection before reading test markers.
+
+### Test interpretation
+
+Replay V11 and the bundled V9.5 and V10.2 headers on identical test inputs. Check the V11 output against independently accumulated model leaves and the validation envelope, including reset, duplicates and electrode isolation. Compare linked code and constants with 20,480 bytes. Missing toolchains leave the flash check unverified.
+
+Each quiet file has equal weight. Use observed time after the first second with all channels valid, ignoring gaps and intervals over 60 ms. Report the fraction of time all three truncated scores are zero, and the fraction with at least one score at or above 25. Rest in hold files uses simultaneous rest labels on all channels. The three separate orientation recordings may contain light contractions.
+
+Use the existing whole-hold replay and report counts alongside equal-file coverage. A gap is 100 ms or more with all channels below 25 during the hold interior. Simulated release uses two channels at or below 10 for four calls. Thus one strong channel can preserve coverage while a simulated press ends. Repeating a central interval for a minute tests adaptation on a looped signal. The test cannot establish physical release latency or performance on unseen wearers. Fold 0 is a historical comparison set reused across model versions.

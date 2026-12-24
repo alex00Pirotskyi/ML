@@ -2,26 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Muscle activity · Experimental zero baseline</title>
 <style>
-:root{color-scheme:dark;--bg:#101419;--card:#191f26;--line:#303943;--muted:#aebdcb;--green:#83e3bf;--blue:#92c5ff;--gold:#ffd28c}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf3f8;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
-main{max-width:1110px;margin:auto;padding:30px 24px 80px}
-.tabs,.row,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
-.tabs{gap:6px;margin-bottom:22px}.tabs a{padding:9px 13px;text-decoration:none;border-radius:7px;color:var(--muted);background:#202832;font-weight:600}
-.tabs a[aria-current],.tabs a:hover{background:#204039;color:var(--green)}
-h1,h2,h3,p{margin:0}h1{font-size:30px;letter-spacing:-.8px}h2{font-size:19px}h3{font-size:15px}
-p,small,label{color:var(--muted)}p{margin:6px 0 14px;max-width:95ch}small{display:block;font-size:12px}
-section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}
-button,select,input{font:inherit;background:#252d37;color:inherit;border:1px solid #465464;border-radius:6px;padding:8px 12px;max-width:100%}
-button,select,summary{cursor:pointer}button:hover:enabled{border-color:var(--green)}button:disabled{opacity:.4;cursor:default}
-.primary{background:var(--green);border-color:var(--green);color:#102820;font-weight:650}
-input{width:104px}label{font-size:13px}label select,label input{color:#edf3f8;margin-left:5px}
-.grow{flex:1 1 auto}.actions{margin:14px 0}
-#job{margin:12px 0 4px}#error,.warn{color:var(--gold)}#error:empty{display:none}progress{width:100%;accent-color:var(--green)}
-table{width:100%;border-collapse:collapse}.scroll{overflow:auto;margin:10px 0 18px}th,td{text-align:right;border-bottom:1px solid var(--line);padding:9px 10px}th{font-size:12px;color:var(--muted);font-weight:500}
-tbody tr:last-child td{border-bottom:none}td:first-child,th:first-child{text-align:left}th:first-child{width:36%}td:nth-child(3){font-weight:650}
-.gain{color:var(--green)}.loss{color:var(--gold)}a,summary{color:var(--blue);cursor:pointer}
-details{margin-top:16px}code{overflow-wrap:anywhere}#help{font-size:13px}#job:empty{display:none}#results h3{margin-top:18px}
-@media(max-width:640px){main{padding:18px 12px}section{padding:14px}h1{font-size:24px}.tabs a{font-size:12px;padding:8px}td,th{padding:8px 4px;font-size:12px}.actions button,.actions label{width:100%}}
+{{training_css}}
 /* workstation-nav */
 </style></head><body>
 <!-- workstation-nav -->
@@ -66,17 +47,8 @@ details{margin-top:16px}code{overflow-wrap:anywhere}#help{font-size:13px}#job:em
 <script>
 'use strict';
 const OPEN_ACCESS = false;
-const access=window.workstationLogin, $=id=>document.getElementById(id);
-let watch, historyKey, active=false;
-const pct=x=>x==null?'—':(100*x).toFixed(1)+'%';
-function fail(e){$('error').textContent=e.message||String(e)}
-async function request(path,data){
- const r=await fetch('/api/muscle-activity/{{api}}/'+path,{method:data?'POST':'GET',cache:'no-store',
- headers:{...access?.headers(),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});
- if(r.status===401)access?.required();
- if(!r.ok){const msg=(await r.json().catch(()=>({}))).detail;throw Error(typeof msg==='string'?msg:r.statusText)}
- return r
-}
+{{training_js}}
+function validHeader(text){return /^#define LP_ACTIVITY_ZERO_CANDIDATE 1$/m.test(text)}
 function row(body,label,a,b,total){
  const tr=$(body).insertRow(), change=a==null||b==null?null:b-a;
  const show=x=>x==null?'—':total?x+' / '+total:pct(x);
@@ -112,40 +84,5 @@ async function show(){
  $('size').textContent=r.arm.verified?r.arm.linked_bytes.toLocaleString()+' / 20,480 bytes flash · '+r.arm.ram_bytes.toLocaleString()+' bytes static RAM · Both outputs verified':'Flash size unverified. '+r.arm.reason;
  $('size').className=r.arm.verified?'':'warn';$('results').hidden=false
 }
-async function poll(){
- clearTimeout(watch);
- try{
-  const state=await (await request('status')).json(),snap=state.snapshot,j=state.job;
-  const running=j.status==='running';
-  $('snapshot').textContent=snap?(snap.recordings??'—').toLocaleString()+' recordings · '+snap.reviewed+' reviewed clips. Reuse this snapshot unless your recording files changed.':'No saved snapshot. Rebuild to extract PSD features and prepare labels before training.';
-  $('run').classList.toggle('primary',!snap);$('train').classList.toggle('primary',!!snap);
-  $('run').disabled=$('trials').disabled=running;$('train').disabled=!snap||running;
-  const own=j.schema==='{{schema}}';
-  $('job').textContent=(!running&&!own)?'':(!own?'Shared worker · ':'')+(j.stage||'')+(running&&j.total>1?' · '+j.done+' / '+j.total:'');
-  $('job').className=['failed','interrupted'].includes(j.status)?'warn':'';
-  $('progress').hidden=!running;$('progress').max=j.total||1;$('progress').value=j.done||0;
-  if(running)watch=setTimeout(poll,2000);
-  if(historyKey!==state.runs.join()){
-   $('runs').replaceChildren(...state.runs.map(id=>new Option(id,id)));
-   $('empty').hidden=!!state.runs.length;
-   if(state.runs.length)await show();
-   historyKey=state.runs.join()
-  }
- }catch(e){fail(e)}
-}
-async function start(action){
- if(active||!$('trials').reportValidity())return;
- active=true;$('error').textContent='';$('train').disabled=$('run').disabled=true;
- try{await request('jobs/'+action,{trials:$('trials').valueAsNumber})}catch(e){fail(e)}
- finally{active=false;await poll()}
-}
-$('run').onclick=()=>start('run');$('train').onclick=()=>start('train');$('runs').onchange=()=>show().catch(fail);
-async function download(file){
- const blob=await (await request(runPath()+file)).blob();
- if(file==='LP_ACTIVITY.h'&&!/^#define LP_ACTIVITY_ZERO_CANDIDATE 1$/m.test(await blob.text()))throw Error('Unexpected header. Download stopped.');
- const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000)
-}
-for(const [id,file] of Object.entries({header:'LP_ACTIVITY.h',report:'report.json',study:'trials.json',selection:'selection.json',rfe:'rfe_report.json'}))
- $(id).onclick=()=>download(file).catch(fail);
 if(OPEN_ACCESS||access?.connect(poll))poll();
 </script></body></html>

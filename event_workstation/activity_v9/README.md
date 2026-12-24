@@ -1,6 +1,6 @@
-# Muscle activity · V10.2, V10.1, V10 and V9.5
+# Muscle activity · V11, V10.2, V10.1, V10 and V9.5
 
-V10.2 adds five PSD-based `cload_lite` candidates to the V10.1 workflow. V10.1 selects a binary classifier for whole holds and timely releases. V10 selects a binary classifier on local activity and orientation. V9.5 trains a LightGBM regressor for graded activity evidence. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
+V11 trains a continuous per-electrode regression model for relaxed readings, uninterrupted holds and timely releases. V10.2 adds five PSD-based `cload_lite` candidates to the V10.1 workflow. V10.1 selects a binary classifier for whole holds and timely releases. V10 selects a binary classifier on local activity and orientation. V9.5 trains a LightGBM regressor for graded activity evidence. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
 
 ## Train from the workstation
 
@@ -8,6 +8,42 @@ From the repository root, install the [workstation requirements](../requirements
 
     python -m pip install -r event_workstation/requirements.txt
     python -m event_workstation
+
+### V11 regression
+
+Open [V11 Regression](http://127.0.0.1:8765/muscle-activity/v11). Select the bundled run to download the [tested header](v11_reference/LP_ACTIVITY.h) immediately. Its [test report](v11_reference/report.json), [feature selection](v11_reference/rfe_report.json), [selected settings](v11_reference/selection.json) and [trial history](v11_reference/trials.json) are included.
+
+For a new model, keep **400 Optuna trials** and select **Train V11 from snapshot**. Use **Rebuild & train V11** for a new dataset. Keep the original PSD files with their pointer markers available in the repository. The trainer uses the shared activity review journal and saves each V11 model separately under `lp_activity_v9/regression_runs_v11`. Install a host C compiler for training and clang, lld and binutils for the Cortex-M4F flash check.
+
+Choose **Download V11 LP_ACTIVITY.h**. Replace the previous activity header, use one translation unit and check for `LP_ACTIVITY_RUNTIME_VERSION 11` and `LP_ACTIVITY_REGRESSION_REVISION 1`. No changes to `core_type_def.h` are required. Call `lp_activity_reset()` at startup, after refitting the band or reconnecting and after gaps longer than 150 ms. Relax the hand during the first 32 fresh spectra.
+
+```c
+float activity[3];
+lp_activity_predict_probabilities(&m_feat_core, activity);
+```
+
+This call returns the final V11 scores directly. If a hardware counter is available, use `lp_activity_v11_update(&m_feat_core, fresh, activity)` instead. Set `fresh` once per confirmed new spectrum. Its return value has one validity bit per channel. Invalid spectra and warmup produce zero and should be excluded when measuring quiet time. Compile with `-ffp-contract=off` and without fast math for replay parity.
+
+High coverage can coexist with an early release when a single electrode stays active. Compare the gap counts with the two-channel firmware replay. The 150 Hz, 50 Hz and 46 Hz options change the replay rate only. The model uses fresh PSD updates. Measure performance on the band before changing the release rule. See the [selection protocol](PROTOCOL.md#v11-regression) for label assumptions and limitations.
+
+#### Bundled V11 replay
+
+The bundled run used 400 trials and selected trial 322. RFE retained 40 inputs including all five PSD Lite features. The linked Cortex-M4F test build used 17,383 bytes of flash and 3,540 bytes of static RAM. Its compiled score stream matched validation on 390,019 frames from 680 historical test files. The same historical set was inspected during development, including before revising the return to rest. Calibration parameters were fitted on out-of-fold development predictions. Treat this as a comparison on known recordings.
+
+| Measure at 150 Hz | V9.5 | V10.2 | V11 |
+| --- | ---: | ---: | ---: |
+| All scores zero in 16 quiet files | 3.4% | 0.0% | 86.7% |
+| Any score ≥25 in quiet files | 57.2% | 62.0% | 9.8% |
+| Any score ≥25 in labeled rest in 11 hold files | 16.8% | 19.3% | 34.2% |
+| Mid coverage | 86.0% | 90.0% | 91.5% |
+| Strong coverage | 94.3% | 95.3% | 99.5% |
+| Soft coverage | 72.3% | 78.2% | 48.4% |
+| Early releases on mid and strong holds | 21/29 | 9/29 | 8/29 |
+| Swipes released within ±300 ms | 305/500 | 236/500 | 174/500 |
+
+V11 favors quiet recordings and mid and strong holds. Soft coverage and swipe timing suffer. In three separate mostly relaxed recordings, any channel reached 25 for 52.5% of horizontal time, 0.0% of vertical time and 1.2% of reverse time. The recordings can include slight contractions. Test fresh horizontal rest and release during movement on the band before using this model to control clicks.
+
+### V10.2 and V10.1 binary
 
 Open [V10.2 Binary · PSD Lite](http://127.0.0.1:8765/muscle-activity/v10.2). Choose **Train V10.2 from snapshot** with existing labels, or **Rebuild & train V10.2** after changing files. The default is 400 Optuna trials. This page stores new runs in `lp_activity_v9/binary_runs_v102`. Earlier training histories remain independent. See the [bundled header](lite_reference/LP_ACTIVITY.h), [report](lite_reference/report.json), [RFE selections](lite_reference/rfe_report.json) and [all trials](lite_reference/trials.json).
 

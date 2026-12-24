@@ -1,0 +1,20 @@
+:root{color-scheme:dark;--bg:#101419;--card:#191f26;--line:#303943;--muted:#aebdcb;--green:#83e3bf;--blue:#92c5ff;--gold:#ffd28c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf3f8;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1110px;margin:auto;padding:30px 24px 80px}
+.tabs,.row,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.tabs{gap:6px;margin-bottom:22px}.tabs a{padding:9px 13px;text-decoration:none;border-radius:7px;color:var(--muted);background:#202832;font-weight:600}
+.tabs a[aria-current],.tabs a:hover{background:#204039;color:var(--green)}
+h1,h2,h3,p{margin:0}h1{font-size:30px;letter-spacing:-.8px}h2{font-size:19px}h3{font-size:15px}
+p,small,label{color:var(--muted)}p{margin:6px 0 14px;max-width:95ch}small{display:block;font-size:12px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}
+button,select,input{font:inherit;background:#252d37;color:inherit;border:1px solid #465464;border-radius:6px;padding:8px 12px;max-width:100%}
+button,select,summary{cursor:pointer}button:hover:enabled{border-color:var(--green)}button:disabled{opacity:.4;cursor:default}
+.primary{background:var(--green);border-color:var(--green);color:#102820;font-weight:650}
+input{width:104px}label{font-size:13px}label select,label input{color:#edf3f8;margin-left:5px}
+.grow{flex:1 1 auto}.actions{margin:14px 0}
+#job{margin:12px 0 4px}#error,.warn{color:var(--gold)}#error:empty{display:none}progress{width:100%;accent-color:var(--green)}
+table{width:100%;border-collapse:collapse}.scroll{overflow:auto;margin:10px 0 18px}th,td{text-align:right;border-bottom:1px solid var(--line);padding:9px 10px}th{font-size:12px;color:var(--muted);font-weight:500}
+tbody tr:last-child td{border-bottom:none}td:first-child,th:first-child{text-align:left}th:first-child{width:36%}td:nth-child(3){font-weight:650}
+.gain{color:var(--green)}.loss{color:var(--gold)}a,summary{color:var(--blue);cursor:pointer}
+details{margin-top:16px}code{overflow-wrap:anywhere}#help{font-size:13px}#job:empty{display:none}#results h3{margin-top:18px}
+@media(max-width:640px){main{padding:18px 12px}section{padding:14px}h1{font-size:24px}.tabs a{font-size:12px;padding:8px}td,th{padding:8px 4px;font-size:12px}.actions button,.actions label{width:100%}}

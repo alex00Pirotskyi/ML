@@ -32,15 +32,15 @@ class Version:
 
     @property
     def binary(self):
-        return self.mode != ""
+        return self.mode not in ("", "v11")
 
     @property
     def timed(self):
-        return self.mode in ("timed", "lite", "zero")
+        return self.mode in ("timed", "lite", "zero", "v11")
 
     @property
     def lite(self):
-        return self.mode in ("lite", "zero")
+        return self.mode in ("lite", "zero", "v11")
 
     @property
     def prefix(self):
@@ -59,7 +59,11 @@ V101 = Version("V10.1", "v10.1", "timed", TIMED_SCHEMA, TIMED_RUNS, TIMED_OBJECT
 V102 = Version(
     "V10.2", "v10.2", "lite", LITE_SCHEMA, LITE_RUNS, LITE_OBJECTIVE, "BINARY_REVISION 3", LITE_FEATURES
 )
-ALL = (V95, V10, V101, V102)
+V11 = Version(
+    "V11", "v11", "v11", "local-psd-regression-v11", "regression_runs_v11",
+    "quiet-hold-v11", "REGRESSION_REVISION 1", LITE_FEATURES,
+)
+ALL = (V95, V10, V101, V102, V11)
 EXPERIMENTAL = Version(
     "Experimental", "experimental", "zero", "local-psd-v10.2-zero-v1", "experimental_runs_v102",
     "zero-v1", "BINARY_REVISION 3", LITE_FEATURES,
@@ -69,6 +73,8 @@ BY_VIEW = {v.view: v for v in BY_MODE.values()}
 
 
 def resolve(binary, timed, lite=False):
+    if not binary and timed and lite:
+        return V11
     if (timed and not binary) or (lite and not timed):
         raise ValueError("Whole-hold selection requires a binary classifier")
     if lite:

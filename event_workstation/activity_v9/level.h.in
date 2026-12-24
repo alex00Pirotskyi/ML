@@ -1,0 +1,32 @@
+/* One causal envelope per electrode. The input is the regression output.
+ * Advance on fresh spectra only. A falling spectrum can shorten the decay. */
+typedef struct { float level, output, recent, rise, reported; } ma11_envelope;
+static inline float ma11_step(ma11_envelope *s,float raw,float change,float rise${args}){
+    float rate=${attack};
+    if(raw<s->level){
+        rate=${release};
+        if(change < -${fall} && raw < ${off}) rate=${fast};
+    }
+    s->level+=rate*(raw-s->level);
+    float limit=s->output>0.f ? ${off} : ${on};
+    float value=(s->level-${offset})*${gain};
+    s->output=s->level<limit || value<=0.f ? 0.f : value>1.f ? 1.f : value;
+    /* Track recent evidence independently of the slower gate. Limit stale
+     * high scores when power subsides. Both terms are monotone in their
+     * inputs. This cannot open the gate or increase the reported score. */
+    if(${tracking}>0.f){
+        float evidence=raw+${trend}*change;
+        evidence=evidence<0.f ? 0.f : evidence>1.f ? 1.f : evidence;
+        s->recent+=${tracking}*(evidence-s->recent);
+        float square=s->recent*s->recent;
+        float cap=${linear}*s->recent+${curve}*square*square
+                +.88f*s->output/(1.f+2.5f*s->output);
+        if(cap<s->output) s->output=cap;
+    }
+    /* Require sustained local power to start reporting activity. Once
+     * active, allow a long press to continue with less evidence. */
+    s->rise+=${rise_rate}*(rise-s->rise);
+    int allowed=${rise_rate}==0.f || s->reported>0.f || s->rise>${rise_db};
+    s->reported=allowed ? s->output : 0.f;
+    return s->reported;
+}

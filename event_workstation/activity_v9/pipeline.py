@@ -386,10 +386,9 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *,
         markers, skipped = timing.load_markers(m)
         replay = timing.prepare(m, a, v, markers, skipped=skipped)
 
-    if experimental:
+    if experimental or spec is versions.V11:
         if not spec.lite or not timed:
             raise ValueError("Experimental filtering needs V10.2 PSD features")
-        from . import zero
 
         # Freeze the exact review journal and file split used for this paired comparison.
         lp.atomic_json(folder / "reviews.json", rows)
@@ -402,6 +401,12 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *,
                 records=[[r[k] for k in columns] for r in m["records"]],
             ),
         )
+        if spec is versions.V11:
+            from . import regression
+
+            return regression.run(m, a, meta, x, v, plan, replay, folder, trials, progress)
+        from . import zero
+
         targets = dict(plan, target=train.binary_targets(plan["target"]))
         model, selection = zero.prepare(m, a, meta, x, v, targets, replay, folder, trials, progress)
         return zero.finish(m, a, meta, x, v, folder, model, selection, rows, progress)
@@ -433,7 +438,7 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *,
 
 
 ACTIONS = ("label", "train", "run", "binary-train", "binary-run", "pair-train", "pair-run",
-           "timed-train", "timed-run", "lite-train", "lite-run", "zero-train", "zero-run")
+           "timed-train", "timed-run", "lite-train", "lite-run", "zero-train", "zero-run", "v11-train", "v11-run")
 
 
 def execute(state, action, trials=DEFAULT_TRIALS):

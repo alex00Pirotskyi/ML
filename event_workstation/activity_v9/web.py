@@ -10,13 +10,13 @@ from ..activity_v8.web import register_jobs, register_review, Decision
 from . import ROOT, SCHEMA, DEFAULT_TRIALS, labels, data, versions
 
 WORKER = "event_workstation.activity_v9.pipeline"
-TABS = (("v10.2", "V10.2 Binary · PSD Lite"), ("experimental", "Experimental · Zero baseline"),
+TABS = (("v11", "V11 Regression"), ("v10.2", "V10.2 Binary · PSD Lite"), ("experimental", "Experimental · Zero baseline"),
         ("v10.1", "V10.1 Binary · Hold &amp; release"), ("v10", "V10 Binary"),
         ("v9", "V9.5 Regression"), ("compare", "V9.5 vs V10"))
 
 
 def render(view, no_auth, show_v2):
-    file = f"{view}.html" if view in ("compare", "experimental") else "page.html"
+    file = f"{view}.html" if view in ("compare", "experimental", "v11") else "page.html"
     template = render_page(ROOT / file, "/muscle-activity", no_auth, show_v2=show_v2)
     links = []
     for key, label in TABS:
@@ -48,6 +48,9 @@ def render(view, no_auth, show_v2):
         ),
     )
     html = template.body.decode()
+    if view in ("experimental", "v11"):
+        html = html.replace("{{training_css}}", (ROOT / "training.css").read_text())
+        html = html.replace("{{training_js}}", (ROOT / "training.js").read_text())
     for key, value in values.items():
         html = html.replace("{{" + key + "}}", str(value))
     return HTMLResponse(html)
@@ -100,6 +103,10 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
     def lite_page():
         return render("v10.2", no_auth, show_v2)
 
+    @app.get("/muscle-activity/v11", response_class=HTMLResponse)
+    def regression_page():
+        return render("v11", no_auth, show_v2)
+
     @app.get("/muscle-activity/experimental", response_class=HTMLResponse)
     def experimental_page():
         return render("experimental", no_auth, show_v2)
@@ -108,11 +115,13 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
     def comparison():
         return render("compare", no_auth, show_v2)
 
-    def history(directory):
+    def history(spec):
+        directory = spec.runs
+        has_reference = spec is not versions.EXPERIMENTAL and (spec.reference / "report.json").is_file()
         return [
             p.parent.name for p in sorted((state / directory).glob("*/report.json"), reverse=True)
             if RUN_ID.fullmatch(p.parent.name)
-        ] + ([] if directory == versions.EXPERIMENTAL.runs else ["reference"])
+        ] + (["reference"] if has_reference else [])
 
     def status(spec):
         job = lp.read_json(state / "job.json", dict(status="idle"))
@@ -134,14 +143,14 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
                 queue=len(queue),
                 priority_clips=sum("priority" in t for t in queue),
             )
-        return dict(job=job, snapshot=latest, runs=history(spec.runs),
+        return dict(job=job, snapshot=latest, runs=history(spec),
                     default_trials=DEFAULT_TRIALS)
 
     paired = "/api/muscle-activity/compare"
 
     @app.get(paired + "/status", dependencies=protected)
     def paired_status():
-        return dict(**status(versions.V95), binary_runs=history(versions.V10.runs))
+        return dict(**status(versions.V95), binary_runs=history(versions.V10))
 
     @app.get(paired, dependencies=protected)
     def comparison_data(regression: str, binary: str):
@@ -163,7 +172,7 @@ def register(app, directory, protected, no_auth, jobs, show_v2):
         def model_artifact(run: str, file: str):
             return artifact(run, file, spec)
 
-        if spec is versions.EXPERIMENTAL:
+        if spec in (versions.EXPERIMENTAL, versions.V11):
             register_jobs(app, route, protected, state, snapshot, jobs, spec.schema, WORKER,
                           ("run", "train"), trial_default=DEFAULT_TRIALS, job_prefix=spec.prefix)
             return

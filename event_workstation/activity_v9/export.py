@@ -28,11 +28,13 @@ static inline float ma10_probability(float x){
 """
 
 
-def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False, experimental=None):
+def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False, experimental=None, envelope=None):
     """Use export_plus scalar trees with only the local PSD adapter."""
     spec = versions.resolve(binary, timed, lite)
     names = encoder.names(lite)
-    if experimental is not None and not spec.lite:
+    if (spec is versions.V11) != (envelope is not None):
+        raise ValueError("V11 requires a fitted regression envelope")
+    if experimental is not None and spec is not versions.V102:
         raise ValueError("Paired experimental exports require the PSD Lite feature pool")
     if any(i < 0 or i >= len(names) for i in inputs):
         raise ValueError("Feature index outside activity schema")
@@ -58,7 +60,7 @@ def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False
     # The timestamp is the only non-reproducible line in export_plus.
     title = "V10 shared PSD binary" if binary else "V9 shared PSD regression"
     if timed:
-        title = f"{spec.label} shared PSD binary / whole-hold selection"
+        title = f"{spec.label} shared PSD binary / whole-hold selection" if binary else "V11 PSD regression / quiet and whole holds"
     generated = re.sub(r"(?m)^ \* Generated: .*?$", " * " + title, generated)
     indices = ",".join(map(str, inputs))
     version = 10 if binary else 9
@@ -66,6 +68,16 @@ def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False
              else "ma9_limit(lp_activity_predict_raw_score(input),0.f,1.f)")
     flag = state = step = accessor = ""
     kernel = encoder.kernel(lite) + (BINARY_LINK if binary else "")
+    target = BINARY_TARGET if binary else TARGET
+    if envelope is not None:
+        from . import level
+        version = 11
+        target = "graded-quiet-v11"
+        kernel += "\n" + level.kernel(envelope)
+        state = "    ma11_envelope activity;\n"
+        step = """            if(s->valid) s->cached=ma11_step(&s->activity,s->cached,f[7],f[23]);
+            else s->activity.level=s->activity.output=s->activity.recent=s->activity.rise=s->activity.reported=0.f;
+"""
     if experimental is not None:
         from . import zero_runtime
         flag = """/* Bench only. Both legacy entry points return the original V10.2 result.
@@ -152,7 +164,7 @@ static inline void lp_activity_predict_probabilities(const t_core *p_core,float 
 }
 %s#endif
 """ % (version, version, spec.schema, spec.features,
-       BINARY_TARGET if binary else TARGET, flag, version, spec.revision, size, generated,
+       target, flag, version, spec.revision, size, generated,
        kernel, state, indices, score, version, step, version, accessor))
     return size
 
@@ -166,6 +178,8 @@ def compile_stream(path, build, *, candidate=False):
 #include "LP_ACTIVITY.h"
 #if LP_ACTIVITY_RUNTIME_VERSION == 10
 #define lp_activity_v9_update lp_activity_v10_update
+#elif LP_ACTIVITY_RUNTIME_VERSION == 11
+#define lp_activity_v9_update lp_activity_v11_update
 #endif
 void run(unsigned n,const uint16_t *x,const uint8_t *reset,const uint8_t *counted,float *y,int16_t *pct) {
     t_core core={0};
@@ -215,6 +229,8 @@ PROBE = """
 #include "LP_ACTIVITY.h"
 #if LP_ACTIVITY_RUNTIME_VERSION == 10
 #define lp_activity_v9_update lp_activity_v10_update
+#elif LP_ACTIVITY_RUNTIME_VERSION == 11
+#define lp_activity_v9_update lp_activity_v11_update
 #endif
 uint8_t update(const t_core *core,float *scores,int counted,int reset){
     if(reset)lp_activity_reset();
@@ -223,7 +239,7 @@ uint8_t update(const t_core *core,float *scores,int counted,int reset){
 """
 
 
-def verify(folder, model, inputs, a, meta, idx, x, valid, *, binary=False):
+def verify(folder, model, inputs, a, meta, idx, x, valid, *, binary=False, envelope=None, change=None, rise=None):
     path = folder / "LP_ACTIVITY.h"
     margin = oracle.predict(model, x)
     scores = oracle.probability(margin) if binary else margin.clip(0, 1)
@@ -234,6 +250,9 @@ def verify(folder, model, inputs, a, meta, idx, x, valid, *, binary=False):
     raw = a["raw"][idx]
     reset = meta["reset"][idx]
     counted = meta["counted"][idx]
+    if envelope is not None:
+        from . import level
+        values = level.Stream(raw, reset, counted, valid, change, rise).apply(values, envelope)
     assert reset[0] and reset[1:][np.diff(idx) != 1].all()
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -262,7 +281,7 @@ def verify(folder, model, inputs, a, meta, idx, x, valid, *, binary=False):
         np.testing.assert_array_equal(p, q.repeat(2, axis=0))
         np.testing.assert_array_equal(run(raw, reset, counted)[0], y)
         size = previous.size(root, probe=PROBE)
-        field = replay.checks(run)
+        field = replay.checks(run, joint=True) if envelope is not None else replay.checks(run)
     trace = []
     for c in range(3):
         for score in (15, 39, 40, 75):
@@ -306,6 +325,9 @@ def validate(folder, *, binary=False, timed=False, lite=False):
     header = path.read_bytes()
     lines = header.decode().splitlines()
     spec = versions.resolve(binary, timed, lite)
+    if spec is versions.V11:
+        from . import regression
+        return regression.validate(folder)
     if timed:
         if (not binary or not isinstance(report, dict) or report.get("schema") != spec.schema
                 or not report["timing"]["development"]["events"]
