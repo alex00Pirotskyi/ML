@@ -11,7 +11,9 @@ python -m pip install -r event_workstation/requirements.txt
 make
 ```
 
-`make` pulls the current branch from origin with a fast-forward only. A failed pull leaves the server running. It stops all workstation servers launched by this user from this checkout, including a separate TAP server, and starts one combined server in the background on port 8765. Detached training jobs are left alone. The command prints the V11 page address when the new server is listening.
+`make` pulls the current branch from origin with a fast-forward only. A failed pull leaves the server running. It stops all workstation servers launched by this user from this checkout, including a separate TAP server, and starts one combined server in the background on port 8765. Detached training jobs are left alone. Wait for **Workstation ready**. From Windows, use the V11.1 link labeled **Open from another computer**. A browser on Windows treats `127.0.0.1` as the Windows machine itself.
+
+If the first update printed **Started: TAP F1 pipeline**, the old Makefile was already running when Git downloaded the new one. Run `make workstation` once in the updated checkout. Future starts need only `make`. The `make status` and `make stop` commands apply to training jobs. Check that you want to stop every listed training job before running `make stop`.
 
 - Use `make stop-workstation` to stop the web servers without restarting.
 - Use `tail -f logs/workstation.log` to watch the server log.

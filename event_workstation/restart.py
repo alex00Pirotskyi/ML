@@ -51,6 +51,26 @@ def stop(processes):
         raise SystemExit(f"Failed to stop workstation PIDs {[p.pid for p in pending]}")
 
 
+def show_links(lines):
+    """Put network links first and keep a remote user off the client's loopback."""
+    page = "muscle-activity/v11.1"
+    local = warning = None
+    network = False
+    for line in lines:
+        if line.startswith("Network address"):
+            network = True
+            print(line.rstrip().replace("Network address", "Open from another computer", 1) + page)
+        elif line.startswith("Browser on this machine"):
+            local = line.rstrip().split()[-1] + page
+        elif line.startswith("Open access."):
+            warning = line.rstrip()
+    remote = os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_CLIENT")
+    if local and not (network and remote):
+        print(f"On this server only  {local}")
+    if warning:
+        print(warning)
+
+
 def start(port):
     # Check ownership of the listener before announcing success. An unrelated
     # service on the same port must never be stopped or mistaken for this one.
@@ -76,11 +96,7 @@ def start(port):
                 print(f"Workstation ready on port {port} (PID {child.pid}). Log: {LOG}")
                 with LOG.open(errors="replace") as log:
                     log.seek(offset)
-                    for line in log:
-                        if line.startswith(("Network address", "Browser on this machine")):
-                            print(line.rstrip() + "muscle-activity/v11")
-                        elif line.startswith("Open access."):
-                            print(line.rstrip())
+                    show_links(log)
                 return
         if time.monotonic() >= deadline:
             stop([proc])

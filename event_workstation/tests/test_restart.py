@@ -54,3 +54,26 @@ def test_start_rejects_failed_bind(monkeypatch, tmp_path):
     monkeypatch.setattr(restart.psutil, "Process", Mock(return_value=Mock()))
     with pytest.raises(SystemExit, match="Startup failed"):
         restart.start(8765)
+
+
+def test_remote_start_shows_current_network_link_without_loopback(monkeypatch, capsys):
+    monkeypatch.setenv("SSH_CONNECTION", "192.0.2.9 12345 192.0.2.1 22")
+    restart.show_links([
+        "Browser on this machine  http://127.0.0.1:8767/\n",
+        "Network address (eth0)  http://192.0.2.1:8767/\n",
+        "Keep the tunnel open, then visit http://127.0.0.1:8767/ on Windows.\n",
+        "Open access. Anyone who can reach this port can run training.\n",
+    ])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [
+        "Open from another computer (eth0)  http://192.0.2.1:8767/muscle-activity/v11.1",
+        "Open access. Anyone who can reach this port can run training.",
+    ]
+
+
+@pytest.mark.parametrize("ssh", [True, False])
+def test_start_without_network_address_labels_local_link(monkeypatch, capsys, ssh):
+    monkeypatch.delenv("SSH_CLIENT", raising=False)
+    monkeypatch.setenv("SSH_CONNECTION", "remote" if ssh else "")
+    restart.show_links(["Browser on this machine  http://127.0.0.1:8765/\n"])
+    assert capsys.readouterr().out.strip() == "On this server only  http://127.0.0.1:8765/muscle-activity/v11.1"
