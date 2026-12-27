@@ -21,6 +21,7 @@ from . import (
     orientation,
     replay,
     soft,
+    stability,
     timing,
     train,
     versions,
@@ -79,6 +80,14 @@ def training_rows(m, a, meta, valid, plan):
                 & (np.abs(a["rise"][sl]) < 4.0)
             )
             good[1:] &= np.abs(np.diff(a["rise"][sl], axis=0)) < 2.5
+            if plan.get("refinement") is not None:
+                # Missing offline references leave z and rise identically zero.
+                # Do not manufacture quiet examples from them or from an
+                # isolated observation next to a transition or invalid window.
+                evidence = valid[sl].astype(bool) & (a["rise"][sl] != 0)
+                good &= evidence.sum(axis=0) >= 20
+                good[1:-1] &= good[:-2] & good[2:]
+                good[[0, -1]] = False
             yr[good] = 0.0
             quiet_added += int(good.sum())
         keep = (yr >= 0) & valid[sl].astype(bool)
@@ -180,6 +189,8 @@ def evaluation(a, meta, valid, events):
 
 
 def version(summary):
+    if "refinement" in summary:
+        return versions.V12
     return versions.V111 if "effort_counts" in summary else V11
 
 
@@ -188,6 +199,8 @@ def prepare(m, a, meta, x, valid, plan, events, folder, progress):
     sample, y, summary = training_rows(m, a, meta, valid, plan)
     if "effort_counts" in plan:
         summary["effort_counts"] = plan["effort_counts"]
+    if "refinement" in plan:
+        summary["refinement"] = plan["refinement"]
     fold = meta["fold"][sample // 3]
     sx = x.reshape(-1, x.shape[-1])[sample]
     stream = level.Stream(
@@ -314,7 +327,9 @@ def validation(a, meta, prepared):
     if "manual" in a:
         target[a["manual"][rows][positive]] = 1.0
 
-    bands = effort.Zones(events) if version(prepared["summary"]) is versions.V111 else None
+    spec = version(prepared["summary"])
+    bands = effort.Zones(events) if spec in (versions.V111, versions.V12) else None
+    stable = stability.Stability(events) if spec is versions.V12 else None
 
     def measure(pred, p):
         values = stream.apply(pred, p)
@@ -332,6 +347,12 @@ def validation(a, meta, prepared):
         if bands is not None:
             result["zones"] = bands.measure(q[at])
             result["loss"] = effort.objective(result["loss"], exp, g, result["zones"])
+        if stable is not None:
+            result["stability"] = stable.measure(q[at])
+            result["relaxed"] = effort.relaxed(exposure, q)
+            result["loss"] = stability.loss(
+                result["loss"], result["stability"], result["zones"], result["relaxed"]
+            )
         return result
 
     return measure
@@ -535,6 +556,8 @@ def refit(plan, meta, prepared, chosen, folder, progress):
         final={str(k): v.tolist() for k, v in final.items()},
         selected=inputs,
     )
+    if spec is versions.V12:
+        rfe["recipes"] = prepared["recipes"]
     lp.atomic_json(folder / "rfe_report.json", rfe)
     progress(f"{spec.label} · refit selected regression", 0, 1)
     model = d.fit(sx[:, inputs], p, train.threads())
@@ -602,15 +625,17 @@ def score_test(m, a, meta, valid, idx, q, field, folder, progress, current=V11):
         150: events,
         **{hz: timing.Replay(events.windows, a["t"], events.excluded, hz) for hz in (46, 50)},
     }
-    compared = (
-        (versions.V102, V11, current) if current is versions.V111 else (versions.V95, versions.V102, V11)
-    )
+    compared = {
+        V11: (versions.V95, versions.V102, V11),
+        versions.V111: (versions.V102, V11, versions.V111),
+        versions.V12: (V11, versions.V111, versions.V12),
+    }[current]
     for step, spec in enumerate(compared, 1):
-        progress("Compare exported regression and binary headers", step, 3)
+        progress("Compare exported activity headers", step, 3)
         where = folder if spec is current else spec.reference
         header = where / "LP_ACTIVITY.h"
         if spec is not current:
-            export.validate(where, binary=spec.binary, timed=spec.timed, lite=spec.lite)
+            export.validate(where, binary=spec.binary, timed=spec.timed, lite=spec.lite, graded=spec is versions.V111)
         with TemporaryDirectory() as tmp:
             run = export.compile_stream(header, Path(tmp))
             if spec is current:
@@ -625,8 +650,11 @@ def score_test(m, a, meta, valid, idx, q, field, folder, progress, current=V11):
             loc = idx.searchsorted(e.frames)
             np.testing.assert_array_equal(idx[loc], e.frames)
             scores[str(hz)] = duration_checks(e, out[loc])
-            if current is versions.V111:
+            if current in (versions.V111, versions.V12):
                 scores[str(hz)]["zones"] = effort.Zones(e).measure(out[loc])
+            if current is versions.V12:
+                scores[str(hz)]["stability"] = stability.Stability(e).measure(out[loc])
+                scores[str(hz)]["hold_poses"] = stability.by_pose(e, out[loc])
         comparisons[spec.view] = dict(
             header_sha256=sha256(header.read_bytes()).hexdigest(),
             poses=poses,
@@ -635,15 +663,21 @@ def score_test(m, a, meta, valid, idx, q, field, folder, progress, current=V11):
             other_rates={k: scores[k] for k in ("46", "50")},
             simulated_60s=extended,
         )
-        if current is versions.V111:
+        if current in (versions.V111, versions.V12):
             comparisons[spec.view]["relaxed"] = effort.relaxed(exposure, out)
+        if current is versions.V12 and spec is versions.V111:
+            comparisons[spec.view]["changes_in_v12"] = stability.changes(out, q)
     return comparisons
 
 
-def finish(m, a, meta, x, valid, plan, prepared, chosen, folder, trials, progress):
+def finish(m, a, meta, x, valid, plan, prepared, chosen, folder, trials, progress, *, calibration=None):
     spec = version(prepared["summary"])
     graded = spec is versions.V111
-    calibration = calibrate(a, meta, x, prepared, chosen, progress)
+    stable = spec is versions.V12
+    if stable != (calibration is not None):
+        raise ValueError("Missing or unexpected V12 validation results")
+    if calibration is None:
+        calibration = calibrate(a, meta, x, prepared, chosen, progress)
     model, inputs = refit(plan, meta, prepared, calibration, folder, progress)
     p = calibration["params"]
     selection = dict(
@@ -660,7 +694,7 @@ def finish(m, a, meta, x, valid, plan, prepared, chosen, folder, trials, progres
     )
     lp.atomic_json(folder / "selection.json", selection)
     progress(f"{spec.label} · export LP_ACTIVITY.h and verify C predictions", 0, 1)
-    payload = export.write_header(folder, model, inputs, timed=True, lite=True, envelope=p, graded=graded)
+    payload = export.write_header(folder, model, inputs, timed=True, lite=True, envelope=p, graded=graded, stable=stable)
     model.booster_.save_model(str(folder / "model.txt"))
     if selection != lp.read_json(folder / "selection.json"):
         raise ValueError(f"{spec.label} settings changed after selection")
@@ -724,7 +758,7 @@ def validate(folder, spec=V11):
     chosen = report["chosen"]
     indices = model["inputs"]
     if (
-        spec not in (V11, versions.V111)
+        spec not in (V11, versions.V111, versions.V12)
         or report["schema"] != spec.schema
         or model["schema"] != spec.schema
         or report["objective"] != spec.objective
@@ -738,10 +772,19 @@ def validate(folder, spec=V11):
         or report["parity"]["integer_mismatches"] != 0
         or report["frames"] <= 0
         or report["parity"]["header_sha256"] != sha256(header).hexdigest()
-        or b"#define LP_ACTIVITY_RUNTIME_VERSION 11" not in lines
+        or f"#define LP_ACTIVITY_RUNTIME_VERSION {12 if spec is versions.V12 else 11}".encode() not in lines
         or f"#define LP_ACTIVITY_{spec.revision}".encode() not in lines
         or b"ma11_step(&s->activity" not in header
         or b"LP_ACTIVITY_ZERO_CANDIDATE" in header
+        or (spec is versions.V12 and (
+            b"lp_activity_v12_update(" not in header
+            or "steady" not in model["envelope"]
+            or report["models"]["v12"]["header_sha256"] != report["parity"]["header_sha256"]
+            or (report["sampling"]["refinement"] is not None) != chosen["params"]["refine"]
+            or report["calibration"]["groups"] != chosen["groups"]
+            or report["calibration"]["exposure"] != chosen["exposure"]
+            or report["calibration"]["loss"] > chosen["loss"] + 1e-7
+        ))
         or report["tree_bytes"] != model["model_bytes"]
         or not 0 < report["tree_bytes"] <= train.TREE_BUDGET
         or (arm["verified"] and not 0 < arm["linked_bytes"] <= train.MAX_BYTES)

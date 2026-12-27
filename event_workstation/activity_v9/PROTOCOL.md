@@ -1,4 +1,4 @@
-# V9.5 through V11.1 activity protocol
+# V9.5 through V12 activity protocol
 
 ## Split and evaluation labels
 
@@ -15,7 +15,7 @@ The original ACTIVE target is `p = 1 - exp(-max(z, 0) / 2)`, where z is the loca
 3. Allow one or two UNCERTAIN samples between two ACTIVE observations on each side when the inner flanks are at most 75 ms apart. Require multi-band support and z of at least 0.45 for each dip sample. Use p when the sustained rule did not already apply.
 4. Neither rule can cross a gap, manual decision, invalid observation, REST or artifact. Exclude diagnostic and presumed quiet protocols from automatic refinement. With no spectrum counter, a neighboring electrode changing alone cannot establish fresh local evidence.
 
-The offline windows can see later samples in the same file. The exported C encoder remains causal and adds no lookahead or smoothing delay. Its 100 features include local rise, normalized PSD, band contrasts, differences and normalized changes at lags 1, 2, 4 and 8, and statistics over 3, 5 and 9 fresh spectra.
+The offline windows can see later samples in the same file. The exported C encoder uses only current and past samples. Later versions smooth the regression output, which can add response delay. Its 100 features include local rise, normalized PSD, band contrasts, differences and normalized changes at lags 1, 2, 4 and 8, and statistics over 3, 5 and 9 fresh spectra.
 
 ## Selection and fit
 
@@ -178,3 +178,19 @@ Use the V11 file-only RFE and regression workflow. The first trial starts from t
 On the winner's out-of-fold development predictions, run the V11 operating-point checks and then test one fixed scale per model. Use the existing smoothed local PSD rise and regression score in the [firmware mapping](effort.h.in). Evaluate low anchors of 2–8 dB, high anchors of 12–20 dB and seven blend weights from 0.50 to 0.90. Keep the original readout unless a candidate lowers loss. Prefer fewer cue medians outside their requested zones, then minimize loss plus 0.1 times the miss rate in the least accurate active zone. Reject any change to the activation, quiet or release metrics during this scale step. The model and thresholds learned in earlier steps can still differ from V11.
 
 Export revision 2 of the V11 runtime with the chosen constants. No new state, orientation input or gesture input is needed. Compare with the bundled V11 and V10.2 on the same historical files. The historical set was inspected during development. Measure performance on fresh recordings before treating the zones as reliable for a specific wearer.
+
+## V12 hold stability
+
+Use V11.1 as an explicit control. Build two training recipes on folds 1–4. Keep the V11.1 labels for the control. For the alternative, use the following rules.
+
+1. Within confirmed soft, mid and strong holds, exclude the first and last 300 ms. Keep automatic local rest at zero but remove the extra sampling quota and weight for a supposed release on that channel. Preserve manual decisions, invalid samples and gaps.
+2. Only change an automatic positive target with positive local rise and a five-observation run of supported targets on that electrode. For recordings without a counter each spectrum must have changed. Require the run to span 40–180 ms. Move the central label halfway towards the five-point median by at most 0.075. The symmetric window is for offline labels only.
+3. For additional quiet targets, require at least 20 valid observations with nonzero rise on that channel and retain only the interiors of contiguous eligible runs. This screening cannot verify electrode contact.
+
+Fit recursive feature elimination separately for each recipe on the training files in each split. Trial 1 refits the published V11.1 settings. Trial 2 swaps only the label recipe. The next six trials test active smoothing, stricter gate entry and an alternative response on each recipe. The remaining Optuna trials search both recipes. Each trial evaluates the deployed strength mapping including the zone coefficients. The prior V11.1 search set its zone scale after choosing a trial.
+
+The V12 [objective](stability.py) adds the following costs to the four-zone loss. For the strongest score, measure absolute point change over approximately 100 ms within each hold interior and the fraction of holds containing a continuous gap below 25 for at least 100 ms. Average within holds, then files. Weight mid and strong by 0.4 each and soft by 0.2. Also charge for quiet excursions to 50 or higher and typical effort outside each intended zone. Score coverage and survival alongside fluctuations so a flat zero signal gets penalized. Compare each candidate with trial 1 on identical validation files and penalize regressions in quiet, timing, orientation and holds beyond the tolerances in `penalty`. These are soft penalties. Loss values across different versions have different meanings.
+
+After selection, calibrate only the strength mapping and smoothing of the winning validation predictions. Require a lower loss and improved scale rank, with identical exposure and hold decisions. When both previous and current levels reach 0.25, use weight `steady / (1 + 12 × delta²)` on the last reported level. Otherwise pass the current reading straight through. No lookahead or extra state is required. A change in effort inside the active range can take longer to settle. The release gate does not wait for this filter.
+
+Freeze selection before evaluating the historical test fold. Compare compiled V11, V11.1 and V12 scores. Count changed zero, ≤10, ≥25, ≥50 and ≥75 decisions over valid electrode observations on fold 0. The 46, 50 and 150 Hz replays use the latest available recorded sample. They cannot reconstruct intermediate spectra or establish physical release latency. See the [evaluation](V12_RESEARCH.md) for transfer limits.

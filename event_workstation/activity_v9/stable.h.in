@@ -1,0 +1,8 @@
+    /* Dampen small fluctuations only inside the active band. Crossing
+     * either way bypasses this filter, including every release sample. */
+    if(${steady}>0.f && prior>=.25f && s->reported>=.25f){
+        float delta=prior-s->reported;
+        float magnitude=delta<0.f ? -delta : delta;
+        float keep=${steady}/(1.f+12.f*magnitude*magnitude);
+        s->reported+=keep*delta;
+    }

@@ -47,12 +47,20 @@ def coefficients(p, *, full=False):
             zone_low=p.get("zone_low", 0.0),
             zone_high=p.get("zone_high", 1.0),
         )
+    if full or "steady" in p:
+        values.update(steady=p.get("steady", 0.0), confirmed=float(p.get("confirmed", False)))
     return values
 
 
 def kernel(p=None):
     grading = (ROOT / "effort.h.in").read_text() if p is None or "zone_mix" in p else ""
-    source = Template((ROOT / "level.h.in").read_text().replace("${grading}", grading))
+    stable = p is None or "steady" in p
+    prior = "    float prior=s->reported;\n" if stable else ""
+    gate = "(${confirmed}>0.f ? prior : s->output)" if stable else "s->output"
+    if stable:
+        grading += (ROOT / "stable.h.in").read_text()
+    source = Template((ROOT / "level.h.in").read_text()
+                      .replace("${prior}", prior).replace("${gate}", gate).replace("${grading}", grading))
     if p is None:
         values = {k: f"cfg[{i}]" for i, k in enumerate(coefficients(dict.fromkeys(RANGES, 1.0), full=True))}
         return source.substitute(args=",const float *cfg", **values)

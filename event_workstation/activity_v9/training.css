@@ -22,6 +22,9 @@ details{margin-top:16px}code{overflow-wrap:anywhere}#help{font-size:13px}#job:em
 #zone-chart{display:grid;grid-template-columns:1fr .9fr repeat(4,1.5fr);gap:5px;margin:10px 0}
 #zone-chart>div{display:flex;align-items:center;justify-content:center;min-height:43px;border-radius:6px;white-space:pre-line;text-align:center;font-size:14px}
 #zone-chart .cue,#zone-chart .band-head:first-child{justify-content:start}
+#zone-chart .cue{flex-direction:column;align-items:flex-start;justify-content:center;text-align:left}
+#zone-chart .cue small{font-size:11px;line-height:1.3}
+@media(max-width:600px){#zone-chart .cue small{font-size:10px}}
 #zone-chart .band-head{color:var(--tone,var(--muted));font-size:13px}
 #zone-chart .band-0{--tone:#a7bacb}#zone-chart .band-1{--tone:#82e5bd}
 #zone-chart .band-2{--tone:#ffd287}#zone-chart .band-3{--tone:#ffa09a}

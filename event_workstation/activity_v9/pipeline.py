@@ -362,9 +362,9 @@ def finish(root, folder, m, a, meta, rows, x, v, y, study, fitted, progress=prin
 
 
 def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *,
-              binary=False, pair_folder=None, timed=False, lite=False, experimental=False, graded=False):
+              binary=False, pair_folder=None, timed=False, lite=False, experimental=False, graded=False, stable=False):
     """Freeze reviews and compute feature and label arrays once for a paired run."""
-    spec = versions.resolve(binary, timed, lite, graded=graded)
+    spec = versions.resolve(binary, timed, lite, graded=graded, stable=stable)
     if timed and pair_folder is not None:
         raise ValueError("Choose one whole-hold training job")
     m, a = labels.load(root)
@@ -386,7 +386,7 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *,
         markers, skipped = timing.load_markers(m)
         replay = timing.prepare(m, a, v, markers, skipped=skipped)
 
-    if experimental or spec in (versions.V11, versions.V111):
+    if experimental or spec in (versions.V11, versions.V111, versions.V12):
         if not spec.lite or not timed:
             raise ValueError("Experimental filtering needs V10.2 PSD features")
 
@@ -401,12 +401,16 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *,
                 records=[[r[k] for k in columns] for r in m["records"]],
             ),
         )
-        if spec in (versions.V11, versions.V111):
+        if spec in (versions.V11, versions.V111, versions.V12):
             from . import effort, regression
 
-            if graded:
-                progress("V11.1 · label confirmed hold interiors", 0, 1)
+            if graded or stable:
+                progress(f"{spec.label} · label confirmed hold interiors", 0, 1)
                 plan = effort.relabel(m, a, plan, v, replay)
+            if stable:
+                from . import v12
+
+                return v12.run(m, a, meta, x, v, plan, replay, folder, trials, progress)
             return regression.run(m, a, meta, x, v, plan, replay, folder, trials, progress)
         from . import zero
 
@@ -441,7 +445,7 @@ def run_train(root, folder, rows, progress=print, trials=DEFAULT_TRIALS, *,
 
 
 ACTIONS = ("label", "train", "run", "binary-train", "binary-run", "pair-train", "pair-run",
-           "timed-train", "timed-run", "lite-train", "lite-run", "zero-train", "zero-run", "v11-train", "v11-run", "v111-train", "v111-run")
+           "timed-train", "timed-run", "lite-train", "lite-run", "zero-train", "zero-run", "v11-train", "v11-run", "v111-train", "v111-run", "v12-train", "v12-run")
 
 
 def execute(state, action, trials=DEFAULT_TRIALS):
@@ -484,7 +488,7 @@ def execute(state, action, trials=DEFAULT_TRIALS):
             pair_folder = state / versions.V10.runs / job if mode == "pair" else None
             run_train(root, folder, rows, progress, trials, binary=spec.binary, pair_folder=pair_folder,
                       timed=spec.timed, lite=spec.lite, experimental=spec is versions.EXPERIMENTAL,
-                      graded=spec is versions.V111)
+                      graded=spec is versions.V111, stable=spec is versions.V12)
         progress("Finished", 1, 1, "done")
     except Exception as exc:
         progress(str(exc), 0, 1, "failed")

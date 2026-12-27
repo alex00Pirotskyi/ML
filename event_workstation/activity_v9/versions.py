@@ -32,15 +32,15 @@ class Version:
 
     @property
     def binary(self):
-        return self.mode not in ("", "v11", "v111")
+        return self.mode not in ("", "v11", "v111", "v12")
 
     @property
     def timed(self):
-        return self.mode in ("timed", "lite", "zero", "v11", "v111")
+        return self.mode in ("timed", "lite", "zero", "v11", "v111", "v12")
 
     @property
     def lite(self):
-        return self.mode in ("lite", "zero", "v11", "v111")
+        return self.mode in ("lite", "zero", "v11", "v111", "v12")
 
     @property
     def prefix(self):
@@ -67,7 +67,11 @@ V111 = Version(
     "V11.1", "v11.1", "v111", "local-psd-regression-v111", "regression_runs_v111",
     "four-zones-v111", "REGRESSION_REVISION 2", LITE_FEATURES,
 )
-ALL = (V95, V10, V101, V102, V11, V111)
+V12 = Version(
+    "V12", "v12", "v12", "local-psd-regression-v12", "regression_runs_v12",
+    "steady-holds-v12", "REGRESSION_REVISION 1", LITE_FEATURES,
+)
+ALL = (V95, V10, V101, V102, V11, V111, V12)
 EXPERIMENTAL = Version(
     "Experimental", "experimental", "zero", "local-psd-v10.2-zero-v1", "experimental_runs_v102",
     "zero-v1", "BINARY_REVISION 3", LITE_FEATURES,
@@ -76,7 +80,11 @@ BY_MODE = {v.mode: v for v in (*ALL, EXPERIMENTAL)}
 BY_VIEW = {v.view: v for v in BY_MODE.values()}
 
 
-def resolve(binary, timed, lite=False, *, graded=False):
+def resolve(binary, timed, lite=False, *, graded=False, stable=False):
+    if stable:
+        if graded or binary or not timed or not lite:
+            raise ValueError("V12 requires PSD regression")
+        return V12
     if graded:
         if binary or not timed or not lite:
             raise ValueError("Four zones require V11 PSD regression")

@@ -66,7 +66,7 @@ def test_remote_start_shows_current_network_link_without_loopback(monkeypatch, c
     ])
     lines = capsys.readouterr().out.splitlines()
     assert lines == [
-        "Open from another computer (eth0)  http://192.0.2.1:8767/muscle-activity/v11.1",
+        "Open from another computer (eth0)  http://192.0.2.1:8767/muscle-activity/v12",
         "Open access. Anyone who can reach this port can run training.",
     ]
 
@@ -76,4 +76,4 @@ def test_start_without_network_address_labels_local_link(monkeypatch, capsys, ss
     monkeypatch.delenv("SSH_CLIENT", raising=False)
     monkeypatch.setenv("SSH_CONNECTION", "remote" if ssh else "")
     restart.show_links(["Browser on this machine  http://127.0.0.1:8765/\n"])
-    assert capsys.readouterr().out.strip() == "On this server only  http://127.0.0.1:8765/muscle-activity/v11.1"
+    assert capsys.readouterr().out.strip() == "On this server only  http://127.0.0.1:8765/muscle-activity/v12"

@@ -1,6 +1,6 @@
-# Muscle activity · V11.1, V11, V10.2, V10.1, V10 and V9.5
+# Muscle activity · V12, V11.1, V11, V10.2, V10.1, V10 and V9.5
 
-V11.1 adds four effort zones to V11. V11 trains a continuous per-electrode regression model for relaxed readings, uninterrupted holds and timely releases. V10.2 adds five PSD-based `cload_lite` candidates to the V10.1 workflow. V10.1 selects a binary classifier for whole holds and timely releases. V10 selects a binary classifier on local activity and orientation. V9.5 trains a LightGBM regressor for graded activity evidence. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
+V12 evaluates stability inside each effort zone and compares two labeling strategies. V11.1 adds four effort zones to V11. V11 trains a continuous per-electrode regression model for relaxed readings, uninterrupted holds and timely releases. V10.2 adds five PSD-based `cload_lite` candidates to the V10.1 workflow. V10.1 selects a binary classifier for whole holds and timely releases. V10 selects a binary classifier on local activity and orientation. V9.5 trains a LightGBM regressor for graded activity evidence. Each electrode gets its own 0–1 score from its own raw PSD history. A higher score indicates stronger evidence of activity. The score is uncalibrated and does not measure force. The model has no FIT CHECK, TAP, gesture state, neighboring electrode, waveform length or IMU input.
 
 ## Train from the workstation
 
@@ -8,6 +8,16 @@ From the repository root, install the [workstation requirements](../requirements
 
     python -m pip install -r event_workstation/requirements.txt
     python -m event_workstation
+
+### V12 hold stability
+
+Run `make` in the activated server environment for the latest code. Open the printed network link from another computer, or [V12 Hold stability](http://127.0.0.1:8765/muscle-activity/v12) from the server itself. Choose **Bundled V12 · 400 trials** to download [LP_ACTIVITY.h](v12_reference/LP_ACTIVITY.h) immediately. Check for `LP_ACTIVITY_RUNTIME_VERSION 12` and `LP_ACTIVITY_REGRESSION_REVISION 1`.
+
+**Train V12 from snapshot** reuses the same review journal and source files. Choose **Rebuild & train V12** if the source files changed. Keep the original PSD files available for pointer replay. Each run goes into `lp_activity_v9/regression_runs_v12`. V11.1 remains selectable on its own page.
+
+The [research and validation report](V12_RESEARCH.md) explains the [label comparison](v12_reference/rfe_report.json), [400 trials](v12_reference/trials.json), [selection](v12_reference/selection.json), [firmware replay](v12_reference/report.json) and further tests on the band. The [protocol](PROTOCOL.md#v12-hold-stability) documents the new loss.
+
+Use `lp_activity_predict_probabilities(&m_feat_core, activity)` as before. If firmware knows when new spectra arrive, `lp_activity_v12_update(&m_feat_core, counted, activity)` returns validity bits. Set `counted` only on a counter-confirmed fresh triplet. The V11 counter-aware function is an alias. Call `lp_activity_reset()` in the same translation unit after a refit, reconnect, startup or PSD gap over 150 ms. Keep the hand relaxed for 32 fresh spectra. Detect stale data in the caller. Duplicate inputs can return the last score until reset. Build with `-ffp-contract=off` and fast math disabled.
 
 ### V11.1 four zones
 

@@ -8,7 +8,7 @@ static inline float ma11_step(ma11_envelope *s,float raw,float change,float rise
         if(change < -${fall} && raw < ${off}) rate=${fast};
     }
     s->level+=rate*(raw-s->level);
-    float limit=s->output>0.f ? ${off} : ${on};
+${prior}    float limit=${gate}>0.f ? ${off} : ${on};
     float value=(s->level-${offset})*${gain};
     s->output=s->level<limit || value<=0.f ? 0.f : value>1.f ? 1.f : value;
     /* Track recent evidence independently of the slower gate. Limit stale

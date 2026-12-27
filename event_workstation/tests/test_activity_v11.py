@@ -28,7 +28,7 @@ def workstation(directory, no_auth=True):
     return TestClient(app)
 
 
-@pytest.mark.parametrize("spec", [versions.V11, versions.V111])
+@pytest.mark.parametrize("spec", [versions.V11, versions.V111, versions.V12])
 def test_v11_training_replay_and_integrity(tmp_path, monkeypatch, spec):
     api = f"/api/muscle-activity/{spec.view}/"
     monkeypatch.setenv("LP_ACTIVITY_THREADS", "1")
@@ -71,8 +71,16 @@ def test_v11_training_replay_and_integrity(tmp_path, monkeypatch, spec):
     assert report["parity"]["arm"].get("linked_bytes", 0) <= 20480
     log = lp.read_json(folder / "trials.json")
     assert report["chosen"] == min(log["completed"], key=lambda r: r["loss"])
-    if spec is versions.V111:
-        assert set(report["models"]) == {"v10.2", "v11", "v11.1"}
+    if spec in (versions.V111, versions.V12):
+        if spec is versions.V12:
+            assert set(report["models"]) == {"v11", "v11.1", "v12"}
+            assert log["completed"][0]["params"]["refine"] is False
+            assert log["completed"][1]["params"]["refine"] is True
+            assert all("stability" in model["timing"] for model in report["models"].values())
+            with pytest.raises(ValueError):
+                regression.validate(folder, versions.V111)
+        else:
+            assert set(report["models"]) == {"v10.2", "v11", "v11.1"}
         assert "effort_counts" in report["sampling"]
         with pytest.raises(ValueError):
             regression.validate(folder, versions.V11)
@@ -267,14 +275,15 @@ def test_duration_checks_separate_one_active_electrode_from_early_release():
     assert regression.duration_checks(events, q)["groups"]["mid"]["gaps_100ms"] == 1
 
 
-@pytest.mark.parametrize("spec", [versions.V11, versions.V111])
+@pytest.mark.parametrize("spec", [versions.V11, versions.V111, versions.V12])
 def test_v11_reference_scores_and_folds(tmp_path, spec):
     from event_workstation.activity_v9 import data, encoder, export, train
 
+    stable = spec is versions.V12
     graded = spec is versions.V111
     api = f"/api/muscle-activity/{spec.view}/"
     root = spec.reference
-    header = export.validate(root, timed=True, lite=True, graded=graded).read_bytes()
+    header = export.validate(root, timed=True, lite=True, graded=graded, stable=stable).read_bytes()
     assert b"lp_activity_predict_probabilities(" in header and b"lp_activity_v11_update(" in header
     assert b"Task: REGRESSOR" in header
     assert b"fit_check" not in header.lower() and b"lp_activity_get_zero_candidate" not in header
@@ -284,13 +293,27 @@ def test_v11_reference_scores_and_folds(tmp_path, spec):
     assert r["chosen"] == min(original, key=lambda x: x["loss"])
     for row in original:
         score = regression.score(**{k: row[k] for k in ("exposure", "groups", "worst", "poses", "mae")})
-        if graded:
+        if graded or stable:
             score = effort.objective(score, row["exposure"], row["groups"], row["zones"])
+        if stable:
+            from event_workstation.activity_v9 import stability
+            score = stability.loss(score, row["stability"], row["zones"], row["relaxed"])
+            assert row["penalty"] == pytest.approx(stability.penalty(row, original[0]))
+            score += row["penalty"]
         assert row["loss"] == pytest.approx(score)
     assert r["calibration"]["loss"] <= r["chosen"]["loss"] + 1e-7
     original, final = r["chosen"], r["calibration"]
-    if graded:
-        assert original["groups"] == final["groups"] and original["exposure"] == final["exposure"]
+    if graded or stable:
+        if graded:
+            assert original["groups"] == final["groups"] and original["exposure"] == final["exposure"]
+        if stable:
+            assert b"lp_activity_v12_update(" in header
+            assert r["parity"]["arm"]["verified"]
+            assert final["penalty"] <= original["penalty"]
+            assert final["groups"] == original["groups"] and final["exposure"] == original["exposure"]
+            assert all(final["decisions"][k] == 0 for k in ("active", "release", "exact_zero"))
+            assert 0 < r["models"]["v11.1"]["changes_in_v12"]["valid"] <= r["frames"] * 3
+            assert final["exposure"]["quiet"]["zero"] >= original["exposure"]["quiet"]["zero"]
         for result in r["models"].values():
             quiet = result["exposure"]["quiet"]
             assert result["relaxed"]["fractions"][0] == pytest.approx(1 - quiet["high"])
@@ -307,6 +330,11 @@ def test_v11_reference_scores_and_folds(tmp_path, spec):
     assert tuple(rfe["feature_names"]) == encoder.LITE_NAMES
     assert set(rfe["by_validation_fold"]) == {"1", "2", "3", "4"}
     assert rfe["selected"] == r["inputs"]
+    if stable:
+        assert set(rfe["recipes"]) == {"original", "refined"}
+        key = "refined" if original["params"]["refine"] else "original"
+        assert rfe["recipes"][key]["sampling"] == r["sampling"]
+        assert rfe["recipes"][key]["by_validation_fold"] == rfe["by_validation_fold"]
     manifest = lp.read_json(root / "manifest.json")
     assert r["snapshot"] == manifest["id"]
     files = [dict(zip(manifest["columns"], rec)) for rec in manifest["records"]]

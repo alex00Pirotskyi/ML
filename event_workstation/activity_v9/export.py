@@ -28,11 +28,11 @@ static inline float ma10_probability(float x){
 """
 
 
-def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False, experimental=None, envelope=None, graded=False):
+def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False, experimental=None, envelope=None, graded=False, stable=False):
     """Use export_plus scalar trees with only the local PSD adapter."""
-    spec = versions.resolve(binary, timed, lite, graded=graded)
+    spec = versions.resolve(binary, timed, lite, graded=graded, stable=stable)
     names = encoder.names(lite)
-    if (spec in (versions.V11, versions.V111)) != (envelope is not None):
+    if (spec in (versions.V11, versions.V111, versions.V12)) != (envelope is not None):
         raise ValueError("V11 requires a fitted regression envelope")
     if experimental is not None and spec is not versions.V102:
         raise ValueError("Paired experimental exports require the PSD Lite feature pool")
@@ -71,12 +71,20 @@ def write_header(folder, model, inputs, *, binary=False, timed=False, lite=False
     target = BINARY_TARGET if binary else TARGET
     if envelope is not None:
         from . import level
-        version = 11
+        version = 12 if stable else 11
         target = "effort-zones-v111" if graded else "graded-quiet-v11"
+        if stable:
+            target = "steady-holds-v12"
         kernel += "\n" + level.kernel(envelope)
         state = "    ma11_envelope activity;\n"
         step = """            if(s->valid) s->cached=ma11_step(&s->activity,s->cached,f[7],f[23]);
             else s->activity.level=s->activity.output=s->activity.recent=s->activity.rise=s->activity.reported=0.f;
+"""
+    if stable:
+        accessor = """/* Existing counter-aware V11 integrations can keep their call. */
+static inline uint8_t lp_activity_v11_update(const t_core *core,int counted,float out[3]){
+    return lp_activity_v12_update(core,counted,out);
+}
 """
     if experimental is not None:
         from . import zero_runtime
@@ -105,7 +113,7 @@ static inline uint8_t lp_activity_get_zero_candidate(float out[LP_ACTIVITY_NUM_O
     path.write_text("""#ifndef LP_ACTIVITY_V%d_H
 #define LP_ACTIVITY_V%d_H
 /* %s / %s / %s
- * Experimental local activation evidence. Uncalibrated. Raw PSD before centering.
+ * %s Raw PSD before centering.
  * Reset in the same translation unit on startup, refit, reconnect or gap >150 ms.
  * Warmup and invalid spectra return zero. Use validity bits to distinguish these.
  * Compile with -ffp-contract=off and without fast-math for reproducible scores. */
@@ -164,7 +172,8 @@ static inline void lp_activity_predict_probabilities(const t_core *p_core,float 
 }
 %s#endif
 """ % (version, version, spec.schema, spec.features,
-       target, flag, version, spec.revision, size, generated,
+       target, "Per-channel activity estimate. Not a force measurement." if stable else
+       "Experimental local activation evidence. Uncalibrated.", flag, version, spec.revision, size, generated,
        kernel, state, indices, score, version, step, version, accessor))
     return size
 
@@ -180,6 +189,8 @@ def compile_stream(path, build, *, candidate=False):
 #define lp_activity_v9_update lp_activity_v10_update
 #elif LP_ACTIVITY_RUNTIME_VERSION == 11
 #define lp_activity_v9_update lp_activity_v11_update
+#elif LP_ACTIVITY_RUNTIME_VERSION == 12
+#define lp_activity_v9_update lp_activity_v12_update
 #endif
 void run(unsigned n,const uint16_t *x,const uint8_t *reset,const uint8_t *counted,float *y,int16_t *pct) {
     t_core core={0};
@@ -231,6 +242,8 @@ PROBE = """
 #define lp_activity_v9_update lp_activity_v10_update
 #elif LP_ACTIVITY_RUNTIME_VERSION == 11
 #define lp_activity_v9_update lp_activity_v11_update
+#elif LP_ACTIVITY_RUNTIME_VERSION == 12
+#define lp_activity_v9_update lp_activity_v12_update
 #endif
 uint8_t update(const t_core *core,float *scores,int counted,int reset){
     if(reset)lp_activity_reset();
@@ -318,14 +331,14 @@ def verify(folder, model, inputs, a, meta, idx, x, valid, *, binary=False, envel
     )
 
 
-def validate(folder, *, binary=False, timed=False, lite=False, graded=False):
+def validate(folder, *, binary=False, timed=False, lite=False, graded=False, stable=False):
     report = lp.read_json(folder / "report.json")
     model = lp.read_json(folder / "model.json")
     path = folder / "LP_ACTIVITY.h"
     header = path.read_bytes()
     lines = header.decode().splitlines()
-    spec = versions.resolve(binary, timed, lite, graded=graded)
-    if spec in (versions.V11, versions.V111):
+    spec = versions.resolve(binary, timed, lite, graded=graded, stable=stable)
+    if spec in (versions.V11, versions.V111, versions.V12):
         from . import regression
         return regression.validate(folder, spec)
     if timed:

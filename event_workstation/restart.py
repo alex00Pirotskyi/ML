@@ -53,7 +53,7 @@ def stop(processes):
 
 def show_links(lines):
     """Put network links first and keep a remote user off the client's loopback."""
-    page = "muscle-activity/v11.1"
+    page = "muscle-activity/v12"
     local = warning = None
     network = False
     for line in lines:
