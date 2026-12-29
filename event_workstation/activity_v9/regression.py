@@ -645,6 +645,8 @@ def score_test(m, a, meta, valid, idx, q, field, folder, progress, current=V11):
                 poses = replay.checks(run, joint=True)
             np.testing.assert_array_equal(out >= 0, q >= 0)
             extended = stress_hold(m, a, meta, events, run)
+            if spec is versions.V12:
+                bends = replay.bent_wrist_checks(run)
         scores = {}
         for hz, e in tests.items():
             loc = idx.searchsorted(e.frames)
@@ -665,6 +667,8 @@ def score_test(m, a, meta, valid, idx, q, field, folder, progress, current=V11):
         )
         if current in (versions.V111, versions.V12):
             comparisons[spec.view]["relaxed"] = effort.relaxed(exposure, out)
+        if spec is versions.V12:
+            comparisons[spec.view]["bent_wrist"] = bends
         if current is versions.V12 and spec is versions.V111:
             comparisons[spec.view]["changes_in_v12"] = stability.changes(out, q)
     return comparisons

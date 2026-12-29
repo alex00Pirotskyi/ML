@@ -48,3 +48,43 @@ def checks(run, folder=ROOT / "orientation_checks", *, joint=False):
                 high=float(np.average(maximum >= 25, weights=weights)) if weights.sum() else None,
             )
     return results
+
+
+def bend_metrics(t, q, gap):
+    """Use observed time only. Split sustained activity at any missing or invalid interval."""
+    dt = np.diff(t)
+    valid = (q[:-1] >= 0).all(axis=1) & ~gap[1:] & (dt > 0) & (dt <= 60)
+    exposure = np.where(valid, dt, 0.0)
+    total = float(exposure.sum())
+    active = (q[:-1] >= 25).sum(axis=1)
+    supported = valid & (active >= 2)
+    edges = np.flatnonzero(np.diff(np.r_[False, supported, False])).reshape(-1, 2)
+    spans = t[edges[:, 1]] - t[edges[:, 0]]
+    return dict(
+        valid_ms=total,
+        any_25=float(exposure[active >= 1].sum() / total) if total else None,
+        two_25=float(exposure[supported].sum() / total) if total else None,
+        longest_two_25_ms=float(spans.max(initial=0)) if total else None,
+    )
+
+
+def bent_wrist_checks(run, folder=ROOT / "bent_wrist_checks"):
+    """Post-selection challenge only. No finger gesture does not establish relaxed muscles."""
+    results = {}
+    for path in sorted(folder.glob("*.csv.gz")):
+        raw = gzip.decompress(path.read_bytes())
+        meta, a = data.read(path, raw)
+        if a["presses"].size:
+            raise ValueError(f"Unexpected pointer marker in {path.name}")
+        t = a["t"]
+        dt = np.diff(t)
+        reset = np.r_[True, (dt <= 0) | (dt > 150)] | a["gap"]
+        _, q = run(a["raw"], reset, meta["clock"] != "changed PSD")
+        results[path.name.removesuffix(".csv.gz")] = dict(
+            sha256=sha256(raw).hexdigest(),
+            rows=meta["rows"],
+            frames=meta["frames"],
+            duration_ms=meta["ms"],
+            **bend_metrics(t, q, a["gap"]),
+        )
+    return results

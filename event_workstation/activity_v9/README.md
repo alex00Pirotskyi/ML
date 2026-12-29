@@ -19,6 +19,8 @@ The [research and validation report](V12_RESEARCH.md) explains the [label compar
 
 Use `lp_activity_predict_probabilities(&m_feat_core, activity)` as before. If firmware knows when new spectra arrive, `lp_activity_v12_update(&m_feat_core, counted, activity)` returns validity bits. Set `counted` only on a counter-confirmed fresh triplet. The V11 counter-aware function is an alias. Call `lp_activity_reset()` in the same translation unit after a refit, reconnect, startup or PSD gap over 150 ms. Keep the hand relaxed for 32 fresh spectra. Detect stale data in the caller. Duplicate inputs can return the last score until reset. Build with `-ffp-contract=off` and fast math disabled.
 
+**Bent wrist · no finger gestures** shows a [separate horizontal challenge](bent_wrist_checks/README.md) for the bundled V12 model and new V12 runs. The nine recordings are evaluated after selection and never treated as quiet training labels.
+
 ### V11.1 four zones
 
 Open [V11.1 Four zones](http://127.0.0.1:8765/muscle-activity/v11.1) and choose **Download V11.1 LP_ACTIVITY.h** for the [bundled model](v111_reference/LP_ACTIVITY.h). It keeps the [V11 firmware calls and warmup](#v11-regression). Check for `LP_ACTIVITY_RUNTIME_VERSION 11` and `LP_ACTIVITY_REGRESSION_REVISION 2`. Use the three output scores as before. For a single display value during testing, take the largest valid channel and truncate 100 times its score. Leave the release handler on its three separate channel inputs.

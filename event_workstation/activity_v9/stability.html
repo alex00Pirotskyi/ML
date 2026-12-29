@@ -6,3 +6,10 @@
 <p><small>Time with any channel at 25 or higher. Each file counts equally. A dash means no eligible hold with that position and effort.</small></p>
 <div class="scroll"><table><thead><tr><th>Effort and position</th>{{columns}}</tr></thead><tbody id="hold-poses"></tbody></table></div>
 </details>
+<details id="bend-check" hidden>
+<summary>Bent wrist · no finger gestures</summary>
+<p id="bend-summary"></p>
+<small>V12 replay of horizontal recordings. The wrist may have moved during each file. Each percentage uses valid time after warmup. A sustained signal can resemble a hold, but only a tap starts a press. These files stay outside training and model selection.</small>
+<div class="scroll"><table><thead><tr><th>File</th><th>Valid time</th><th>Any ≥25</th><th>Two or more ≥25</th><th>Longest with two ≥25</th></tr></thead><tbody id="bend-rows"></tbody></table></div>
+<small>Intervals over 60 ms break a run. Files with less than two seconds of valid data are marked short. This check uses recorded PSD timing, independent of the handler replay rate.</small>
+</details>

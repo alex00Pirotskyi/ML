@@ -19,3 +19,13 @@ for(const effort of ['Strong','Mid','Soft']){
   row('hold-poses',effort+' · '+pose+counts,data.map(s=>pct(s?.coverage)))
  }
 }
+const bent=Object.entries(models[2].bent_wrist||{});
+$('bend-check').hidden=!bent.length;
+$('bend-rows').replaceChildren();
+const seconds=ms=>ms==null?'—':(ms/1000).toFixed(2)+' s';
+for(const [name,s] of bent){
+ row('bend-rows',name+(s.valid_ms<2000?' · short':''),[seconds(s.valid_ms),pct(s.any_25),pct(s.two_25),seconds(s.longest_two_25_ms)])
+}
+const longest=bent.filter(([,s])=>s.valid_ms>=2000).sort((a,b)=>b[1].longest_two_25_ms-a[1].longest_two_25_ms)[0];
+$('bend-summary').textContent=longest&&longest[1].longest_two_25_ms>0?
+ 'Longest continuous activity on two or more channels was '+seconds(longest[1].longest_two_25_ms)+' in '+longest[0]+'.':'';

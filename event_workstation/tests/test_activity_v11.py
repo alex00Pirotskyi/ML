@@ -74,6 +74,7 @@ def test_v11_training_replay_and_integrity(tmp_path, monkeypatch, spec):
     if spec in (versions.V111, versions.V12):
         if spec is versions.V12:
             assert set(report["models"]) == {"v11", "v11.1", "v12"}
+            assert len(report["models"]["v12"]["bent_wrist"]) == 9
             assert log["completed"][0]["params"]["refine"] is False
             assert log["completed"][1]["params"]["refine"] is True
             assert all("stability" in model["timing"] for model in report["models"].values())
